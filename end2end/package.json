@@ -10,8 +10,8 @@
     "format:check": "prettier --check \"tests/**/*.ts\" \"playwright.config.ts\""
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.0",
-    "@types/node": "^26.6.6",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
     "prettier": "3.10.1",
     "typescript": "^7.0.2"
   }
