@@ -13,6 +13,8 @@ const heavyCrossTitle = `Heavy Cross ${testRunId}`;
 const testMedleyName = `A medley title that should wrap safely within its column ${testRunId}`;
 const categoryName = `Party ${testRunId}`;
 const labelNames = [`Short ${testRunId}`, `Two guitars ${testRunId}`];
+const testSongTitlePattern =
+  /^(?:Heavy Cross \d{13}|Medley Song (?:Member|Participant|Admin) \d{13}|TestSong (?:Member|Participant|Admin) \d{13}|Metadata song (?:Member|Participant|Admin) \d{13}|Column song (?:Member|Participant|Admin) \d{13}|Existing category song (?:Member|Participant|Admin) \d{13}|Editable metadata (?:Member|Participant|Admin) \d{13}|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) \d{13}|Medley source (?:Member|Participant|Admin) \d{13}|Medley addition (?:Member|Participant|Admin) \d{13}|Uncategorized group (?:Member|Participant|Admin) \d{13}|Dummy Title \d{13}|Medley candidate (?:Member|Participant|Admin) \d+ \d{13}|Medley edit candidate (?:Member|Participant|Admin) \d{13} \d{13} \d+|Detail viewport \d{13}|Move menu \d{13}|Drag move \d{13})$/;
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
 const wishlistRoles = [
   ["Member", MEMBER_FILE],
@@ -21,6 +23,33 @@ const wishlistRoles = [
 ] as const;
 type WishlistRole = (typeof wishlistRoles)[number][0];
 type CreatedSong = { id: string; title: string; role?: WishlistRole };
+
+async function deleteLeftoverTestSongs(
+  context: APIRequestContext,
+): Promise<void> {
+  const response = await context.post("/api/wishlist_list");
+  if (!response.ok()) {
+    throw new Error(
+      `Could not list songs for stale test cleanup: ${await response.text()}`,
+    );
+  }
+  const wishlist = (await response.json()) as {
+    items: { id: string; title: string }[];
+  };
+
+  for (const { id, title } of wishlist.items.filter(({ title }) =>
+    testSongTitlePattern.test(title),
+  )) {
+    const deleteResponse = await context.post("/api/wishlist_delete", {
+      form: { item_id: id },
+    });
+    if (!deleteResponse.ok()) {
+      throw new Error(
+        `Could not delete leftover test song "${title}": ${await deleteResponse.text()}`,
+      );
+    }
+  }
+}
 
 test.describe("No user logged in", () => {
   test.beforeEach(async ({ page }) => {
@@ -103,12 +132,38 @@ test.describe("Wishlist", () => {
     ).toBeVisible();
   }
 
+  async function moveWishlistItemToCategory(
+    page: Page,
+    item: Locator,
+    categoryId: string,
+  ): Promise<void> {
+    const moveButton = item.getByTestId("wishlist-move-category");
+    if (await moveButton.isVisible()) {
+      await moveButton.click();
+      await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+      return;
+    }
+
+    const isMedley = (await item.getAttribute("data-medley-name")) !== null;
+    const dragSource = isMedley ? item : item.getByTestId("wishlist-item");
+    await dragSource.scrollIntoViewIfNeeded();
+    const box = await dragSource.boundingBox();
+    if (!box) throw new Error("Could not measure wishlist item for dragging");
+    await dragSource.dragTo(
+      page.locator(`[data-category-id="${categoryId}"]`),
+      {
+        sourcePosition: isMedley ? { x: 4, y: box.height - 4 } : { x: 4, y: 4 },
+      },
+    );
+  }
+
   test.beforeAll(async ({ browser, request }) => {
     const adminContext = await browser.newContext({
       baseURL,
       storageState: ADMIN_FILE,
     });
     try {
+      await deleteLeftoverTestSongs(adminContext.request);
       const staleCategoriesResponse =
         await adminContext.request.post("/api/wishlist_list");
       if (!staleCategoriesResponse.ok()) {
@@ -399,8 +454,7 @@ test.describe("Wishlist", () => {
         await expect(songline.locator(".wishlist-label-badge")).toHaveText(
           labelNames,
         );
-        await songline.getByTestId("wishlist-move-category").click();
-        await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+        await moveWishlistItemToCategory(page, songline, categoryId);
         await expectInCategory(page, songline, categoryId, categoryName);
 
         const itemId = await songline
@@ -492,8 +546,7 @@ test.describe("Wishlist", () => {
         if (!itemId) throw new Error("Created song has no data-song-id");
         createdSongs.push({ id: itemId, title });
 
-        await songline.getByTestId("wishlist-move-category").click();
-        await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+        await moveWishlistItemToCategory(page, songline, categoryId);
         await songline.getByTestId("wishlist-open-details").click();
         await page.getByTestId("wishlist-detail-edit").click();
         const editForm = page.getByTestId("wishlist-song-edit-form");
@@ -594,8 +647,7 @@ test.describe("Wishlist", () => {
           .getAttribute("data-song-id");
         if (!addedId) throw new Error("Created song has no data-song-id");
 
-        await source.getByTestId("wishlist-move-category").click();
-        await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+        await moveWishlistItemToCategory(page, source, categoryId);
         await source.getByTestId("wishlist-open-details").click();
         await page.getByTestId("wishlist-create-medley-from-song").click();
         const medleyName = `Details medley ${role} ${testRunId}`;
@@ -611,6 +663,87 @@ test.describe("Wishlist", () => {
         await page.getByRole("link", { name: "Back to wishlist" }).click();
         const boardMedley = page.locator(`[data-medley-name="${medleyName}"]`);
         await expectInCategory(page, boardMedley, categoryId, categoryName);
+        await expect(
+          boardMedley.getByTestId("wishlist-drag-handle"),
+        ).toHaveCount(0);
+        await expect(boardMedley).toHaveCSS("user-select", "none");
+        const medleyMoveButton = boardMedley.getByTestId(
+          "wishlist-move-category",
+        );
+        if (test.info().project.name === "mobile") {
+          await expect(medleyMoveButton).toBeVisible();
+        } else {
+          await expect(medleyMoveButton).toBeHidden();
+        }
+        const uncategorized = page.locator('[data-category-id=""]');
+        if (test.info().project.name === "mobile") {
+          await medleyMoveButton.click();
+          await page
+            .getByTestId("wishlist-move-category-uncategorized")
+            .click();
+        } else {
+          await boardMedley.scrollIntoViewIfNeeded();
+          const medleyStart = await boardMedley.boundingBox();
+          const firstSong = boardMedley
+            .locator(".wishlist-medley-songs [data-testid='wishlist-item']")
+            .first();
+          const categoryGroups = page.locator(".wishlist-category-groups");
+          const firstSongStart = await firstSong.boundingBox();
+          const uncategorizedBox = await uncategorized.boundingBox();
+          const topbarBox = await page.getByTestId("topbar").boundingBox();
+          if (
+            !medleyStart ||
+            !firstSongStart ||
+            !uncategorizedBox ||
+            !topbarBox
+          ) {
+            throw new Error("Could not measure medley drag source and target");
+          }
+
+          const startX = medleyStart.x + 4;
+          const startY = medleyStart.y + medleyStart.height - 4;
+          await page.mouse.move(startX, startY);
+          await page.mouse.down();
+          await page.mouse.move(startX + 24, startY, { steps: 2 });
+          await expect(boardMedley).toHaveClass(/is-pointer-dragging/);
+          await expect(categoryGroups).toHaveClass(/is-pointer-dragging/);
+          await expect(categoryGroups).toHaveCSS("overflow-y", "visible");
+          await expect(firstSong).not.toHaveClass(/is-pointer-dragging/);
+
+          const medleyMoving = await boardMedley.boundingBox();
+          const firstSongMoving = await firstSong.boundingBox();
+          if (!medleyMoving || !firstSongMoving) {
+            throw new Error("Could not measure the moving medley");
+          }
+          const medleyOffset = medleyMoving.x - medleyStart.x;
+          const songOffset = firstSongMoving.x - firstSongStart.x;
+          expect(medleyOffset).toBeGreaterThan(10);
+          expect(Math.abs(songOffset - medleyOffset)).toBeLessThan(3);
+
+          await page.mouse.move(
+            topbarBox.x + topbarBox.width / 2,
+            topbarBox.y + topbarBox.height / 2,
+            { steps: 4 },
+          );
+          await expect(categoryGroups).toHaveClass(/is-pointer-dragging/);
+          await expect(categoryGroups).toHaveCSS("overflow-x", "visible");
+          await expect(categoryGroups).toHaveCSS("overflow-y", "visible");
+          await expect(boardMedley).toHaveCSS("visibility", "visible");
+
+          await page.mouse.move(
+            uncategorizedBox.x + uncategorizedBox.width / 2,
+            startY,
+            { steps: 8 },
+          );
+          await expect(uncategorized).toHaveClass(/is-pointer-drop-target/);
+          await page.mouse.up();
+          await expect(categoryGroups).not.toHaveClass(/is-pointer-dragging/);
+        }
+        await expect(
+          page
+            .getByTestId("wishlist-category-group")
+            .filter({ has: boardMedley }),
+        ).toHaveAttribute("data-category-id", "");
       });
 
       test("wishlist is grouped by category by default", async ({ page }) => {
@@ -836,11 +969,8 @@ test.describe("Wishlist", () => {
         const medleyLine = page.locator(
           `[data-medley-name="${roleMedleyName}"]`,
         );
-        await medleyLine
-          .locator(":scope > header")
-          .getByTestId("wishlist-move-category")
-          .click();
-        await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+        await expect(medleyLine).toBeVisible();
+        await moveWishlistItemToCategory(page, medleyLine, categoryId);
         await expectInCategory(page, medleyLine, categoryId, categoryName);
         await medleyLine.getByTestId("wishlist-open-medley-details").click();
         await medleyLine.getByTestId("medley-manage-button").click();
@@ -1162,7 +1292,9 @@ test.describe("Wishlist", () => {
       }
     });
 
-    test("category move menu works on mobile and desktop", async ({ page }) => {
+    test("category move menu is visible on mobile layouts", async ({
+      page,
+    }) => {
       await page.setViewportSize({ width: 390, height: 844 });
       const title = `Move menu ${testRunId}`;
       await openAddSongDialog(page);
@@ -1170,6 +1302,7 @@ test.describe("Wishlist", () => {
       await page.getByTestId("create-song").click();
       const song = getSongRow(page, title);
       await expect(song).toBeVisible();
+      await expect(song.getByTestId("wishlist-move-category")).toBeVisible();
       const id = await song
         .getByTestId("wishlist-item")
         .getAttribute("data-song-id");
@@ -1184,6 +1317,8 @@ test.describe("Wishlist", () => {
       page,
     }) => {
       test.skip(test.info().project.name === "mobile");
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.setViewportSize({ width: 1280, height: 1200 });
       const title = `Drag move ${testRunId}`;
       await openAddSongDialog(page);
       await page.getByTestId("add-song-name").fill(title);
@@ -1196,10 +1331,63 @@ test.describe("Wishlist", () => {
       createdSongs.push({ id, title });
       const card = song.getByTestId("wishlist-item");
       await expect(card).toBeVisible();
-      await expect(song.getByTestId("wishlist-drag-handle")).toBeVisible();
-      await song
-        .getByTestId("wishlist-drag-handle")
-        .dragTo(page.locator(`[data-category-id="${categoryId}"]`));
+      await expect(song.getByTestId("wishlist-drag-handle")).toHaveCount(0);
+      await expect(song.getByTestId("wishlist-move-category")).toBeHidden();
+      await expect(card).toHaveCSS("user-select", "none");
+      await card.scrollIntoViewIfNeeded();
+      const sourceBox = await card.boundingBox();
+      const target = page.locator(`[data-category-id="${categoryId}"]`);
+      const targetBox = await target.boundingBox();
+      const categoryGroups = page.locator(".wishlist-category-groups");
+      const categoryGroupsBox = await categoryGroups.boundingBox();
+      if (!sourceBox || !targetBox || !categoryGroupsBox) {
+        throw new Error("Could not measure wishlist drag source and target");
+      }
+
+      await page.mouse.move(
+        sourceBox.x + 4,
+        sourceBox.y + sourceBox.height / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(
+        sourceBox.x + 24,
+        sourceBox.y + sourceBox.height / 2,
+        { steps: 2 },
+      );
+      await expect(card).toHaveClass(/is-pointer-dragging/);
+      await expect(card).toHaveCSS("animation-name", "wishlist-drag-lift");
+      await expect(categoryGroups).toHaveClass(/is-pointer-dragging/);
+      await expect(categoryGroups).toHaveCSS("overflow-y", "visible");
+      await expect(page.getByTestId("topbar")).toHaveCSS("cursor", "grabbing");
+      const movingBox = await card.boundingBox();
+      if (!movingBox)
+        throw new Error("Could not measure the moving wishlist song");
+      expect(movingBox.x).toBeGreaterThan(sourceBox.x + 10);
+      const outsideY =
+        categoryGroupsBox.y +
+        categoryGroupsBox.height +
+        sourceBox.height / 2 +
+        16;
+      await page.mouse.move(sourceBox.x + 24, outsideY, { steps: 6 });
+      const outsideBox = await card.boundingBox();
+      if (!outsideBox)
+        throw new Error("Could not measure the dragged wishlist song");
+      expect(outsideBox.y).toBeGreaterThan(
+        categoryGroupsBox.y + categoryGroupsBox.height,
+      );
+      await expect(categoryGroups).toHaveClass(/is-pointer-dragging/);
+      await expect(categoryGroups).toHaveCSS("overflow-x", "visible");
+      await expect(categoryGroups).toHaveCSS("overflow-y", "visible");
+      await expect(card).toHaveCSS("visibility", "visible");
+      await page.mouse.move(
+        targetBox.x + targetBox.width / 2,
+        sourceBox.y + sourceBox.height / 2,
+        { steps: 8 },
+      );
+      await expect(target).toHaveClass(/is-pointer-drop-target/);
+      await page.mouse.up();
+      await expect(categoryGroups).not.toHaveClass(/is-pointer-dragging/);
+      await expect(page.getByTestId("topbar")).toHaveCSS("cursor", "auto");
       await expectInCategory(page, song, categoryId, categoryName);
     });
   });

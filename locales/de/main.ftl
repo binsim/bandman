@@ -129,7 +129,6 @@ wishlist-filter-all = Alle Songs
 wishlist-uncategorized = Ohne Kategorie
 wishlist-column-empty = Noch keine Einträge in dieser Kategorie.
 wishlist-move-category = Kategorie ändern
-wishlist-drag-item = In eine andere Kategorie ziehen
 wishlist-song-category = Kategorie
 wishlist-labels = Labels
 wishlist-metadata-edit = Labels
