@@ -238,6 +238,7 @@ pub(super) fn WishlistMedley(
                                 item.medley_created_by_id = creator_id;
                                 item.medley_name = Some(new_name.clone());
                                 item.medley_category = metadata.category.clone();
+                                item.song_category = metadata.category.clone();
                                 item.medley_labels = metadata.labels.clone();
                             }
                         }

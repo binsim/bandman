@@ -31,6 +31,7 @@ pub struct SongMetadataAssignment {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SongMetadataSelection {
     pub category_id: Option<Uuid>,
+    #[serde(default)]
     pub label_ids: Vec<Uuid>,
 }
 
@@ -268,6 +269,21 @@ mod tests {
         assert_eq!(validate_name("  Party  ", 60, true).unwrap(), "Party");
         assert!(validate_name("  ", 60, true).is_err());
         assert!(validate_name("a".repeat(61).as_str(), 60, true).is_err());
+    }
+
+    #[test]
+    fn metadata_selection_defaults_missing_labels() {
+        let category_id = Uuid::parse_str("d2719b7a-8a15-4f69-9a9d-cd24a8ef0c40").unwrap();
+        let selection: SongMetadataSelection =
+            serde_json::from_str(&format!(r#"{{"category_id":"{category_id}"}}"#)).unwrap();
+
+        assert_eq!(
+            selection,
+            SongMetadataSelection {
+                category_id: Some(category_id),
+                label_ids: Vec::new(),
+            }
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]

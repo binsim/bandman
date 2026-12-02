@@ -311,6 +311,7 @@ pub fn EditSongForm(
         || item.get().proposed_by_id == Some(current_member.id);
 
     let item_id = item.get().id;
+    let hide_category = item.get().medley_id.is_some();
     let title = RwSignal::new(item.get().title.clone());
     let artist = RwSignal::new(item.get().artist.clone().unwrap_or_default());
     let link = RwSignal::new(item.get().link.clone().unwrap_or_default());
@@ -409,6 +410,7 @@ pub fn EditSongForm(
                         category_id
                         label_ids
                         disabled=Signal::derive(move || edit_pending.get())
+                        hide_category
                     />
                 </details>
                 <div class="form-actions">

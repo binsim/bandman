@@ -355,6 +355,18 @@ impl WishlistItem {
                 .execute(&mut *transaction)
                 .await?;
         }
+        sqlx::query(
+            r#"
+            UPDATE wishlist_items SET song_category_id = $1
+            WHERE id IN (
+                SELECT wishlist_item_id FROM wishlist_medley_items WHERE medley_id = $2
+            )
+            "#,
+        )
+        .bind(category_id)
+        .bind(medley_id)
+        .execute(&mut *transaction)
+        .await?;
         transaction.commit().await?;
 
         Self::medley_metadata_assignment(pool, medley_id).await
@@ -462,6 +474,10 @@ impl WishlistItem {
             .await
             .map_err(map_medley_unique_violation)?;
         }
+        sqlx::query("UPDATE wishlist_items SET song_category_id = NULL WHERE id = ANY($1)")
+            .bind(item_ids)
+            .execute(&mut *transaction)
+            .await?;
         transaction.commit().await?;
         Ok(medley_id)
     }
@@ -557,15 +573,15 @@ impl WishlistItem {
         }
 
         let mut transaction = pool.begin().await?;
-        let medley_exists = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) FOR UPDATE",
+        let medley = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+            "SELECT id, song_category_id FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) FOR UPDATE",
         )
         .bind(medley_id)
         .bind(member_id)
         .bind(is_admin)
         .fetch_optional(&mut *transaction)
         .await?;
-        if medley_exists.is_none() {
+        let Some((_, existing_category_id)) = medley else {
             let exists: bool =
                 sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
                     .bind(medley_id)
@@ -576,7 +592,7 @@ impl WishlistItem {
             } else {
                 WishlistError::NotFound
             });
-        }
+        };
 
         let existing_songs: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM wishlist_items WHERE id = ANY($1) ORDER BY id FOR UPDATE",
@@ -608,6 +624,10 @@ impl WishlistItem {
             .bind(medley_id)
             .execute(&mut *transaction)
             .await?;
+        let medley_category_id = metadata
+            .as_ref()
+            .map(|(category_id, _)| *category_id)
+            .unwrap_or(existing_category_id);
         if let Some((category_id, label_ids)) = metadata {
             sqlx::query("UPDATE wishlist_medleys SET song_category_id = $1 WHERE id = $2")
                 .bind(category_id)
@@ -643,6 +663,11 @@ impl WishlistItem {
             .await
             .map_err(map_medley_unique_violation)?;
         }
+        sqlx::query("UPDATE wishlist_items SET song_category_id = $1 WHERE id = ANY($2)")
+            .bind(medley_category_id)
+            .bind(item_ids)
+            .execute(&mut *transaction)
+            .await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -665,15 +690,15 @@ impl WishlistItem {
             return Err(WishlistError::InvalidMedleySelection);
         }
         let mut transaction = pool.begin().await?;
-        let medley_exists = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) FOR UPDATE",
+        let medley = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+            "SELECT id, song_category_id FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) FOR UPDATE",
         )
         .bind(medley_id)
         .bind(member_id)
         .bind(is_admin)
         .fetch_optional(&mut *transaction)
         .await?;
-        if medley_exists.is_none() {
+        let Some((_, medley_category_id)) = medley else {
             let exists: bool =
                 sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
                     .bind(medley_id)
@@ -684,7 +709,7 @@ impl WishlistItem {
             } else {
                 WishlistError::NotFound
             });
-        }
+        };
         let existing_ids: Vec<Uuid> =
             sqlx::query_scalar("SELECT id FROM wishlist_items WHERE id = ANY($1) FOR UPDATE")
                 .bind(item_ids)
@@ -720,6 +745,11 @@ impl WishlistItem {
             .map_err(map_medley_unique_violation)?;
             position += 1;
         }
+        sqlx::query("UPDATE wishlist_items SET song_category_id = $1 WHERE id = ANY($2)")
+            .bind(medley_category_id)
+            .bind(item_ids)
+            .execute(&mut *transaction)
+            .await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -1676,6 +1706,16 @@ mod tests {
         )
         .await
         .expect("medley should be created");
+        let listed = WishlistItem::list(&pool)
+            .await
+            .expect("wishlist should load after medley creation");
+        assert!(
+            listed
+                .iter()
+                .filter(|item| item.medley_id == Some(medley_id))
+                .all(|item| item.song_category.is_none())
+        );
+
         let medley_assignment = WishlistItem::update_medley_with_metadata(
             &pool,
             medley_id,
@@ -1701,6 +1741,11 @@ mod tests {
         assert_eq!(listed_song.labels, [song_label.clone()]);
         assert_eq!(listed_song.medley_category.as_ref().unwrap().name, "Party");
         assert_eq!(listed_song.medley_labels, [medley_label.clone()]);
+        let listed_second_song = listed
+            .iter()
+            .find(|item| item.id == second_song.id)
+            .unwrap();
+        assert_eq!(listed_second_song.song_category, Some(category.clone()));
 
         SongLabel::delete(&pool, song_label.id)
             .await
