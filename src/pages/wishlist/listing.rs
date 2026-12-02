@@ -15,13 +15,15 @@ use leptos_fluent::tr;
 #[derive(Clone, Copy)]
 #[cfg_attr(feature = "ssr", allow(dead_code))]
 pub(super) struct PointerDragState {
-    item_id: uuid::Uuid,
+    pub(super) item_id: uuid::Uuid,
     pointer_id: i32,
-    start_x: i32,
-    start_y: i32,
+    pub(super) start_x: i32,
+    pub(super) start_y: i32,
+    pub(super) pointer_x: i32,
+    pub(super) pointer_y: i32,
     source_category: Option<uuid::Uuid>,
-    dragging: bool,
-    target_category: Option<Option<uuid::Uuid>>,
+    pub(super) dragging: bool,
+    pub(super) target_category: Option<Option<uuid::Uuid>>,
 }
 
 #[cfg(feature = "hydrate")]
@@ -34,6 +36,65 @@ fn category_at_point(x: i32, y: i32) -> Option<Option<uuid::Uuid>> {
         None
     } else {
         uuid::Uuid::parse_str(&category_id).ok()
+    })
+}
+
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+fn event_target_is_interactive(event: &leptos::ev::PointerEvent) -> bool {
+    use wasm_bindgen::JsCast;
+
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .and_then(|target| {
+            target
+                .closest("a, button, input, select, textarea, [role='button']")
+                .ok()
+                .flatten()
+        })
+        .is_some()
+}
+
+pub(super) fn start_pointer_drag(
+    pointer_drag: RwSignal<Option<PointerDragState>>,
+    item_id: uuid::Uuid,
+    source_category: Option<uuid::Uuid>,
+    event: &leptos::ev::PointerEvent,
+) {
+    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+    if event_target_is_interactive(event) {
+        return;
+    }
+
+    pointer_drag.set(Some(PointerDragState {
+        item_id,
+        pointer_id: event.pointer_id(),
+        start_x: event.client_x(),
+        start_y: event.client_y(),
+        pointer_x: event.client_x(),
+        pointer_y: event.client_y(),
+        source_category,
+        dragging: false,
+        target_category: None,
+    }));
+}
+
+pub(super) fn pointer_drag_transform(
+    pointer_drag: RwSignal<Option<PointerDragState>>,
+    item_id: uuid::Uuid,
+) -> Signal<String> {
+    Signal::derive(move || {
+        pointer_drag
+            .get()
+            .filter(|drag| drag.item_id == item_id && drag.dragging)
+            .map(|drag| {
+                format!(
+                    "translate3d({}px, {}px, 0) scale(1.02)",
+                    drag.pointer_x - drag.start_x,
+                    drag.pointer_y - drag.start_y
+                )
+            })
+            .unwrap_or_else(|| "translate3d(0, 0, 0)".to_string())
     })
 }
 
@@ -85,6 +146,8 @@ pub(super) fn WishlistListing(
                 }
                 if drag.dragging {
                     event.prevent_default();
+                    drag.pointer_x = event.client_x();
+                    drag.pointer_y = event.client_y();
                     drag.target_category = category_at_point(event.client_x(), event.client_y());
                     pointer_drag.set(Some(drag));
                 }
@@ -189,7 +252,12 @@ pub(super) fn WishlistListing(
             <Show when=move || !items.get().is_empty() && visible_items.get().is_empty()>
                 <p class="wishlist-empty">{move || tr!("wishlist-no-feedback-pending")}</p>
             </Show>
-            <div class="wishlist-category-groups">
+            <div
+                class="wishlist-category-groups"
+                class:is-pointer-dragging=move || {
+                    pointer_drag.get().is_some_and(|drag| drag.dragging)
+                }
+            >
                 <For
                     each=move || category_groups.get()
                     key=WishlistCategoryGroup::key
@@ -491,6 +559,8 @@ pub(super) fn WishlistRow(
     let item_id = item.get_untracked().id;
 
     let medley_management_active = expect_context::<RwSignal<bool>>();
+    let pointer_drag = expect_context::<RwSignal<Option<PointerDragState>>>();
+    let drag_transform = pointer_drag_transform(pointer_drag, item_id);
     let metadata = Signal::derive(move || SongMetadataAssignment {
         category: item.get().song_category.clone(),
         labels: item.get().labels.clone(),
@@ -502,6 +572,36 @@ pub(super) fn WishlistRow(
             class="wishlist-item"
             class:needs-feedback=move || {
                 !item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
+            }
+            class:is-pointer-draggable=move || {
+                !medley_management_active.get() && item.get().medley_id.is_none()
+            }
+            class:is-pointer-dragging=move || {
+                !medley_management_active.get()
+                    && item.get().medley_id.is_none()
+                    && pointer_drag
+                        .get()
+                        .is_some_and(|drag| drag.item_id == item_id && drag.dragging)
+            }
+            style:transform=move || {
+                if !medley_management_active.get() && item.get().medley_id.is_none() {
+                    drag_transform.get()
+                } else {
+                    "translate3d(0, 0, 0)".to_string()
+                }
+            }
+            on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                let item = item.get_untracked();
+                if medley_management_active.get_untracked() || item.medley_id.is_some() {
+                    return;
+                }
+
+                start_pointer_drag(
+                    pointer_drag,
+                    item_id,
+                    item.song_category.map(|category| category.id),
+                    &event,
+                );
             }
             data-testid="wishlist-item"
             data-song-id=move || item.get().id.to_string()
@@ -557,12 +657,6 @@ pub(super) fn WishlistRow(
                             on_feedback_changed
                         />
                         <Show when=move || item.get().medley_id.is_none()>
-                            <WishlistDragHandle
-                                item_id=Signal::derive(move || item_id)
-                                source_category_id=Signal::derive(move || {
-                                    item.get().song_category.as_ref().map(|category| category.id)
-                                })
-                            />
                             <WishlistMoveControl
                                 item_id=Signal::derive(move || item_id)
                                 current_category_id=Signal::derive(move || {
@@ -576,36 +670,6 @@ pub(super) fn WishlistRow(
         </article>
     }
     .into_any()
-}
-
-#[component]
-pub(super) fn WishlistDragHandle(
-    item_id: Signal<uuid::Uuid>,
-    source_category_id: Signal<Option<uuid::Uuid>>,
-) -> impl IntoView {
-    let pointer_drag = expect_context::<RwSignal<Option<PointerDragState>>>();
-    view! {
-        <button
-            class="btn btn-ghost btn-sm wishlist-drag-handle"
-            type="button"
-            aria-label=move || tr!("wishlist-drag-item")
-            title=move || tr!("wishlist-drag-item")
-            on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                pointer_drag.set(Some(PointerDragState {
-                    item_id: item_id.get(),
-                    pointer_id: event.pointer_id(),
-                    start_x: event.client_x(),
-                    start_y: event.client_y(),
-                    source_category: source_category_id.get(),
-                    dragging: false,
-                    target_category: None,
-                }));
-            }
-            data-testid="wishlist-drag-handle"
-        >
-            "↕"
-        </button>
-    }
 }
 
 #[component]

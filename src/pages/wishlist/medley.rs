@@ -2,7 +2,10 @@ use super::{
     add_dialog::WishlistAddDialog,
     api::wishlist_update_medley,
     grouping::sort_wishlist_items,
-    listing::{WishlistDragHandle, WishlistListItem, WishlistMoveControl, WishlistRow},
+    listing::{
+        WishlistListItem, WishlistMoveControl, WishlistRow, pointer_drag_transform,
+        start_pointer_drag,
+    },
     metadata::{SongMetadataBadges, SongMetadataFields},
 };
 use crate::models::{
@@ -215,6 +218,7 @@ pub(super) fn WishlistMedley(
         current_member.role == MemberRole::Admin || medley_creator.get() == Some(current_member.id);
     let member_store = StoredValue::new(current_member);
     let medley_management_active = expect_context::<RwSignal<bool>>();
+    let pointer_drag = expect_context::<RwSignal<Option<super::listing::PointerDragState>>>();
     let medley_name = Memo::new(move |_| {
         songs
             .get()
@@ -237,6 +241,10 @@ pub(super) fn WishlistMedley(
     });
     let song_count = Memo::new(move |_| songs.get().len());
     let representative_song_id = Memo::new(move |_| songs.get().first().map(|song| song.id));
+    let drag_transform = pointer_drag_transform(
+        pointer_drag,
+        representative_song_id.get_untracked().unwrap_or_default(),
+    );
     let expanded = RwSignal::new(true);
     let editing_name = RwSignal::new(false);
     let edit_name = RwSignal::new(medley_name.get_untracked());
@@ -371,6 +379,35 @@ pub(super) fn WishlistMedley(
         <section
             class="wishlist-medley"
             class:is-expanded=move || expanded.get()
+            class:is-pointer-draggable=move || {
+                !detail_mode
+                    && !medley_management_active.get()
+                    && !selecting_medley.get()
+                    && representative_song_id.get().is_some()
+            }
+            class:is-pointer-dragging=move || {
+                pointer_drag
+                    .get()
+                    .is_some_and(|drag| {
+                        representative_song_id.get() == Some(drag.item_id) && drag.dragging
+                    })
+            }
+            style:transform=move || drag_transform.get()
+            on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                if detail_mode
+                    || medley_management_active.get_untracked()
+                    || selecting_medley.get_untracked()
+                {
+                    return;
+                }
+                if let Some(item_id) = representative_song_id.get_untracked() {
+                    let source_category = medley_metadata
+                        .get_untracked()
+                        .category
+                        .map(|category| category.id);
+                    start_pointer_drag(pointer_drag, item_id, source_category, &event);
+                }
+            }
             data-testid="wishlist-medley"
             data-medley-name=move || medley_name
         >
@@ -403,12 +440,6 @@ pub(super) fn WishlistMedley(
                 <div class="wishlist-medley-header-actions">
                     <Show when=move || !detail_mode && !medley_management_active.get() && !selecting_medley.get()>
                         <Show when=move || representative_song_id.get().is_some()>
-                            <WishlistDragHandle
-                                item_id=Signal::derive(move || representative_song_id.get().unwrap_or_default())
-                                source_category_id=Signal::derive(move || {
-                                    medley_metadata.get().category.as_ref().map(|category| category.id)
-                                })
-                            />
                             <WishlistMoveControl
                                 item_id=Signal::derive(move || representative_song_id.get().unwrap_or_default())
                                 current_category_id=Signal::derive(move || {
