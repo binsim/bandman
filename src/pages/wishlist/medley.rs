@@ -1,7 +1,8 @@
 use super::{
+    add_dialog::WishlistAddDialog,
     api::wishlist_update_medley,
     grouping::sort_wishlist_items,
-    listing::{WishlistListItem, WishlistRow},
+    listing::{WishlistDragHandle, WishlistListItem, WishlistMoveControl, WishlistRow},
     metadata::{SongMetadataBadges, SongMetadataFields},
 };
 use crate::models::{
@@ -12,17 +13,113 @@ use leptos::{ev, prelude::*};
 use leptos_fluent::tr;
 
 #[component]
+pub(super) fn WishlistSongPicker(
+    candidates: Memo<Vec<WishlistItem>>,
+    selected_ids: RwSignal<Vec<uuid::Uuid>>,
+    disabled: Signal<bool>,
+) -> impl IntoView {
+    let query = RwSignal::new(String::new());
+    let filtered_candidates = Memo::new(move |_| {
+        let query = query.get().trim().to_lowercase();
+        candidates
+            .get()
+            .into_iter()
+            .filter(|item| {
+                query.is_empty()
+                    || item.title.to_lowercase().contains(&query)
+                    || item
+                        .artist
+                        .as_deref()
+                        .is_some_and(|artist| artist.to_lowercase().contains(&query))
+            })
+            .collect::<Vec<_>>()
+    });
+
+    view! {
+        <section class="wishlist-song-picker" data-testid="wishlist-song-picker">
+            <label class="field wishlist-song-picker-search">
+                <span class="field-label">{move || tr!("wishlist-song-search")}</span>
+                <input
+                    class="input"
+                    type="search"
+                    autocomplete="off"
+                    prop:value=move || query.get()
+                    on:input=move |event| query.set(event_target_value(&event))
+                    disabled=move || disabled.get()
+                    data-testid="wishlist-song-search"
+                />
+            </label>
+            <div class="wishlist-song-picker-options" role="group" aria-label=move || tr!("wishlist-medley-select-song")>
+                <For
+                    each=move || filtered_candidates.get()
+                    key=|item| item.id
+                    children=move |item| {
+                        let item_id = item.id;
+                        let title = item.title.clone();
+                        let artist = item.artist.clone();
+                        let show_artist = artist.clone();
+                        let selected = Memo::new(move |_| selected_ids.get().contains(&item_id));
+                        view! {
+                            <label class="wishlist-song-picker-option">
+                                <input
+                                    type="checkbox"
+                                    aria-label=move || tr!("wishlist-medley-select-song")
+                                    prop:checked=move || selected.get()
+                                    on:change=move |_| selected_ids.update(|ids| {
+                                        if ids.contains(&item_id) {
+                                            ids.retain(|id| *id != item_id);
+                                        } else {
+                                            ids.push(item_id);
+                                        }
+                                    })
+                                    disabled=move || disabled.get()
+                                    data-testid=format!("wishlist-song-picker-{item_id}")
+                                />
+                                <span>
+                                    <strong>{title.clone()}</strong>
+                                    <Show when=move || show_artist.is_some()>
+                                        <span class="muted">{artist.clone()}</span>
+                                    </Show>
+                                </span>
+                            </label>
+                        }
+                    }
+                />
+                <Show when=move || filtered_candidates.get().is_empty()>
+                    <p class="muted" role="status">{move || tr!("wishlist-song-search-empty")}</p>
+                </Show>
+            </div>
+        </section>
+    }
+}
+
+#[component]
 pub(super) fn WishlistMedleyControls(
     selecting_medley: RwSignal<bool>,
     new_medley_name: RwSignal<String>,
     selected_songs: RwSignal<Vec<uuid::Uuid>>,
+    candidates: Memo<Vec<WishlistItem>>,
     medley_pending: RwSignal<bool>,
     medley_error: RwSignal<Option<String>>,
     on_create_medley: Callback<()>,
 ) -> AnyView {
     let medley_management_active = expect_context::<RwSignal<bool>>();
+    let close_dialog = Callback::new(move |_: ()| {
+        if !medley_pending.get() {
+            selecting_medley.set(false);
+            medley_management_active.set(false);
+            selected_songs.set(Vec::new());
+            new_medley_name.set(String::new());
+            medley_error.set(None);
+        }
+    });
     view! {
-        <Show when=move || selecting_medley.get()>
+        <WishlistAddDialog
+            open=selecting_medley
+            on_close=close_dialog
+            title=tr!("wishlist-medley-start")
+            test_id="wishlist-create-medley-dialog"
+        >
             <div class="wishlist-medley-controls" data-testid="wishlist-medley-create-form">
                 <div class="wishlist-medley-selection-actions">
                     <span class="muted">
@@ -40,10 +137,18 @@ pub(super) fn WishlistMedleyControls(
                         data-testid="medley-name-input"
                     />
                 </div>
+                <WishlistSongPicker
+                    candidates
+                    selected_ids=selected_songs
+                    disabled=Signal::derive(move || medley_pending.get())
+                />
                 <Show when=move || selected_songs.get().len() < 2 >
                     <span class="form-error">
                         {move || tr!("wishlist-medley-create-hint")}
                     </span>
+                </Show>
+                <Show when=move || medley_error.get().is_some()>
+                    <p class="form-error" role="alert">{move || medley_error.get().unwrap_or_default()}</p>
                 </Show>
                 <div class="wishlist-medley-selection-actions">
                     <button
@@ -72,7 +177,7 @@ pub(super) fn WishlistMedleyControls(
                     </button>
                 </div>
             </div>
-        </Show>
+        </WishlistAddDialog>
     }
     .into_any()
 }
@@ -83,15 +188,13 @@ pub(super) fn WishlistMedley(
     items: RwSignal<Vec<WishlistItem>>,
     current_member: Member,
     selecting_medley: RwSignal<bool>,
-    selected_songs: RwSignal<Vec<uuid::Uuid>>,
     medley_pending: RwSignal<bool>,
     on_disband_medley: Callback<uuid::Uuid>,
     on_medley_renamed: Callback<(uuid::Uuid, String)>,
     on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
     on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
     on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
-    on_updated: Callback<WishlistItem>,
-    on_deleted: Callback<uuid::Uuid>,
+    #[prop(optional)] detail_mode: bool,
 ) -> AnyView {
     let songs = Memo::new(move |_| {
         let mut songs: Vec<_> = items
@@ -133,6 +236,7 @@ pub(super) fn WishlistMedley(
             })
     });
     let song_count = Memo::new(move |_| songs.get().len());
+    let representative_song_id = Memo::new(move |_| songs.get().first().map(|song| song.id));
     let expanded = RwSignal::new(true);
     let editing_name = RwSignal::new(false);
     let edit_name = RwSignal::new(medley_name.get_untracked());
@@ -162,6 +266,13 @@ pub(super) fn WishlistMedley(
             .get()
             .into_iter()
             .filter_map(|song_id| all_items.iter().find(|item| item.id == song_id).cloned())
+            .collect::<Vec<_>>()
+    });
+    let available_songs = Memo::new(move |_| {
+        items
+            .get()
+            .into_iter()
+            .filter(|item| item.medley_id.is_none())
             .collect::<Vec<_>>()
     });
     let reset_metadata = move || {
@@ -263,50 +374,59 @@ pub(super) fn WishlistMedley(
             data-testid="wishlist-medley"
             data-medley-name=move || medley_name
         >
-            <header class="collapsable">
-                <div style="display: flex; align-items:center; gap: var(--space-2) var(--space-3);width:100%">
-                    <button
-                        class="wishlist-medley-toggle"
-                        type="button"
-                        aria-expanded=move || expanded.get().to_string()
-                        aria-label=move || if expanded.get() {
-                            tr!("wishlist-medley-collapse")
-                        } else {
-                            tr!("wishlist-medley-expand")
-                        }
-                        on:click=move |_| expanded.update(|expanded| *expanded = !*expanded)
-                        data-testid="medley-expand-button"
-                    >
-                        <span aria-hidden="true">{move || if expanded.get() { "▾" } else { "▸" }}</span>
-                    </button>
-                    <h3>{move || medley_name.get()}
-                        <span class="muted">
-                            {move || tr!("wishlist-medley-song-count", {"count" => song_count.get().to_string()})}
-                        </span>
+            <header class="collapsable wishlist-medley-header">
+                <button
+                    class="wishlist-medley-toggle"
+                    type="button"
+                    aria-expanded=move || expanded.get().to_string()
+                    aria-label=move || if expanded.get() {
+                        tr!("wishlist-medley-collapse")
+                    } else {
+                        tr!("wishlist-medley-expand")
+                    }
+                    on:click=move |_| expanded.update(|expanded| *expanded = !*expanded)
+                    data-testid="medley-expand-button"
+                >
+                    <span aria-hidden="true">{move || if expanded.get() { "▾" } else { "▸" }}</span>
+                </button>
+                <div class="wishlist-medley-heading">
+                    <h3>
+                        <a href=format!("/wishlist/medley/{id}") data-testid="wishlist-open-medley-details">
+                            {move || medley_name.get()}
+                        </a>
                     </h3>
+                    <span class="wishlist-medley-song-count">
+                        {move || tr!("wishlist-medley-song-count", {"count" => song_count.get().to_string()})}
+                    </span>
                     <SongMetadataBadges assignment=medley_metadata />
-                    <div class="wishlist-medley-header-actions">
-                        // <Show
-                        //     clone:current_member
-                        //     when=move || !medley_management_active.get()
-                        // >
-                            // <WishlistFeedbackControl
-                            //     item_id=id
-                            //     current_member=current_member.clone()
-                            //     is_medley=true
-                            // />
-                        // </Show>
-                        <Show when=move || !medley_management_active.get() && !selecting_medley.get()>
-                            <WishlistMedleyActions
-                                can_delete
-                                name=medley_name
-                                pending=medley_pending
-                                confirming=confirm_disband
-                                on_edit=start_editing
-                                on_confirm_disband=confirm_ungroup
+                </div>
+                <div class="wishlist-medley-header-actions">
+                    <Show when=move || !detail_mode && !medley_management_active.get() && !selecting_medley.get()>
+                        <Show when=move || representative_song_id.get().is_some()>
+                            <WishlistDragHandle
+                                item_id=Signal::derive(move || representative_song_id.get().unwrap_or_default())
+                                source_category_id=Signal::derive(move || {
+                                    medley_metadata.get().category.as_ref().map(|category| category.id)
+                                })
+                            />
+                            <WishlistMoveControl
+                                item_id=Signal::derive(move || representative_song_id.get().unwrap_or_default())
+                                current_category_id=Signal::derive(move || {
+                                    medley_metadata.get().category.as_ref().map(|category| category.id)
+                                })
                             />
                         </Show>
-                    </div>
+                    </Show>
+                    <Show when=move || detail_mode && !medley_management_active.get() && !selecting_medley.get()>
+                        <WishlistMedleyActions
+                            can_delete
+                            name=medley_name
+                            pending=medley_pending
+                            confirming=confirm_disband
+                            on_edit=start_editing
+                            on_confirm_disband=confirm_ungroup
+                        />
+                    </Show>
                 </div>
             </header>
             <Show when=move || rename_error.get().is_some()>
@@ -339,12 +459,16 @@ pub(super) fn WishlistMedley(
                     <details class="wishlist-metadata-editor" data-testid="wishlist-metadata-details">
                         <summary>{move || tr!("wishlist-metadata-edit")}</summary>
                         <SongMetadataFields
-                            category_id
                             label_ids
                             disabled=Signal::derive(move || rename_pending.get())
                         />
                     </details>
                     <p class="muted">{move || tr!("wishlist-medley-edit-hint")}</p>
+                    <WishlistSongPicker
+                        candidates=available_songs
+                        selected_ids=edit_song_ids
+                        disabled=Signal::derive(move || rename_pending.get())
+                    />
                     <div class="wishlist-medley-edit-list">
                         <For
                             each=move || edit_songs.get()
@@ -385,8 +509,6 @@ pub(super) fn WishlistMedley(
                                             item=item.clone()
                                             current_member=member_store.read_value().clone()
                                             on_feedback_changed
-                                            on_deleted
-                                            on_updated
                                         />
                                     </div>
                                 }
@@ -427,11 +549,8 @@ pub(super) fn WishlistMedley(
                                 item
                                 current_member=member_store.read_value().clone()
                                 selecting_medley
-                                selected_songs
                                 medley_pending
                                 on_feedback_changed
-                                on_updated
-                                on_deleted
                                 on_remove_medley_item
                                 on_move_medley_item
                                 can_manage_medley=false

@@ -1,7 +1,7 @@
 use super::{
     api::{
-        wishlist_create_medley, wishlist_disband_medley, wishlist_list, wishlist_move_medley_item,
-        wishlist_remove_medley_item,
+        wishlist_create_medley, wishlist_disband_medley, wishlist_list, wishlist_move_category,
+        wishlist_move_medley_item, wishlist_remove_medley_item,
     },
     grouping::sort_wishlist_items,
     listing::WishlistListing,
@@ -57,7 +57,8 @@ pub fn WishlistPage() -> impl IntoView {
 #[component]
 fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView {
     let items = RwSignal::new(initial_data.items);
-    provide_context(RwSignal::new(initial_data.metadata));
+    let metadata_options = RwSignal::new(initial_data.metadata);
+    provide_context(metadata_options);
     let medley_management_active = RwSignal::new(false);
     provide_context(medley_management_active);
     let editing_medley_id = RwSignal::new(Option::<uuid::Uuid>::None);
@@ -93,6 +94,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
     let selecting_medley = RwSignal::new(false);
     let new_medley_name = RwSignal::new(String::new());
     let selected_songs = RwSignal::new(Vec::<uuid::Uuid>::new());
+    let medley_category_id = RwSignal::new(Option::<uuid::Uuid>::None);
     let medley_pending = RwSignal::new(false);
     let medley_error = RwSignal::new(Option::<String>::None);
     let visible_items = Memo::new(move |_| {
@@ -136,11 +138,17 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
     let create_medley = Callback::new(move |_: ()| {
         let selected = selected_songs.get();
         let name = new_medley_name.get();
+        let category_id = medley_category_id.get();
         medley_pending.set(true);
         medley_error.set(None);
         leptos::task::spawn_local(async move {
-            match wishlist_create_medley(selected.clone(), name.clone()).await {
+            match wishlist_create_medley(selected.clone(), name.clone(), category_id).await {
                 Ok(medley_id) => {
+                    let category = metadata_options
+                        .get_untracked()
+                        .categories
+                        .into_iter()
+                        .find(|category| Some(category.id) == category_id);
                     items.update(|items| {
                         for (index, id) in selected.iter().enumerate() {
                             if let Some(item) = items.iter_mut().find(|item| item.id == *id) {
@@ -149,8 +157,8 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
                                 item.medley_size = Some(selected.len() as i64);
                                 item.medley_created_by_id = Some(current_member.id);
                                 item.medley_name = Some(name.clone());
-                                item.medley_category = None;
-                                item.song_category = None;
+                                item.medley_category = category.clone();
+                                item.song_category = category.clone();
                                 item.medley_labels.clear();
                             }
                         }
@@ -158,6 +166,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
                     });
                     on_filter_changed.run(false);
                     selected_songs.set(Vec::new());
+                    medley_category_id.set(None);
                     selecting_medley.set(false);
                     medley_management_active.set(false);
                     new_medley_name.set(String::new());
@@ -167,12 +176,51 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
             medley_pending.set(false);
         });
     });
-    let start_creating_medley = Callback::new(move |_: ()| {
+    let start_creating_medley = Callback::new(move |category_id: Option<uuid::Uuid>| {
         selected_songs.set(Vec::new());
+        medley_category_id.set(category_id);
         medley_error.set(None);
         selecting_medley.set(true);
         medley_management_active.set(true);
     });
+    let move_category = Callback::new(
+        move |(item_id, category_id): (uuid::Uuid, Option<uuid::Uuid>)| {
+            if medley_pending.get() {
+                return;
+            }
+            medley_pending.set(true);
+            medley_error.set(None);
+            leptos::task::spawn_local(async move {
+                match wishlist_move_category(item_id, category_id).await {
+                    Ok(()) => {
+                        let category = metadata_options
+                            .get_untracked()
+                            .categories
+                            .into_iter()
+                            .find(|category| Some(category.id) == category_id);
+                        items.update(|items| {
+                            let medley_id = items
+                                .iter()
+                                .find(|item| item.id == item_id)
+                                .and_then(|item| item.medley_id);
+                            for item in items.iter_mut().filter(|item| {
+                                item.id == item_id
+                                    || medley_id.is_some_and(|id| item.medley_id == Some(id))
+                            }) {
+                                item.song_category = category.clone();
+                                if item.medley_id.is_some() {
+                                    item.medley_category = category.clone();
+                                }
+                            }
+                            sort_wishlist_items(items);
+                        });
+                    }
+                    Err(message) => medley_error.set(Some(message.to_string())),
+                }
+                medley_pending.set(false);
+            });
+        },
+    );
     let on_medley_renamed = Callback::new(move |(medley_id, name): (uuid::Uuid, String)| {
         items.update(|items| {
             for item in items
@@ -302,11 +350,12 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
                 <h1>{move || tr!("nav-wishlist")}</h1>
                 <p class="lead">{move || tr!("wishlist-lead")}</p>
             </div>
-            <CreateSong items on_created=on_song_created />
+            <CreateSong items on_created=on_song_created medley_pending />
         </section>
         <WishlistListing
             items
             visible_items
+            on_song_created
             current_member
             show_needs_feedback
             on_filter_changed
@@ -317,6 +366,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
             medley_error
             on_create_medley=create_medley
             on_start_creating_medley=start_creating_medley
+            on_category_moved=move_category
             on_disband_medley=disband_medley
             on_medley_renamed
             on_remove_medley_item=remove_medley_item

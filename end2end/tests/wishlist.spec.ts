@@ -4,14 +4,13 @@ import {
   APIRequestContext,
   Locator,
   Page,
-  Response,
 } from "@playwright/test";
 import { ADMIN_FILE, MEMBER_FILE, PARTICIPANT_FILE } from "./helpers";
 
 const WISHLIST_DUPLICATE_WARNING_ERROR = "wishlist-duplicate-warning";
 const testRunId = Date.now();
 const heavyCrossTitle = `Heavy Cross ${testRunId}`;
-const testMedleyName = `Test Medley ${testRunId}`;
+const testMedleyName = `A medley title that should wrap safely within its column ${testRunId}`;
 const categoryName = `Party ${testRunId}`;
 const labelNames = [`Short ${testRunId}`, `Two guitars ${testRunId}`];
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
@@ -47,7 +46,7 @@ test.describe("Wishlist", () => {
   let addSongButton: Locator;
 
   const createdSongs: CreatedSong[] = [];
-  const createdSongResponses: Response[] = [];
+  const createdSongResponses: Promise<{ id?: string }>[] = [];
   let categoryId: string;
   const labelIds: string[] = [];
 
@@ -85,12 +84,55 @@ test.describe("Wishlist", () => {
     return page.locator(`[data-song-name="${songTitle}"]`).locator("xpath=..");
   }
 
+  async function openAddSongDialog(page: Page): Promise<void> {
+    await page.getByTestId("wishlist-add-song-open").click();
+  }
+
+  async function expectInCategory(
+    page: Page,
+    item: Locator,
+    id: string,
+    name: string,
+  ): Promise<void> {
+    const group = page
+      .getByTestId("wishlist-category-group")
+      .filter({ has: item });
+    await expect(group).toHaveAttribute("data-category-id", id);
+    await expect(
+      group.getByRole("heading", { name, exact: true }),
+    ).toBeVisible();
+  }
+
   test.beforeAll(async ({ browser, request }) => {
     const adminContext = await browser.newContext({
       baseURL,
       storageState: ADMIN_FILE,
     });
     try {
+      const staleCategoriesResponse =
+        await adminContext.request.post("/api/wishlist_list");
+      if (!staleCategoriesResponse.ok()) {
+        throw new Error(
+          `Could not list categories for test cleanup: ${await staleCategoriesResponse.text()}`,
+        );
+      }
+      const staleCategories = (await staleCategoriesResponse.json()) as {
+        metadata: { categories: { id: string; name: string }[] };
+      };
+      for (const category of staleCategories.metadata.categories.filter(
+        ({ name }) => /^Party \d{13}$/.test(name),
+      )) {
+        const response = await adminContext.request.post(
+          "/api/admin_delete_song_category",
+          { form: { id: category.id } },
+        );
+        if (!response.ok()) {
+          throw new Error(
+            `Could not remove test category ${category.name}: ${await response.text()}`,
+          );
+        }
+      }
+
       const categoryResponse = await adminContext.request.post(
         "/api/admin_create_song_category",
         { form: { name: categoryName } },
@@ -149,9 +191,7 @@ test.describe("Wishlist", () => {
 
   test.afterAll(async ({ browser }) => {
     const createdSongIds = new Set(createdSongs.map((song) => song.id));
-    for (const response of createdSongResponses) {
-      if (!response.ok()) continue;
-      const song = (await response.json()) as { id?: string };
+    for (const song of await Promise.all(createdSongResponses)) {
       if (!song.id) {
         throw new Error("Created song response did not contain an id");
       }
@@ -174,33 +214,60 @@ test.describe("Wishlist", () => {
         items: { id: string }[];
       };
       const existingSongIds = new Set(wishlist.items.map((item) => item.id));
-      await Promise.all(
-        [...createdSongIds]
-          .filter((id) => existingSongIds.has(id))
-          .map(async (id) => {
-            const response = await adminContext.request.post(
-              "/api/wishlist_delete",
-              { form: { item_id: id } },
-            );
-            if (!response.ok()) {
-              throw new Error(
-                `Could not delete test song ${id}: ${await response.text()}`,
-              );
-            }
-          }),
-      );
+      for (const id of createdSongIds) {
+        if (!existingSongIds.has(id)) continue;
+        const response = await adminContext.request.post(
+          "/api/wishlist_delete",
+          { form: { item_id: id } },
+        );
+        if (!response.ok()) {
+          throw new Error(
+            `Could not delete test song ${id}: ${await response.text()}`,
+          );
+        }
+      }
 
-      await Promise.all(
-        labelIds.map((id) =>
-          adminContext.request.post("/api/admin_delete_song_label", {
-            form: { id },
-          }),
-        ),
-      );
+      for (const id of labelIds) {
+        const response = await adminContext.request.post(
+          "/api/admin_delete_song_label",
+          { form: { id } },
+        );
+        if (!response.ok()) {
+          throw new Error(
+            `Could not delete test label ${id}: ${await response.text()}`,
+          );
+        }
+      }
       if (categoryId) {
-        await adminContext.request.post("/api/admin_delete_song_category", {
-          form: { id: categoryId },
-        });
+        const response = await adminContext.request.post(
+          "/api/admin_delete_song_category",
+          { form: { id: categoryId } },
+        );
+        if (!response.ok()) {
+          throw new Error(
+            `Could not delete test category ${categoryId}: ${await response.text()}`,
+          );
+        }
+      }
+      const remainingCategoriesResponse =
+        await adminContext.request.post("/api/wishlist_list");
+      if (!remainingCategoriesResponse.ok()) {
+        throw new Error(
+          `Could not verify test category cleanup: ${await remainingCategoriesResponse.text()}`,
+        );
+      }
+      const remainingCategories =
+        (await remainingCategoriesResponse.json()) as {
+          metadata: { categories: { name: string }[] };
+        };
+      const leftoverTestCategories =
+        remainingCategories.metadata.categories.filter(({ name }) =>
+          /^Party \d{13}$/.test(name),
+        );
+      if (leftoverTestCategories.length > 0) {
+        throw new Error(
+          `Test categories were not removed: ${leftoverTestCategories.map(({ name }) => name).join(", ")}`,
+        );
       }
     } finally {
       await adminContext.close();
@@ -208,6 +275,8 @@ test.describe("Wishlist", () => {
   });
 
   for (const [role, storageState] of wishlistRoles) {
+    const roleMedleyName = `${testMedleyName} ${role}`;
+
     test.describe(`${role} user logged in`, () => {
       test.use({ storageState });
       test.beforeEach(async ({ page }) => {
@@ -217,7 +286,11 @@ test.describe("Wishlist", () => {
             path === "/api/wishlist_create" ||
             path === "/api/wishlist_create_with_metadata"
           ) {
-            createdSongResponses.push(response);
+            if (response.ok()) {
+              createdSongResponses.push(
+                response.json() as Promise<{ id?: string }>,
+              );
+            }
           }
         });
         await page.goto("/wishlist", { waitUntil: "networkidle" });
@@ -234,6 +307,10 @@ test.describe("Wishlist", () => {
       });
 
       test("Add song is well formatted", async ({ page }) => {
+        await openAddSongDialog(page);
+        await expect(
+          page.getByTestId("wishlist-add-song-dialog-panel"),
+        ).toBeVisible();
         await expect(titleInput).toBeVisible();
         await expect(titleInput).toHaveAttribute("required");
         await expect(artistInput).toBeVisible();
@@ -250,6 +327,7 @@ test.describe("Wishlist", () => {
       });
 
       test("Add song shows warning for same title", async ({ page }) => {
+        await openAddSongDialog(page);
         await titleInput.fill(heavyCrossTitle);
         await expect(
           page.getByTestId(WISHLIST_DUPLICATE_WARNING_ERROR),
@@ -260,6 +338,7 @@ test.describe("Wishlist", () => {
       test("Add song disabeled when song already in wishlist", async ({
         page,
       }) => {
+        await openAddSongDialog(page);
         await titleInput.fill(heavyCrossTitle);
         await artistInput.fill("Gossip");
         await expect(
@@ -270,20 +349,22 @@ test.describe("Wishlist", () => {
 
       test("New songs start uncategorized", async ({ page }) => {
         const title = `TestSong ${role} ${testRunId}`;
+        await openAddSongDialog(page);
         await titleInput.fill(title);
         await artistInput.fill("TestInterpret");
         await addSongButton.click();
 
         const songline = getSongRow(page, title);
         await expect(songline).toBeVisible();
+        await expectInCategory(page, songline, "", "Uncategorized");
         await expect(songline.locator(".wishlist-category-badge")).toHaveCount(
           0,
         );
         await expect(songline.locator(".wishlist-label-badge")).toHaveCount(0);
 
-        await songline.getByTestId("wishlist-edit").click();
-        const editForm = page.getByTestId("edit-song-form");
-        await editForm.getByTestId("wishlist-delete").click();
+        await songline.getByTestId("wishlist-open-details").click();
+        await page.getByTestId("wishlist-detail-edit").click();
+        await page.getByTestId("wishlist-delete").click();
         await page.getByTestId("wishlist-confirm-delete").click();
       });
 
@@ -291,25 +372,36 @@ test.describe("Wishlist", () => {
         page,
       }) => {
         const title = `Metadata song ${role} ${testRunId}`;
+        await openAddSongDialog(page);
         await titleInput.fill(title);
         await page.getByTestId("wishlist-create-metadata-open").click();
         const popup = page.getByTestId("wishlist-create-metadata-popup");
-        await popup
-          .getByTestId("wishlist-song-category-select")
-          .selectOption(categoryId);
-        for (const id of labelIds) {
-          await popup.getByTestId(`wishlist-label-${id}`).check();
-        }
+        await popup.getByTestId("wishlist-label-picker-open").click();
+        const labelSearch = popup.getByTestId("wishlist-label-search");
+        await labelSearch.fill(`Short ${testRunId}`);
+        await expect(
+          popup.getByTestId(`wishlist-label-${labelIds[0]}`),
+        ).toBeVisible();
+        await expect(
+          popup.getByTestId(`wishlist-label-${labelIds[1]}`),
+        ).toHaveCount(0);
+        await popup.getByTestId(`wishlist-label-${labelIds[0]}`).check();
+        await labelSearch.clear();
+        await popup.getByTestId(`wishlist-label-${labelIds[1]}`).check();
+        await popup.getByTestId("wishlist-label-picker-close").click();
         await popup.getByTestId("wishlist-create-metadata-done").click();
         await addSongButton.click();
 
         const songline = getSongRow(page, title);
-        await expect(songline.locator(".wishlist-category-badge")).toHaveText(
-          categoryName,
+        await expect(songline.locator(".wishlist-category-badge")).toHaveCount(
+          0,
         );
         await expect(songline.locator(".wishlist-label-badge")).toHaveText(
           labelNames,
         );
+        await songline.getByTestId("wishlist-move-category").click();
+        await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+        await expectInCategory(page, songline, categoryId, categoryName);
 
         const itemId = await songline
           .getByTestId("wishlist-item")
@@ -317,14 +409,81 @@ test.describe("Wishlist", () => {
         if (!itemId) throw new Error("Created song has no data-song-id");
         createdSongs.push({ id: itemId, title });
 
-        await songline.getByTestId("wishlist-edit").click();
-        const editForm = page.getByTestId("edit-song-form");
-        await editForm.getByTestId("wishlist-delete").click();
+        await songline.getByTestId("wishlist-open-details").click();
+        await page.getByTestId("wishlist-detail-edit").click();
+        await page.getByTestId("wishlist-delete").click();
         await page.getByTestId("wishlist-confirm-delete").click();
+      });
+
+      test("creating from a category column assigns that category", async ({
+        page,
+      }) => {
+        const title = `Column song ${role} ${testRunId}`;
+        await page
+          .getByTestId(`wishlist-add-song-category-${categoryId}`)
+          .click();
+        const createForm = page.getByTestId("wishlist-add-song-dialog-panel");
+        await createForm.getByTestId("add-song-name").fill(title);
+        await createForm.getByTestId("create-song").click();
+
+        const songline = getSongRow(page, title);
+        await expectInCategory(page, songline, categoryId, categoryName);
+      });
+
+      test("searching existing songs moves them into the selected category", async ({
+        page,
+      }) => {
+        const title = `Existing category song ${role} ${testRunId}`;
+        const song = await createSong(
+          page.request,
+          {
+            title,
+            artist: "Test artist",
+            link: "",
+            tempo: "",
+            musical_key: "",
+          },
+          role,
+        );
+        await page.goto("/wishlist", { waitUntil: "networkidle" });
+        await page
+          .getByTestId(`wishlist-add-song-category-${categoryId}`)
+          .click();
+
+        const dialog = page.getByTestId("wishlist-add-song-dialog-panel");
+        const search = dialog.getByTestId("wishlist-add-existing-song-search");
+        await search.fill(title);
+        const moveButton = dialog.getByTestId(
+          `wishlist-add-existing-song-${song.id}`,
+        );
+        await expect(moveButton).toBeVisible();
+        await moveButton.click();
+        await expect(dialog).toBeHidden();
+
+        await expectInCategory(
+          page,
+          page.locator(`[data-song-id="${song.id}"]`),
+          categoryId,
+          categoryName,
+        );
+        await expect(page.locator(`[data-song-id="${song.id}"]`)).toHaveCount(
+          1,
+        );
+        await page
+          .getByTestId(`wishlist-add-song-category-${categoryId}`)
+          .click();
+        await page
+          .getByTestId("wishlist-add-song-dialog-panel")
+          .getByTestId("wishlist-add-existing-song-search")
+          .fill(title);
+        await expect(
+          page.getByTestId(`wishlist-add-existing-song-${song.id}`),
+        ).toHaveCount(0);
       });
 
       test("Song metadata can be changed and cleared", async ({ page }) => {
         const title = `Editable metadata ${role} ${testRunId}`;
+        await openAddSongDialog(page);
         await titleInput.fill(title);
         await addSongButton.click();
         const songline = getSongRow(page, title);
@@ -333,22 +492,19 @@ test.describe("Wishlist", () => {
         if (!itemId) throw new Error("Created song has no data-song-id");
         createdSongs.push({ id: itemId, title });
 
-        await songline.getByTestId("wishlist-edit").click();
-        const editForm = page.getByTestId("edit-song-form");
+        await songline.getByTestId("wishlist-move-category").click();
+        await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+        await songline.getByTestId("wishlist-open-details").click();
+        await page.getByTestId("wishlist-detail-edit").click();
+        const editForm = page.getByTestId("wishlist-song-edit-form");
         const metadata = editForm.getByTestId("wishlist-metadata-details");
         await metadata.locator("summary").click();
-        await editForm
-          .getByTestId("wishlist-song-category-select")
-          .selectOption(categoryId);
+        await editForm.getByTestId("wishlist-label-picker-open").click();
         await editForm.getByTestId(`wishlist-label-${labelIds[0]}`).check();
-        await expect(
-          editForm.getByTestId("wishlist-metadata-save"),
-        ).toHaveCount(0);
+        await editForm.getByTestId("wishlist-label-picker-close").click();
         await editForm.getByTestId("wishlist-save-edit").click();
-        const badges = itemRow.locator(".wishlist-song-summary");
-        await expect(badges.locator(".wishlist-category-badge")).toHaveText(
-          categoryName,
-        );
+        const badges = page.locator(".wishlist-song-detail-meta");
+        await expect(badges.locator(".wishlist-category-badge")).toHaveCount(0);
         await expect(badges.locator(".wishlist-label-badge")).toHaveText(
           labelNames[0],
         );
@@ -357,34 +513,52 @@ test.describe("Wishlist", () => {
           "rgb(37, 99, 235)",
         );
 
-        await songline.getByTestId("wishlist-edit").click();
-        const clearMetadataForm = page.getByTestId("edit-song-form");
+        await page.getByTestId("wishlist-detail-edit").click();
+        const clearMetadataForm = page.getByTestId("wishlist-song-edit-form");
         await clearMetadataForm
           .getByTestId("wishlist-metadata-details")
           .locator("summary")
           .click();
         await clearMetadataForm
-          .getByTestId("wishlist-song-category-select")
-          .selectOption("");
+          .getByTestId("wishlist-label-picker-open")
+          .click();
         await clearMetadataForm
           .getByTestId(`wishlist-label-${labelIds[0]}`)
           .uncheck();
+        await clearMetadataForm
+          .getByTestId("wishlist-label-picker-close")
+          .click();
         await clearMetadataForm.getByTestId("wishlist-save-edit").click();
         await expect(badges.locator(".wishlist-category-badge")).toHaveCount(0);
         await expect(badges.locator(".wishlist-label-badge")).toHaveCount(0);
 
-        await songline.getByTestId("wishlist-edit").click();
-        const reopenedEditForm = page.getByTestId("edit-song-form");
+        await page.getByTestId("wishlist-detail-edit").click();
+        const reopenedEditForm = page.getByTestId("wishlist-song-edit-form");
         await reopenedEditForm.getByTestId("wishlist-delete").click();
         await page.getByTestId("wishlist-confirm-delete").click();
       });
 
       test("Wishlist item is well formatted", async ({ page }) => {
-        const line = getSongRow(page, heavyCrossTitle);
+        await page.getByTestId("filter-all-songs").click();
+        const title = `A very long formatted song title that must stay inside its card ${role} ${testRunId}`;
+        await openAddSongDialog(page);
+        await titleInput.fill(title);
+        await artistInput.fill("Gossip");
+        await linkInput.fill("https://www.youtube.com/watch?v=tjc36rR4Mq0");
+        await tempoInput.fill("120");
+        await musicalKeyInput.selectOption({ label: "C major" });
+        await addSongButton.click();
+        const line = getSongRow(page, title);
+        await expect(line).toBeVisible();
+        const card = line.getByTestId("wishlist-item");
+        await card.scrollIntoViewIfNeeded();
 
-        await expect(
-          line.getByRole("heading", { name: heavyCrossTitle }),
-        ).toBeVisible();
+        await expect(card.getByRole("heading", { name: title })).toBeVisible();
+        expect(
+          await card.evaluate(
+            (element) => element.scrollWidth <= element.clientWidth,
+          ),
+        ).toBe(true);
         await expect(line.getByText("Gossip")).toBeVisible();
         await expect(line.getByText("⁨120⁩ BPM")).toBeVisible();
         await expect(
@@ -394,24 +568,72 @@ test.describe("Wishlist", () => {
           line.getByRole("link", { name: "Heavy Cross" }),
         ).toBeVisible();
 
-        await expect(line.getByTestId("wishlist-edit")).toBeVisible();
+        await expect(line.getByTestId("wishlist-open-details")).toBeVisible();
+        await expect(line.getByTestId("wishlist-open-details")).toHaveAttribute(
+          "href",
+          /\/wishlist\/song\//,
+        );
         await expect(line.getByTestId("wishliste-feedback-edit")).toBeVisible();
+      });
+
+      test("song details can create a categorized medley", async ({ page }) => {
+        const sourceTitle = `Medley source ${role} ${testRunId}`;
+        const addedTitle = `Medley addition ${role} ${testRunId}`;
+        await openAddSongDialog(page);
+        await titleInput.fill(sourceTitle);
+        await addSongButton.click();
+        const source = getSongRow(page, sourceTitle);
+        await expect(source).toBeVisible();
+        await openAddSongDialog(page);
+        await titleInput.fill(addedTitle);
+        await addSongButton.click();
+        const added = getSongRow(page, addedTitle);
+        await expect(added).toBeVisible();
+        const addedId = await added
+          .getByTestId("wishlist-item")
+          .getAttribute("data-song-id");
+        if (!addedId) throw new Error("Created song has no data-song-id");
+
+        await source.getByTestId("wishlist-move-category").click();
+        await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+        await source.getByTestId("wishlist-open-details").click();
+        await page.getByTestId("wishlist-create-medley-from-song").click();
+        const medleyName = `Details medley ${role} ${testRunId}`;
+        await page.getByTestId("medley-name-input").fill(medleyName);
+        await page.getByTestId(`wishlist-song-picker-${addedId}`).check();
+        await page.getByTestId("save-medley").click();
+
+        const medley = page.getByTestId("wishlist-medley");
+        await expect(medley).toBeVisible();
+        await expect(
+          medley.locator(".wishlist-medley-songs [data-song-name]"),
+        ).toHaveCount(2);
+        await page.getByRole("link", { name: "Back to wishlist" }).click();
+        const boardMedley = page.locator(`[data-medley-name="${medleyName}"]`);
+        await expectInCategory(page, boardMedley, categoryId, categoryName);
       });
 
       test("wishlist is grouped by category by default", async ({ page }) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.getByTestId("filter-all-songs").click();
+        const title = `Uncategorized group ${role} ${testRunId}`;
+        await openAddSongDialog(page);
+        await titleInput.fill(title);
+        await addSongButton.click();
+        const song = getSongRow(page, title);
+        await expect(song).toBeVisible();
         const categoryGroups = page.getByTestId("wishlist-category-group");
         const uncategorizedGroup = categoryGroups.filter({
           has: page.getByRole("heading", { name: "Uncategorized" }),
         });
+        await uncategorizedGroup.scrollIntoViewIfNeeded();
 
         await expect(page.getByTestId("wishlist-view-categories")).toHaveCount(
           0,
         );
         await expect(categoryGroups.first()).toBeVisible();
         await expect(
-          uncategorizedGroup.locator(`[data-song-name="${heavyCrossTitle}"]`),
+          uncategorizedGroup.locator(`[data-song-name="${title}"]`),
         ).toBeVisible();
       });
 
@@ -448,23 +670,18 @@ test.describe("Wishlist", () => {
 
       test("Editing song is possible", async ({ page }) => {
         const dummyTitle = `Dummy Title ${testRunId}`;
+        await openAddSongDialog(page);
         await titleInput.fill(dummyTitle);
         await addSongButton.click();
 
         const songLine = getSongRow(page, dummyTitle);
-        const editButton = songLine.getByTestId("wishlist-edit");
+        await songLine.getByTestId("wishlist-open-details").click();
+        await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
+        const editButton = page.getByTestId("wishlist-detail-edit");
         await editButton.click();
-
-        const editForm = page.getByTestId("edit-song-form");
+        const editForm = page.getByTestId("wishlist-song-edit-form");
         await expect(editForm).toBeVisible();
-        await expect(
-          songLine.getByTestId("wishlist-metadata-edit"),
-        ).toHaveCount(0);
-        const metadata = editForm.getByTestId("wishlist-metadata-details");
-        await metadata.locator("summary").click();
-        await expect(
-          editForm.getByTestId("wishlist-song-category-select"),
-        ).toBeVisible();
+        await expect(page.getByTestId("wishlist-metadata-edit")).toHaveCount(0);
 
         const songArtistInputField = editForm.getByTestId("wishlist-artist");
         const saveButton = editForm.getByTestId("wishlist-save-edit");
@@ -483,17 +700,21 @@ test.describe("Wishlist", () => {
         await songArtistInputField.fill("Dummy Artist");
         await saveButton.click();
 
-        await expect(songLine.getByText("Dummy Artist")).toBeVisible();
+        await expect(page.getByText("Dummy Artist")).toBeVisible();
 
         await editButton.click();
-        await songArtistInputField.fill("Dummy Interpret");
+        const reopenedEditForm = page.getByTestId("wishlist-song-edit-form");
+        const reopenedArtistInput =
+          reopenedEditForm.getByTestId("wishlist-artist");
+        await reopenedArtistInput.fill("Dummy Interpret");
 
-        await cancelButton.click();
-        await expect(songLine.getByText("Dummy Artist")).toBeVisible();
-        await expect(songLine.getByText("Dummy Interpret")).toBeHidden();
+        await reopenedEditForm.getByTestId("wishlist-cancel-edit").click();
+        await expect(page.getByText("Dummy Artist")).toBeVisible();
+        await expect(page.getByText("Dummy Interpret")).toBeHidden();
 
         await editButton.click();
-        await deleteButton.click();
+        const deleteEditForm = page.getByTestId("wishlist-song-edit-form");
+        await deleteEditForm.getByTestId("wishlist-delete").click();
         const deletePopup = page.getByTestId("delete-confirmation-popup");
 
         await expect(deletePopup).toBeVisible();
@@ -509,11 +730,12 @@ test.describe("Wishlist", () => {
         await expect(popupDeleteButton).toBeVisible();
         await popupCancelButton.click();
 
-        await expect(editForm).toBeVisible();
-        await deleteButton.click();
+        await expect(deleteEditForm).toBeVisible();
+        await deleteEditForm.getByTestId("wishlist-delete").click();
         await popupDeleteButton.click();
 
-        expect(songLine).toBeHidden();
+        await page.waitForURL("**/wishlist");
+        await expect(songLine).toBeHidden();
       });
 
       test("only creators and admins can delete songs", async ({ page }) => {
@@ -522,14 +744,17 @@ test.describe("Wishlist", () => {
 
           const songRow = getSongRow(page, song.title);
           await expect(songRow).toBeVisible();
-          await songRow.getByTestId("wishlist-edit").click();
-
-          const editForm = page.getByTestId("edit-song-form");
-          const deleteButton = editForm.getByTestId("wishlist-delete");
+          await songRow.getByTestId("wishlist-open-details").click();
+          const editButton = page.getByTestId("wishlist-detail-edit");
           if (role === "Admin" || role === song.role) {
-            await expect(deleteButton).toBeVisible();
+            await editButton.click();
+            await expect(
+              page
+                .getByTestId("wishlist-song-edit-form")
+                .getByTestId("wishlist-delete"),
+            ).toBeVisible();
           } else {
-            await expect(deleteButton).toBeHidden();
+            await expect(editButton).toHaveCount(0);
             const deniedDelete = await page
               .context()
               .request.post("/api/wishlist_delete", {
@@ -537,12 +762,25 @@ test.describe("Wishlist", () => {
               });
             expect(deniedDelete.ok()).toBe(false);
           }
-          await editForm.getByTestId("wishlist-cancel-edit").click();
+          await page.goto("/wishlist");
         }
       });
 
       test("adding songs to medley is possible", async ({ page }) => {
-        const medleySongs = createdSongs.filter((song) => song.role);
+        const medleySongs: CreatedSong[] = [];
+        for (const index of [1, 2, 3]) {
+          const title = `Medley candidate ${role} ${index} ${testRunId}`;
+          await openAddSongDialog(page);
+          await titleInput.fill(title);
+          await addSongButton.click();
+          const row = getSongRow(page, title);
+          await expect(row).toBeVisible();
+          const id = await row
+            .getByTestId("wishlist-item")
+            .getAttribute("data-song-id");
+          if (!id) throw new Error("Created song has no data-song-id");
+          medleySongs.push({ id, title, role });
+        }
         const createMedleyButton = page.getByTestId("wishlist-create-medley");
 
         await expect(createMedleyButton).toBeVisible();
@@ -554,6 +792,9 @@ test.describe("Wishlist", () => {
         await expect(createMedleyForm).toBeVisible();
         const medleyNameInput =
           createMedleyForm.getByTestId("medley-name-input");
+        const searchSongs = createMedleyForm.getByTestId(
+          "wishlist-song-search",
+        );
         const saveMedleyButton = createMedleyForm.getByTestId("save-medley");
         const cancelMedleyButton =
           createMedleyForm.getByTestId("cancel-medley");
@@ -561,58 +802,103 @@ test.describe("Wishlist", () => {
         await expect(saveMedleyButton).toBeDisabled();
         await expect(cancelMedleyButton).toBeEnabled();
 
-        await getSongRow(page, medleySongs[0].title)
-          .getByTestId("song-added-to-medley-cb")
-          .setChecked(true);
-        await getSongRow(page, medleySongs[1].title)
-          .getByTestId("song-added-to-medley-cb")
-          .setChecked(true);
+        const [first, second, third] = medleySongs;
+        const firstSongId = first.id;
+        const secondSongId = second.id;
+        const thirdSongId = third.id;
+        await searchSongs.fill(medleySongs[0].title);
+        await createMedleyForm
+          .getByTestId(`wishlist-song-picker-${firstSongId}`)
+          .check();
+        await expect(
+          createMedleyForm.getByTestId(`wishlist-song-picker-${secondSongId}`),
+        ).toHaveCount(0);
+        await searchSongs.clear();
+        await createMedleyForm
+          .getByTestId(`wishlist-song-picker-${secondSongId}`)
+          .check();
         await expect(saveMedleyButton).toBeDisabled();
-        await medleyNameInput.fill(testMedleyName);
+        await medleyNameInput.fill(roleMedleyName);
         await expect(saveMedleyButton).toBeEnabled();
-
-        await getSongRow(page, medleySongs[2].title)
-          .getByTestId("song-added-to-medley-cb")
-          .setChecked(true);
+        await createMedleyForm
+          .getByTestId(`wishlist-song-picker-${thirdSongId}`)
+          .check();
 
         await saveMedleyButton.click();
         const medleyLine = page.locator(
-          `[data-medley-name="${testMedleyName}"]`,
+          `[data-medley-name="${roleMedleyName}"]`,
         );
         await expect(medleyLine).toBeVisible();
       });
 
       test("medley metadata uses the single save button", async ({ page }) => {
+        await page.getByTestId("filter-all-songs").click();
         const medleyLine = page.locator(
-          `[data-medley-name="${testMedleyName}"]`,
+          `[data-medley-name="${roleMedleyName}"]`,
         );
+        await medleyLine
+          .locator(":scope > header")
+          .getByTestId("wishlist-move-category")
+          .click();
+        await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+        await expectInCategory(page, medleyLine, categoryId, categoryName);
+        await medleyLine.getByTestId("wishlist-open-medley-details").click();
         await medleyLine.getByTestId("medley-manage-button").click();
         await medleyLine.getByTestId("medley-edit-button").click();
         await medleyLine
           .getByTestId("wishlist-metadata-details")
           .locator("summary")
           .click();
-        await medleyLine
-          .getByTestId("wishlist-song-category-select")
-          .selectOption(categoryId);
+        await medleyLine.getByTestId("wishlist-label-picker-open").click();
         await medleyLine.getByTestId(`wishlist-label-${labelIds[1]}`).check();
-        await expect(
-          medleyLine.getByTestId("wishlist-metadata-save"),
-        ).toHaveCount(0);
+        await medleyLine.getByTestId("wishlist-label-picker-close").click();
         await medleyLine.getByTestId("medley-save-button").click();
-        await expect(medleyLine.locator(".wishlist-category-badge")).toHaveText(
-          categoryName,
-        );
-        await expect(medleyLine.locator(".wishlist-label-badge")).toHaveText(
-          labelNames[1],
-        );
+        await expect(
+          medleyLine.locator("header .wishlist-category-badge"),
+        ).toHaveCount(0);
+        await expect(
+          medleyLine.locator("header .wishlist-label-badge"),
+        ).toHaveText(labelNames[1]);
       });
 
       test("modifying medley is possible", async ({ page }) => {
-        const medleySongs = createdSongs.filter((song) => song.role);
-        const medleyLine = page.locator(
-          `[data-medley-name="${testMedleyName}"]`,
+        const editMedleyName = `${roleMedleyName} edit`;
+        const medleySongs: CreatedSong[] = [];
+        for (const index of [1, 2, 3]) {
+          medleySongs.push(
+            await createSong(
+              page.request,
+              {
+                title: `Medley edit candidate ${role} ${testRunId} ${Date.now()} ${index}`,
+                artist: "",
+                link: "",
+                tempo: "",
+                musical_key: "",
+              },
+              role,
+            ),
+          );
+        }
+        await page.goto("/wishlist", { waitUntil: "networkidle" });
+        await page.getByTestId("filter-all-songs").click();
+        await page.getByTestId("wishlist-create-medley").click();
+        const createMedleyForm = page.getByTestId(
+          "wishlist-medley-create-form",
         );
+        await createMedleyForm
+          .getByTestId("medley-name-input")
+          .fill(editMedleyName);
+        for (const song of medleySongs) {
+          await createMedleyForm
+            .getByTestId(`wishlist-song-picker-${song.id}`)
+            .check();
+        }
+        await createMedleyForm.getByTestId("save-medley").click();
+
+        const medleyLine = page.locator(
+          `[data-medley-name="${editMedleyName}"]`,
+        );
+        await medleyLine.getByTestId("wishlist-open-medley-details").click();
         const medleyManageButton = medleyLine.getByTestId(
           "medley-manage-button",
         );
@@ -631,7 +917,7 @@ test.describe("Wishlist", () => {
         await expect(medleyEditButton).toBeVisible();
         await expect(medleyDeleteButton).toBeVisible();
 
-        const outsideTarget = page.locator("#wishlist-list-title");
+        const outsideTarget = page.locator("[data-testid='topbar']");
         if (test.info().project.name === "mobile") {
           await outsideTarget.tap();
         } else {
@@ -652,7 +938,7 @@ test.describe("Wishlist", () => {
         await expect(medleyMetadata).toBeVisible();
         await medleyMetadata.locator("summary").click();
         await expect(
-          medleyLine.getByTestId("wishlist-song-category-select"),
+          medleyLine.getByTestId("wishlist-label-picker-open"),
         ).toBeVisible();
         await medleyMetadata.locator("summary").click();
 
@@ -667,9 +953,13 @@ test.describe("Wishlist", () => {
           medleySongs.map((song) => song.title),
         );
 
-        const firstSong = getSongRow(page, medleySongs[0].title);
-        const secondSong = getSongRow(page, medleySongs[1].title);
-        const thirdSong = getSongRow(page, medleySongs[2].title);
+        const getMedleyEditSong = (title: string) =>
+          medleyLine
+            .locator(".wishlist-medley-edit-row")
+            .filter({ hasText: title });
+        const firstSong = getMedleyEditSong(medleySongs[0].title);
+        const secondSong = getMedleyEditSong(medleySongs[1].title);
+        const thirdSong = getMedleyEditSong(medleySongs[2].title);
         await expect(
           firstSong.getByTestId("medley-move-song-up-button"),
         ).toBeDisabled();
@@ -705,7 +995,20 @@ test.describe("Wishlist", () => {
         await expect(
           medleyLine.locator(`[data-song-name="${medleySongs[2].title}"]`),
         ).toHaveCount(0);
-        await expect(getSongRow(page, medleySongs[2].title)).toBeVisible();
+
+        const additionalSong = createdSongs.find(
+          (song) => song.title === heavyCrossTitle,
+        );
+        if (!additionalSong) throw new Error("Missing ungrouped song");
+        await medleyManageButton.click();
+        await medleyEditButton.click();
+        await medleyLine
+          .getByTestId(`wishlist-song-picker-${additionalSong.id}`)
+          .check();
+        await medleySaveButton.click();
+        await expect(
+          medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
+        ).toHaveCount(3);
 
         await medleyManageButton.click();
         await medleyDeleteButton.click();
@@ -716,7 +1019,7 @@ test.describe("Wishlist", () => {
         await expect(medleyLine).toBeVisible();
         await expect(
           medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
-        ).toHaveCount(2);
+        ).toHaveCount(3);
 
         await medleyManageButton.click();
         await medleyDeleteButton.click();
@@ -737,8 +1040,35 @@ test.describe("Wishlist", () => {
       await page.goto("/wishlist", { waitUntil: "networkidle" });
     });
 
+    test("add dialogs are responsive and the medley picker is searchable", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await openAddSongDialog(page);
+      const songDialog = page.getByTestId("wishlist-add-song-dialog-panel");
+      await expect(songDialog).toBeVisible();
+      const songBounds = await songDialog.boundingBox();
+      expect(songBounds).not.toBeNull();
+      expect(songBounds!.x).toBeGreaterThanOrEqual(0);
+      expect(songBounds!.x + songBounds!.width).toBeLessThanOrEqual(390);
+      await page.keyboard.press("Escape");
+      await expect(songDialog).toBeHidden();
+
+      await page.getByTestId("wishlist-create-medley").click();
+      const medleyDialog = page.getByTestId(
+        "wishlist-create-medley-dialog-panel",
+      );
+      await expect(medleyDialog).toBeVisible();
+      const search = medleyDialog.getByTestId("wishlist-song-search");
+      await search.fill(`missing song ${testRunId}`);
+      await expect(medleyDialog.getByRole("status")).toBeVisible();
+      await page.getByTestId("cancel-medley").click();
+      await expect(medleyDialog).toBeHidden();
+    });
+
     test("fits the mobile viewport", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
+      await openAddSongDialog(page);
       await page.getByTestId("wishlist-create-metadata-open").click();
       const popup = page.getByTestId("wishlist-create-metadata-popup");
       await expect(
@@ -758,6 +1088,7 @@ test.describe("Wishlist", () => {
     });
 
     test("closes with Escape", async ({ page }) => {
+      await openAddSongDialog(page);
       await page.getByTestId("wishlist-create-metadata-open").click();
       await expect(
         page.getByTestId("wishlist-create-metadata-popup"),
@@ -768,8 +1099,12 @@ test.describe("Wishlist", () => {
       ).toBeHidden();
     });
 
-    test("edit popup stays centered in the viewport", async ({ page }) => {
-      const title = `AAA viewport popup ${testRunId}`;
+    test("song details remain usable on mobile-sized screens", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const title = `Detail viewport ${testRunId}`;
+      await openAddSongDialog(page);
       await page.getByTestId("add-song-name").fill(title);
       await page.getByTestId("create-song").click();
       const songRow = getSongRow(page, title);
@@ -783,18 +1118,20 @@ test.describe("Wishlist", () => {
       await page.locator("body > main").evaluate((main) => {
         main.style.minHeight = "500vh";
       });
-      await songRow.getByTestId("wishlist-edit").click();
+      await songRow.getByTestId("wishlist-open-details").click();
+      await page.getByTestId("wishlist-detail-edit").click();
 
-      const popup = page.getByTestId("edit-song-form");
-      await expect(popup).toBeVisible();
-      const bounds = await popup.locator(".wishlist-edit-form").boundingBox();
-      const viewportHeight = await page.evaluate(() => window.innerHeight);
+      const form = page.getByTestId("wishlist-song-edit-form");
+      await expect(form).toBeVisible();
+      await form.scrollIntoViewIfNeeded();
+      const bounds = await form.boundingBox();
+      const viewportWidth = await page.evaluate(() => window.innerWidth);
 
       expect(bounds).not.toBeNull();
-      expect(
-        Math.abs(bounds!.y + bounds!.height / 2 - viewportHeight / 2),
-      ).toBeLessThan(20);
-      await popup.getByTestId("wishlist-cancel-edit").click();
+      expect(bounds!.x).toBeGreaterThanOrEqual(0);
+      expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewportWidth);
+      await expect(form).toHaveClass(/wishlist-page-editor/);
+      await form.getByTestId("wishlist-cancel-edit").click();
     });
   });
 
@@ -805,50 +1142,65 @@ test.describe("Wishlist", () => {
       await page.goto("/wishlist", { waitUntil: "networkidle" });
     });
 
-    test("pairs groups on desktop and centers an odd final group", async ({
+    test("category columns stay side by side and scroll on narrow screens", async ({
       page,
     }) => {
-      await page.locator("body > main").evaluate((main) => {
-        const fixture = document.createElement("div");
-        fixture.className = "wishlist-category-groups";
-        fixture.dataset.testid = "category-layout-fixture";
-        for (let index = 1; index <= 3; index += 1) {
-          const group = document.createElement("section");
-          group.className = "wishlist-category-group";
-          group.textContent = `Category ${index}`;
-          fixture.append(group);
-        }
-        main.append(fixture);
-      });
-
-      const fixture = page.getByTestId("category-layout-fixture");
-      const groups = fixture.locator(".wishlist-category-group");
-      const boxes = await groups.evaluateAll((elements) =>
-        elements.map((element) => {
-          const { x, y, width } = element.getBoundingClientRect();
-          return { x, y, width };
-        }),
-      );
-      const bounds = await fixture.boundingBox();
-      const desktop = await page.evaluate(() => window.innerWidth >= 900);
-
-      expect(bounds).not.toBeNull();
-      expect(boxes).toHaveLength(3);
-      if (desktop) {
-        expect(Math.abs(boxes[0].y - boxes[1].y)).toBeLessThan(2);
-        expect(boxes[0].x).toBeLessThan(boxes[1].x);
-        expect(boxes[2].y).toBeGreaterThan(boxes[1].y);
-        expect(
-          Math.abs(
-            boxes[2].x + boxes[2].width / 2 - (bounds!.x + bounds!.width / 2),
-          ),
-        ).toBeLessThan(2);
-      } else {
-        expect(Math.abs(boxes[0].x - boxes[1].x)).toBeLessThan(2);
-        expect(Math.abs(boxes[1].x - boxes[2].x)).toBeLessThan(2);
-        expect(boxes[0].y).toBeLessThan(boxes[1].y);
-        expect(boxes[1].y).toBeLessThan(boxes[2].y);
+      const groups = page.getByTestId("wishlist-category-group");
+      expect(await groups.count()).toBeGreaterThan(1);
+      const first = await groups.nth(0).boundingBox();
+      const second = await groups.nth(1).boundingBox();
+      expect(first).not.toBeNull();
+      expect(second).not.toBeNull();
+      expect(Math.abs(first!.y - second!.y)).toBeLessThan(3);
+      expect(first!.x).toBeLessThan(second!.x);
+      const isMobile = await page.evaluate(() => window.innerWidth < 700);
+      if (isMobile) {
+        const scroll = await page
+          .locator(".wishlist-category-groups")
+          .evaluate((element) => element.scrollWidth > element.clientWidth);
+        expect(scroll).toBe(true);
       }
+    });
+
+    test("category move menu works on mobile and desktop", async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const title = `Move menu ${testRunId}`;
+      await openAddSongDialog(page);
+      await page.getByTestId("add-song-name").fill(title);
+      await page.getByTestId("create-song").click();
+      const song = getSongRow(page, title);
+      await expect(song).toBeVisible();
+      const id = await song
+        .getByTestId("wishlist-item")
+        .getAttribute("data-song-id");
+      if (!id) throw new Error("Created song has no data-song-id");
+      createdSongs.push({ id, title });
+      await song.getByTestId("wishlist-move-category").click();
+      await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+      await expectInCategory(page, song, categoryId, categoryName);
+    });
+
+    test("desktop drag and drop moves a song between columns", async ({
+      page,
+    }) => {
+      test.skip(test.info().project.name === "mobile");
+      const title = `Drag move ${testRunId}`;
+      await openAddSongDialog(page);
+      await page.getByTestId("add-song-name").fill(title);
+      await page.getByTestId("create-song").click();
+      const song = getSongRow(page, title);
+      const id = await song
+        .getByTestId("wishlist-item")
+        .getAttribute("data-song-id");
+      if (!id) throw new Error("Created song has no data-song-id");
+      createdSongs.push({ id, title });
+      const card = song.getByTestId("wishlist-item");
+      await expect(card).toBeVisible();
+      await expect(song.getByTestId("wishlist-drag-handle")).toBeVisible();
+      await song
+        .getByTestId("wishlist-drag-handle")
+        .dragTo(page.locator(`[data-category-id="${categoryId}"]`));
+      await expectInCategory(page, song, categoryId, categoryName);
     });
   });
 });

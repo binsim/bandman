@@ -34,6 +34,7 @@ impl WishlistDisplayEntry {
 
 pub(super) fn group_wishlist_items_by_category(
     items: Vec<WishlistItem>,
+    categories: Vec<SongCategory>,
 ) -> Vec<WishlistCategoryGroup> {
     let medley_categories: std::collections::HashMap<_, _> = items
         .iter()
@@ -60,6 +61,23 @@ pub(super) fn group_wishlist_items_by_category(
                 entries: vec![entry],
             });
         }
+    }
+    for category in categories {
+        if !groups
+            .iter()
+            .any(|group| group.category.as_ref().map(|existing| existing.id) == Some(category.id))
+        {
+            groups.push(WishlistCategoryGroup {
+                category: Some(category),
+                entries: Vec::new(),
+            });
+        }
+    }
+    if !groups.iter().any(|group| group.category.is_none()) {
+        groups.push(WishlistCategoryGroup {
+            category: None,
+            entries: Vec::new(),
+        });
     }
     groups.sort_by(|left, right| match (&left.category, &right.category) {
         (Some(left), Some(right)) => left
@@ -163,8 +181,10 @@ mod tests {
 
     #[test]
     fn category_view_keeps_uncategorized_songs() {
-        let groups =
-            group_wishlist_items_by_category(vec![item("Uncategorized", None, None, None)]);
+        let groups = group_wishlist_items_by_category(
+            vec![item("Uncategorized", None, None, None)],
+            Vec::new(),
+        );
 
         assert_eq!(groups.len(), 1);
         assert!(groups[0].category.is_none());
@@ -178,16 +198,40 @@ mod tests {
             name: "Party".into(),
         };
         let medley_id = uuid::Uuid::new_v4();
-        let groups = group_wishlist_items_by_category(vec![
-            item("First song", Some(medley_id), None, Some(category.clone())),
-            item("Second song", Some(medley_id), None, Some(category.clone())),
-        ]);
+        let groups = group_wishlist_items_by_category(
+            vec![
+                item("First song", Some(medley_id), None, Some(category.clone())),
+                item("Second song", Some(medley_id), None, Some(category.clone())),
+            ],
+            Vec::new(),
+        );
 
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].category, Some(category));
+        assert_eq!(groups.len(), 2);
+        let category_group = groups
+            .iter()
+            .find(|group| group.category.as_ref() == Some(&category))
+            .unwrap();
         assert!(matches!(
-            groups[0].entries.as_slice(),
+            category_group.entries.as_slice(),
             [WishlistDisplayEntry::Medley { .. }]
         ));
+    }
+
+    #[test]
+    fn category_view_includes_empty_categories_and_uncategorized() {
+        let category = SongCategory {
+            id: uuid::Uuid::new_v4(),
+            name: "Empty".into(),
+        };
+        let groups = group_wishlist_items_by_category(Vec::new(), vec![category.clone()]);
+
+        assert_eq!(groups.len(), 2);
+        assert!(
+            groups
+                .iter()
+                .any(|group| group.category.as_ref() == Some(&category))
+        );
+        assert!(groups.iter().any(|group| group.category.is_none()));
+        assert!(groups.iter().all(|group| group.entries.is_empty()));
     }
 }
