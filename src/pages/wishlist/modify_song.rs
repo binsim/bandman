@@ -1,4 +1,7 @@
-use super::metadata::SongMetadataFields;
+use super::{
+    add_dialog::WishlistAddDialog, api::wishlist_move_category, grouping::sort_wishlist_items,
+    metadata::SongMetadataFields,
+};
 use crate::models::WISHLIST_MUSICAL_KEYS;
 #[cfg(feature = "ssr")]
 use crate::models::{WishlistCategory, WishlistSongDetails};
@@ -253,52 +256,6 @@ pub fn WishlistSongFields(
 }
 
 #[component]
-pub fn EditSong(
-    item: RwSignal<WishlistItem>,
-    current_member: Member,
-    on_updated: Callback<WishlistItem>,
-    on_deleted: Callback<uuid::Uuid>,
-) -> impl IntoView {
-    let editing = RwSignal::new(false);
-    let edit_pending = RwSignal::new(false);
-    let confirm_delete = RwSignal::new(false);
-    let current_member = StoredValue::new(current_member);
-
-    view! {
-        <button
-            class="btn btn-ghost btn-sm wishlist-edit-button"
-            type="button"
-            data-testid="wishlist-edit"
-            on:click=move |_| {
-                if editing.get() {
-                    editing.set(false);
-                } else {
-                    editing.set(true);
-                }
-            }
-            disabled=move || edit_pending.get()
-        >
-            {move || if editing.get() { tr!("wishlist-close-edit") } else { tr!("wishlist-edit") }}
-        </button>
-        <Show when=move || editing.get() || confirm_delete.get()>
-            <PopupModal data_testid="edit-song-form">
-                <Show when=move || editing.get()>
-                    <EditSongForm edit_pending editing confirm_delete item current_member=current_member.get_value() on_updated />
-                </Show>
-                <Show when=move || confirm_delete.get()>
-                    <DeleteConfirmationForm
-                        item_id=item.get().id
-                        item_name = item.get().title
-                        confirm_delete
-                        on_deleted
-                    />
-                </Show>
-            </PopupModal>
-        </Show>
-    }.into_any()
-}
-
-#[component]
 pub fn EditSongForm(
     edit_pending: RwSignal<bool>,
     editing: RwSignal<bool>,
@@ -306,12 +263,12 @@ pub fn EditSongForm(
     item: RwSignal<WishlistItem>,
     current_member: Member,
     on_updated: Callback<WishlistItem>,
+    #[prop(optional)] page_mode: bool,
 ) -> impl IntoView {
     let can_delete = current_member.role == MemberRole::Admin
         || item.get().proposed_by_id == Some(current_member.id);
 
     let item_id = item.get().id;
-    let hide_category = item.get().medley_id.is_some();
     let title = RwSignal::new(item.get().title.clone());
     let artist = RwSignal::new(item.get().artist.clone().unwrap_or_default());
     let link = RwSignal::new(item.get().link.clone().unwrap_or_default());
@@ -384,18 +341,22 @@ pub fn EditSongForm(
     });
 
     view! {
-            <button
-                class="wishlist-edit-backdrop"
-                type="button"
-                aria-label=move || tr!("wishlist-close-edit")
-                on:click=move |_| cancel_edit.run(())
-                disabled=move || edit_pending.get()
-            ></button>
+            <Show when=move || !page_mode>
+                <button
+                    class="wishlist-edit-backdrop"
+                    type="button"
+                    aria-label=move || tr!("wishlist-close-edit")
+                    on:click=move |_| cancel_edit.run(())
+                    disabled=move || edit_pending.get()
+                ></button>
+            </Show>
             <form
                 class="wishlist-edit-form popup-modal-panel"
-                role="dialog"
-                aria-modal="true"
+                class:wishlist-page-editor=page_mode
+                role=if page_mode { "form" } else { "dialog" }
+                aria-modal=move || (!page_mode).then_some("true")
                 aria-label=move || tr!("wishlist-edit")
+                data-testid="wishlist-song-edit-form"
                 on:submit=update_song
                 on:keydown=move |event: leptos::ev::KeyboardEvent| {
                     if event.key() == "Escape" && !edit_pending.get() {
@@ -407,10 +368,8 @@ pub fn EditSongForm(
                 <details class="wishlist-metadata-editor" data-testid="wishlist-metadata-details">
                     <summary>{move || tr!("wishlist-metadata-edit")}</summary>
                     <SongMetadataFields
-                        category_id
                         label_ids
                         disabled=Signal::derive(move || edit_pending.get())
-                        hide_category
                     />
                 </details>
                 <div class="form-actions">
@@ -520,22 +479,26 @@ pub fn DeleteConfirmationForm(
 pub fn CreateSong(
     items: RwSignal<Vec<WishlistItem>>,
     on_created: Callback<WishlistItem>,
+    medley_pending: RwSignal<bool>,
+    #[prop(optional)] category_id: uuid::Uuid,
+    #[prop(optional)] trigger_test_id: Option<String>,
 ) -> impl IntoView {
     let title = RwSignal::new(String::new());
     let artist = RwSignal::new(String::new());
     let link = RwSignal::new(String::new());
     let tempo = RwSignal::new(String::new());
     let musical_key = RwSignal::new(String::new());
-    let category_id = RwSignal::new(Option::<uuid::Uuid>::None);
+    let default_category_id = (!category_id.is_nil()).then_some(category_id);
+    let category_id = RwSignal::new(default_category_id);
+    let open = RwSignal::new(false);
     let label_ids = RwSignal::new(Vec::<uuid::Uuid>::new());
     let metadata_open = RwSignal::new(false);
     let metadata_options = expect_context::<RwSignal<SongMetadataOptions>>();
     let has_metadata_options = Memo::new(move |_| {
         let options = metadata_options.get();
-        !options.categories.is_empty() || !options.labels.is_empty()
+        !options.labels.is_empty()
     });
-    let selected_metadata_count =
-        Memo::new(move |_| usize::from(category_id.get().is_some()) + label_ids.get().len());
+    let selected_metadata_count = Memo::new(move |_| label_ids.get().len());
     let pending = RwSignal::new(false);
     let metadata_escape_listener = window_event_listener(
         leptos::ev::keydown,
@@ -548,6 +511,72 @@ pub fn CreateSong(
     on_cleanup(move || metadata_escape_listener.remove());
     let error = RwSignal::new(Option::<String>::None);
     let matching_title = Memo::new(move |_| has_matching_title(title, artist, items));
+    let existing_search = RwSignal::new(String::new());
+    let matching_existing_songs = Memo::new(move |_| {
+        let query = existing_search.get().trim().to_lowercase();
+        if query.is_empty() {
+            return Vec::new();
+        }
+
+        items
+            .get()
+            .into_iter()
+            .filter(|item| {
+                item.medley_id.is_none()
+                    && item.song_category.as_ref().map(|category| category.id)
+                        != default_category_id
+                    && (item.title.to_lowercase().contains(&query)
+                        || item
+                            .artist
+                            .as_deref()
+                            .unwrap_or_default()
+                            .to_lowercase()
+                            .contains(&query))
+            })
+            .take(30)
+            .collect::<Vec<_>>()
+    });
+
+    let move_existing_song = move |item_id: uuid::Uuid| {
+        if pending.get() || medley_pending.get() {
+            return;
+        }
+        pending.set(true);
+        medley_pending.set(true);
+        error.set(None);
+        leptos::task::spawn_local(async move {
+            match wishlist_move_category(item_id, default_category_id).await {
+                Ok(()) => {
+                    let category = metadata_options
+                        .get_untracked()
+                        .categories
+                        .into_iter()
+                        .find(|category| Some(category.id) == default_category_id);
+                    items.update(|items| {
+                        let medley_id = items
+                            .iter()
+                            .find(|item| item.id == item_id)
+                            .and_then(|item| item.medley_id);
+                        for item in items.iter_mut().filter(|item| {
+                            item.id == item_id
+                                || medley_id.is_some_and(|id| item.medley_id == Some(id))
+                        }) {
+                            item.song_category = category.clone();
+                            if item.medley_id.is_some() {
+                                item.medley_category = category.clone();
+                            }
+                        }
+                        sort_wishlist_items(items);
+                    });
+                    existing_search.set(String::new());
+                    open.set(false);
+                }
+                Err(message) => error.set(Some(message.to_string())),
+            }
+            pending.set(false);
+            medley_pending.set(false);
+        });
+    };
 
     let on_create = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
@@ -582,10 +611,11 @@ pub fn CreateSong(
                     link.set(String::new());
                     tempo.set(String::new());
                     musical_key.set(String::new());
-                    category_id.set(None);
+                    category_id.set(default_category_id);
                     label_ids.set(Vec::new());
                     metadata_open.set(false);
                     on_created.run(item);
+                    open.set(false);
                 }
                 Err(message) => error.set(Some(message.to_string())),
             }
@@ -593,12 +623,89 @@ pub fn CreateSong(
         });
     };
 
+    let close_dialog = Callback::new(move |_: ()| {
+        if !pending.get() {
+            metadata_open.set(false);
+            open.set(false);
+        }
+    });
+    let trigger_test_id = trigger_test_id.unwrap_or_else(|| "wishlist-add-song-open".to_string());
+
     view! {
-        <section class="card wishlist-create">
-            <header>
-                <h2>{move || tr!("wishlist-add-title")}</h2>
-            </header>
-            <form on:submit=on_create>
+        <button
+            class="btn btn-primary btn-sm"
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded=move || open.get().to_string()
+            on:click=move |_| open.set(true)
+            disabled=move || pending.get()
+            data-testid=trigger_test_id
+        >
+            {move || tr!("wishlist-add-button")}
+        </button>
+        <WishlistAddDialog
+            open
+            on_close=close_dialog
+            title=tr!("wishlist-add-title")
+            test_id="wishlist-add-song-dialog"
+        >
+            <section
+                class="wishlist-existing-song-search"
+                aria-label=move || tr!("wishlist-existing-song-heading")
+                data-testid="wishlist-existing-song-search"
+            >
+                <h3>{move || tr!("wishlist-existing-song-heading")}</h3>
+                <label class="field">
+                    <span class="field-label">{move || tr!("wishlist-existing-song-search-label")}</span>
+                    <input
+                        class="input"
+                        type="search"
+                        autocomplete="off"
+                        prop:value=move || existing_search.get()
+                        on:input=move |event| existing_search.set(event_target_value(&event))
+                        disabled=move || pending.get() || medley_pending.get()
+                        data-testid="wishlist-add-existing-song-search"
+                    />
+                </label>
+                <Show when=move || !matching_existing_songs.get().is_empty()>
+                    <div class="wishlist-existing-song-results">
+                        <For
+                            each=move || matching_existing_songs.get()
+                            key=|item| item.id
+                            children=move |item| {
+                                let item_id = item.id;
+                                let title = item.title.clone();
+                                let artist = item.artist.clone().unwrap_or_default();
+                                let has_artist = !artist.is_empty();
+                                view! {
+                                    <button
+                                        class="wishlist-existing-song-option"
+                                        type="button"
+                                        on:click=move |_| move_existing_song(item_id)
+                                        disabled=move || pending.get() || medley_pending.get()
+                                        data-testid=format!("wishlist-add-existing-song-{item_id}")
+                                    >
+                                        <span class="wishlist-existing-song-details">
+                                            <strong>{title}</strong>
+                                            <Show when=move || has_artist>
+                                                <span class="muted">{artist.clone()}</span>
+                                            </Show>
+                                        </span>
+                                        <span class="wishlist-existing-song-action">
+                                            {move || tr!("wishlist-existing-song-action")}
+                                        </span>
+                                    </button>
+                                }
+                            }
+                        />
+                    </div>
+                </Show>
+                <Show when=move || !existing_search.get().trim().is_empty() && matching_existing_songs.get().is_empty()>
+                    <p class="muted" role="status">{move || tr!("wishlist-song-search-empty")}</p>
+                </Show>
+            </section>
+            <h3 class="wishlist-new-song-heading">{move || tr!("wishlist-new-song-heading")}</h3>
+            <form class="wishlist-add-song-form" on:submit=on_create>
                 <WishlistSongFields
                     title
                     artist
@@ -691,7 +798,6 @@ pub fn CreateSong(
                             </button>
                         </header>
                         <SongMetadataFields
-                            category_id
                             label_ids
                             disabled=Signal::derive(move || pending.get())
                         />
@@ -709,7 +815,7 @@ pub fn CreateSong(
                     </section>
                 </PopupModal>
             </Show>
-        </section>
+        </WishlistAddDialog>
     }
     .into_any()
 }

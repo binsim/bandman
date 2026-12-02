@@ -40,12 +40,43 @@ pub(super) async fn wishlist_set_feedback(
 pub(super) async fn wishlist_create_medley(
     item_ids: Vec<uuid::Uuid>,
     name: String,
+    category_id: Option<uuid::Uuid>,
 ) -> Result<uuid::Uuid, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
-    WishlistItem::create_medley(&pool, &item_ids, &name, member.id)
+    WishlistItem::create_medley_with_category(&pool, &item_ids, &name, member.id, category_id)
         .await
         .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(WishlistMoveCategory, "/api")]
+pub(super) async fn wishlist_move_category(
+    item_id: uuid::Uuid,
+    category_id: Option<uuid::Uuid>,
+) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    WishlistItem::move_category(&pool, item_id, category_id)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(WishlistAddMedleyItems, "/api")]
+pub(super) async fn wishlist_add_medley_items(
+    medley_id: uuid::Uuid,
+    item_ids: Vec<uuid::Uuid>,
+) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    WishlistItem::add_medley_items(
+        &pool,
+        medley_id,
+        &item_ids,
+        member.id,
+        member.role == crate::models::MemberRole::Admin,
+    )
+    .await
+    .map_err(|error| ServerFnError::new(error.to_string()))
 }
 
 #[server(WishlistUpdateMedley, "/api")]
