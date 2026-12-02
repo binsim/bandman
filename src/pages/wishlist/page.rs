@@ -150,6 +150,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
                                 item.medley_created_by_id = Some(current_member.id);
                                 item.medley_name = Some(name.clone());
                                 item.medley_category = None;
+                                item.song_category = None;
                                 item.medley_labels.clear();
                             }
                         }
