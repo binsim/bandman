@@ -4,6 +4,7 @@ import {
   APIRequestContext,
   Locator,
   Page,
+  Response,
 } from "@playwright/test";
 import { ADMIN_FILE, MEMBER_FILE, PARTICIPANT_FILE } from "./helpers";
 
@@ -46,6 +47,7 @@ test.describe("Wishlist", () => {
   let addSongButton: Locator;
 
   const createdSongs: CreatedSong[] = [];
+  const createdSongResponses: Response[] = [];
   let categoryId: string;
   const labelIds: string[] = [];
 
@@ -145,20 +147,49 @@ test.describe("Wishlist", () => {
     }
   });
 
-  test.afterAll(async ({ browser, request }) => {
-    await Promise.all(
-      createdSongs.map((song) => {
-        return request.post("/api/wishlist_delete", {
-          form: { item_id: song.id },
-        });
-      }),
-    );
+  test.afterAll(async ({ browser }) => {
+    const createdSongIds = new Set(createdSongs.map((song) => song.id));
+    for (const response of createdSongResponses) {
+      if (!response.ok()) continue;
+      const song = (await response.json()) as { id?: string };
+      if (!song.id) {
+        throw new Error("Created song response did not contain an id");
+      }
+      createdSongIds.add(song.id);
+    }
 
     const adminContext = await browser.newContext({
       baseURL,
       storageState: ADMIN_FILE,
     });
     try {
+      const wishlistResponse =
+        await adminContext.request.post("/api/wishlist_list");
+      if (!wishlistResponse.ok()) {
+        throw new Error(
+          `Could not list songs for cleanup: ${await wishlistResponse.text()}`,
+        );
+      }
+      const wishlist = (await wishlistResponse.json()) as {
+        items: { id: string }[];
+      };
+      const existingSongIds = new Set(wishlist.items.map((item) => item.id));
+      await Promise.all(
+        [...createdSongIds]
+          .filter((id) => existingSongIds.has(id))
+          .map(async (id) => {
+            const response = await adminContext.request.post(
+              "/api/wishlist_delete",
+              { form: { item_id: id } },
+            );
+            if (!response.ok()) {
+              throw new Error(
+                `Could not delete test song ${id}: ${await response.text()}`,
+              );
+            }
+          }),
+      );
+
       await Promise.all(
         labelIds.map((id) =>
           adminContext.request.post("/api/admin_delete_song_label", {
@@ -180,6 +211,15 @@ test.describe("Wishlist", () => {
     test.describe(`${role} user logged in`, () => {
       test.use({ storageState });
       test.beforeEach(async ({ page }) => {
+        page.on("response", (response) => {
+          const path = new URL(response.url()).pathname;
+          if (
+            path === "/api/wishlist_create" ||
+            path === "/api/wishlist_create_with_metadata"
+          ) {
+            createdSongResponses.push(response);
+          }
+        });
         await page.goto("/wishlist", { waitUntil: "networkidle" });
         await page
           .locator("[data-testid='topbar']")
