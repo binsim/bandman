@@ -684,6 +684,9 @@ test.describe("Wishlist", () => {
         } else {
           await boardMedley.scrollIntoViewIfNeeded();
           const medleyStart = await boardMedley.boundingBox();
+          const medleyLinkStart = await boardMedley
+            .getByTestId("wishlist-open-medley-details")
+            .boundingBox();
           const firstSong = boardMedley
             .locator(".wishlist-medley-songs [data-testid='wishlist-item']")
             .first();
@@ -693,6 +696,7 @@ test.describe("Wishlist", () => {
           const topbarBox = await page.getByTestId("topbar").boundingBox();
           if (
             !medleyStart ||
+            !medleyLinkStart ||
             !firstSongStart ||
             !uncategorizedBox ||
             !topbarBox
@@ -700,8 +704,8 @@ test.describe("Wishlist", () => {
             throw new Error("Could not measure medley drag source and target");
           }
 
-          const startX = medleyStart.x + 4;
-          const startY = medleyStart.y + medleyStart.height - 4;
+          const startX = medleyLinkStart.x + medleyLinkStart.width / 2;
+          const startY = medleyLinkStart.y + medleyLinkStart.height / 2;
           await page.mouse.move(startX, startY);
           await page.mouse.down();
           await page.mouse.move(startX + 24, startY, { steps: 2 });
@@ -738,6 +742,7 @@ test.describe("Wishlist", () => {
           await expect(uncategorized).toHaveClass(/is-pointer-drop-target/);
           await page.mouse.up();
           await expect(categoryGroups).not.toHaveClass(/is-pointer-dragging/);
+          await expect(page).toHaveURL(/\/wishlist$/);
         }
         await expect(
           page

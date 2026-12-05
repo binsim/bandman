@@ -40,18 +40,18 @@ fn category_at_point(x: i32, y: i32) -> Option<Option<uuid::Uuid>> {
 }
 
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn event_target_is_interactive(event: &leptos::ev::PointerEvent) -> bool {
+fn event_target_is_interactive(event: &leptos::ev::PointerEvent, allow_anchor_drag: bool) -> bool {
     use wasm_bindgen::JsCast;
 
+    let selector = if allow_anchor_drag {
+        "button, input, select, textarea, [role='button']"
+    } else {
+        "a, button, input, select, textarea, [role='button']"
+    };
     event
         .target()
         .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-        .and_then(|target| {
-            target
-                .closest("a, button, input, select, textarea, [role='button']")
-                .ok()
-                .flatten()
-        })
+        .and_then(|target| target.closest(selector).ok().flatten())
         .is_some()
 }
 
@@ -59,12 +59,15 @@ pub(super) fn start_pointer_drag(
     pointer_drag: RwSignal<Option<PointerDragState>>,
     item_id: uuid::Uuid,
     source_category: Option<uuid::Uuid>,
+    allow_anchor_drag: bool,
     event: &leptos::ev::PointerEvent,
 ) {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    if event_target_is_interactive(event) {
+    if event_target_is_interactive(event, allow_anchor_drag) {
         return;
     }
+    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
+    let _ = allow_anchor_drag;
 
     pointer_drag.set(Some(PointerDragState {
         item_id,
@@ -600,6 +603,7 @@ pub(super) fn WishlistRow(
                     pointer_drag,
                     item_id,
                     item.song_category.map(|category| category.id),
+                    false,
                     &event,
                 );
             }
