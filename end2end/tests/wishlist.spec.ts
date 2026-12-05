@@ -13,6 +13,7 @@ const heavyCrossTitle = `Heavy Cross ${testRunId}`;
 const testMedleyName = `A medley title that should wrap safely within its column ${testRunId}`;
 const categoryName = `Party ${testRunId}`;
 const labelNames = [`Short ${testRunId}`, `Two guitars ${testRunId}`];
+const testLabelNamePattern = /^(?:Short|Two guitars) \d{13}$/;
 const testSongTitlePattern =
   /^(?:Heavy Cross \d{13}|Medley Song (?:Member|Participant|Admin) \d{13}|TestSong (?:Member|Participant|Admin) \d{13}|Metadata song (?:Member|Participant|Admin) \d{13}|Column song (?:Member|Participant|Admin) \d{13}|Existing category song (?:Member|Participant|Admin) \d{13}|Editable metadata (?:Member|Participant|Admin) \d{13}|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) \d{13}|Medley source (?:Member|Participant|Admin) \d{13}|Medley addition (?:Member|Participant|Admin) \d{13}|Uncategorized group (?:Member|Participant|Admin) \d{13}|Dummy Title \d{13}|Medley candidate (?:Member|Participant|Admin) \d+ \d{13}|Medley edit candidate (?:Member|Participant|Admin) \d{13} \d{13} \d+|Detail viewport \d{13}|Move menu \d{13}|Drag move \d{13})$/;
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
@@ -164,17 +165,20 @@ test.describe("Wishlist", () => {
     });
     try {
       await deleteLeftoverTestSongs(adminContext.request);
-      const staleCategoriesResponse =
+      const staleMetadataResponse =
         await adminContext.request.post("/api/wishlist_list");
-      if (!staleCategoriesResponse.ok()) {
+      if (!staleMetadataResponse.ok()) {
         throw new Error(
-          `Could not list categories for test cleanup: ${await staleCategoriesResponse.text()}`,
+          `Could not list metadata for test cleanup: ${await staleMetadataResponse.text()}`,
         );
       }
-      const staleCategories = (await staleCategoriesResponse.json()) as {
-        metadata: { categories: { id: string; name: string }[] };
+      const staleMetadata = (await staleMetadataResponse.json()) as {
+        metadata: {
+          categories: { id: string; name: string }[];
+          labels: { id: string; name: string }[];
+        };
       };
-      for (const category of staleCategories.metadata.categories.filter(
+      for (const category of staleMetadata.metadata.categories.filter(
         ({ name }) => /^Party \d{13}$/.test(name),
       )) {
         const response = await adminContext.request.post(
@@ -184,6 +188,19 @@ test.describe("Wishlist", () => {
         if (!response.ok()) {
           throw new Error(
             `Could not remove test category ${category.name}: ${await response.text()}`,
+          );
+        }
+      }
+      for (const label of staleMetadata.metadata.labels.filter(({ name }) =>
+        testLabelNamePattern.test(name),
+      )) {
+        const response = await adminContext.request.post(
+          "/api/admin_delete_song_label",
+          { form: { id: label.id } },
+        );
+        if (!response.ok()) {
+          throw new Error(
+            `Could not remove test label ${label.name}: ${await response.text()}`,
           );
         }
       }
@@ -304,24 +321,34 @@ test.describe("Wishlist", () => {
           );
         }
       }
-      const remainingCategoriesResponse =
+      const remainingMetadataResponse =
         await adminContext.request.post("/api/wishlist_list");
-      if (!remainingCategoriesResponse.ok()) {
+      if (!remainingMetadataResponse.ok()) {
         throw new Error(
-          `Could not verify test category cleanup: ${await remainingCategoriesResponse.text()}`,
+          `Could not verify test metadata cleanup: ${await remainingMetadataResponse.text()}`,
         );
       }
-      const remainingCategories =
-        (await remainingCategoriesResponse.json()) as {
-          metadata: { categories: { name: string }[] };
+      const remainingMetadata = (await remainingMetadataResponse.json()) as {
+        metadata: {
+          categories: { name: string }[];
+          labels: { name: string }[];
         };
+      };
       const leftoverTestCategories =
-        remainingCategories.metadata.categories.filter(({ name }) =>
+        remainingMetadata.metadata.categories.filter(({ name }) =>
           /^Party \d{13}$/.test(name),
         );
       if (leftoverTestCategories.length > 0) {
         throw new Error(
           `Test categories were not removed: ${leftoverTestCategories.map(({ name }) => name).join(", ")}`,
+        );
+      }
+      const leftoverTestLabels = remainingMetadata.metadata.labels.filter(
+        ({ name }) => testLabelNamePattern.test(name),
+      );
+      if (leftoverTestLabels.length > 0) {
+        throw new Error(
+          `Test labels were not removed: ${leftoverTestLabels.map(({ name }) => name).join(", ")}`,
         );
       }
     } finally {

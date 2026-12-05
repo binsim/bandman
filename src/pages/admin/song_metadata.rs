@@ -1,3 +1,4 @@
+use super::AdminDeleteDialog;
 use crate::models::{SONG_LABEL_COLORS, SongCategory, SongLabel, SongMetadataOptions};
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -137,58 +138,90 @@ fn SongMetadataLoaded(options: SongMetadataOptions) -> impl IntoView {
     });
 
     view! {
-        <section class="card admin-disclosure song-metadata-admin">
-            <details data-testid="admin-song-categories-section">
-                <summary>
-                    <span>{move || tr!("admin-song-categories-title")}</span>
-                    <span class="admin-disclosure-count">{move || categories.get().len()}</span>
-                </summary>
-                <SongCategoryForm on_created=on_category_created error=category_error />
-                <Show when=move || category_error.get().is_some()>
-                    <p class="form-error" role="alert">{move || category_error.get().unwrap_or_default()}</p>
-                </Show>
-                <div class="song-metadata-options-list">
-                    <For
-                        each=move || categories.get()
-                        key=|category| category.id
-                        children=move |category| view! {
-                            <SongCategoryRow
-                                category
-                                on_updated=on_category_updated
-                                on_deleted=on_category_deleted
-                                error=category_error
-                            />
-                        }
-                    />
+        <div
+            class="admin-settings-metadata-panels"
+            id="admin-song-metadata-section"
+            data-testid="admin-song-metadata-section"
+        >
+            <section
+                class="card admin-settings-section song-metadata-admin"
+                id="admin-song-categories-section"
+                data-testid="admin-song-categories-section"
+            >
+                <header class="admin-settings-section-header">
+                    <div>
+                        <h2>{move || tr!("admin-song-categories-title")}</h2>
+                        <p>{move || tr!("admin-song-categories-description")}</p>
+                    </div>
+                    <span class="admin-section-count">{move || categories.get().len()}</span>
+                </header>
+                <div class="admin-settings-section-content">
+                    <section
+                        class="admin-member-create"
+                        data-testid="admin-song-category-create-section"
+                    >
+                        <h2>{move || tr!("admin-song-category-create-title")}</h2>
+                        <SongCategoryForm on_created=on_category_created error=category_error />
+                        <Show when=move || category_error.get().is_some()>
+                            <p class="form-error" role="alert">{move || category_error.get().unwrap_or_default()}</p>
+                        </Show>
+                    </section>
+                    <div class="song-metadata-options-list">
+                        <For
+                            each=move || categories.get()
+                            key=|category| category.id
+                            children=move |category| view! {
+                                <SongCategoryRow
+                                    category
+                                    on_updated=on_category_updated
+                                    on_deleted=on_category_deleted
+                                    error=category_error
+                                />
+                            }
+                        />
+                    </div>
                 </div>
-            </details>
-        </section>
-        <section class="card admin-disclosure song-metadata-admin">
-            <details data-testid="admin-song-labels-section">
-                <summary>
-                    <span>{move || tr!("admin-song-labels-title")}</span>
-                    <span class="admin-disclosure-count">{move || labels.get().len()}</span>
-                </summary>
-                <SongLabelForm on_created=on_label_created error=label_error />
-                <Show when=move || label_error.get().is_some()>
-                    <p class="form-error" role="alert">{move || label_error.get().unwrap_or_default()}</p>
-                </Show>
-                <div class="song-metadata-options-list">
-                    <For
-                        each=move || labels.get()
-                        key=|label| label.id
-                        children=move |label| view! {
-                            <SongLabelRow
-                                label
-                                on_updated=on_label_updated
-                                on_deleted=on_label_deleted
-                                error=label_error
-                            />
-                        }
-                    />
+            </section>
+            <section
+                class="card admin-settings-section song-metadata-admin"
+                id="admin-song-labels-section"
+                data-testid="admin-song-labels-section"
+            >
+                <header class="admin-settings-section-header">
+                    <div>
+                        <h2>{move || tr!("admin-song-labels-title")}</h2>
+                        <p>{move || tr!("admin-song-labels-description")}</p>
+                    </div>
+                    <span class="admin-section-count">{move || labels.get().len()}</span>
+                </header>
+                <div class="admin-settings-section-content">
+                    <section
+                        class="admin-member-create"
+                        data-testid="admin-song-label-create-section"
+                    >
+                        <h2>{move || tr!("admin-song-label-create-title")}</h2>
+                        <SongLabelForm on_created=on_label_created error=label_error />
+                        <Show when=move || label_error.get().is_some()>
+                            <p class="form-error" role="alert">{move || label_error.get().unwrap_or_default()}</p>
+                        </Show>
+                    </section>
+                    <div class="song-metadata-options-list">
+                        <For
+                            each=move || labels.get()
+                            key=|label| label.id
+                            children=move |label| view! {
+                                <SongLabelRow
+                                    label
+                                    on_updated=on_label_updated
+                                    on_deleted=on_label_deleted
+                                    error=label_error
+                                />
+                            }
+                        />
+                    </div>
                 </div>
-            </details>
-        </section>
+            </section>
+        </div>
     }
 }
 
@@ -263,7 +296,7 @@ fn SongCategoryRow(
             pending.set(false);
         });
     };
-    let delete = move |_| {
+    let delete = Callback::new(move |_: ()| {
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
@@ -274,7 +307,7 @@ fn SongCategoryRow(
             confirming_delete.set(false);
             pending.set(false);
         });
-    };
+    });
 
     view! {
         <div class="song-metadata-option" data-testid="admin-song-category-row" data-category-id=id.to_string() data-category-name=move || name.get()>
@@ -296,21 +329,16 @@ fn SongCategoryRow(
                     {move || tr!("admin-delete")}
                 </button>
             </form>
-            <Show when=move || confirming_delete.get()>
-                <div
-                    class="song-metadata-confirm"
-                    role="alertdialog"
-                    aria-label=move || tr!("admin-song-category-delete-confirm", {"name" => name.get()})
-                >
-                    <p>{move || tr!("admin-song-category-delete-confirm", {"name" => name.get()})}</p>
-                    <button class="btn btn-ghost btn-danger btn-sm" type="button" data-testid="admin-song-category-confirm-delete" on:click=delete disabled=move || pending.get()>
-                        {move || tr!("admin-delete")}
-                    </button>
-                    <button class="btn btn-ghost btn-sm" type="button" data-testid="admin-song-category-cancel-delete" on:click=move |_| confirming_delete.set(false) disabled=move || pending.get()>
-                        {move || tr!("admin-cancel")}
-                    </button>
-                </div>
-            </Show>
+            <AdminDeleteDialog
+                confirming_delete
+                pending
+                title=Signal::derive(move || tr!("admin-song-category-delete-title"))
+                message=Signal::derive(move || tr!("admin-song-category-delete-confirm", {"name" => name.get()}))
+                on_delete=delete
+                dialog_test_id="admin-song-category-delete-dialog"
+                confirm_test_id="admin-song-category-confirm-delete"
+                cancel_test_id="admin-song-category-cancel-delete"
+            />
         </div>
     }
 }
@@ -405,7 +433,7 @@ fn SongLabelRow(
             pending.set(false);
         });
     };
-    let delete = move |_| {
+    let delete = Callback::new(move |_: ()| {
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
@@ -416,7 +444,7 @@ fn SongLabelRow(
             confirming_delete.set(false);
             pending.set(false);
         });
-    };
+    });
 
     view! {
         <div class="song-metadata-option" data-testid="admin-song-label-row" data-label-id=id.to_string() data-label-name=move || name.get()>
@@ -446,21 +474,16 @@ fn SongLabelRow(
                     {move || tr!("admin-delete")}
                 </button>
             </form>
-            <Show when=move || confirming_delete.get()>
-                <div
-                    class="song-metadata-confirm"
-                    role="alertdialog"
-                    aria-label=move || tr!("admin-song-label-delete-confirm", {"name" => name.get()})
-                >
-                    <p>{move || tr!("admin-song-label-delete-confirm", {"name" => name.get()})}</p>
-                    <button class="btn btn-ghost btn-danger btn-sm" type="button" data-testid="admin-song-label-confirm-delete" on:click=delete disabled=move || pending.get()>
-                        {move || tr!("admin-delete")}
-                    </button>
-                    <button class="btn btn-ghost btn-sm" type="button" data-testid="admin-song-label-cancel-delete" on:click=move |_| confirming_delete.set(false) disabled=move || pending.get()>
-                        {move || tr!("admin-cancel")}
-                    </button>
-                </div>
-            </Show>
+            <AdminDeleteDialog
+                confirming_delete
+                pending
+                title=Signal::derive(move || tr!("admin-song-label-delete-title"))
+                message=Signal::derive(move || tr!("admin-song-label-delete-confirm", {"name" => name.get()}))
+                on_delete=delete
+                dialog_test_id="admin-song-label-delete-dialog"
+                confirm_test_id="admin-song-label-confirm-delete"
+                cancel_test_id="admin-song-label-cancel-delete"
+            />
         </div>
     }
 }

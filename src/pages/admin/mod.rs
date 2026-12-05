@@ -63,11 +63,12 @@ pub fn AdminPage() -> impl IntoView {
         }>
             {move || match current_member.get().flatten() {
                 Some(member) if member.role == MemberRole::Admin => view! {
-                    <section>
+                    <div class="admin-page">
+                    <header class="admin-page-header">
                         <p class="eyebrow">{move || tr!("admin-eyebrow")}</p>
                         <h1>{move || tr!("admin-title")}</h1>
                         <p class="lead">{move || tr!("admin-lead")}</p>
-                    </section>
+                    </header>
                     {match members.get() {
                         Some(Ok(members)) => view! {
                             <AdminMembersLoaded members current_member=member />
@@ -80,6 +81,7 @@ pub fn AdminPage() -> impl IntoView {
                         }.into_any(),
                         None => ().into_any(),
                     }}
+                    </div>
                 }.into_any(),
                 _ => view! {
                     <section>
@@ -97,6 +99,9 @@ pub fn AdminPage() -> impl IntoView {
 fn AdminMembersLoaded(members: Vec<Member>, current_member: Member) -> impl IntoView {
     let members = RwSignal::new(members);
     let feedback = RwSignal::new(MemberFeedback::None);
+    let active_panel = RwSignal::new(AdminSettingsPanel::Members);
+    let active_metadata_subsection = RwSignal::new(AdminMetadataSubsection::Categories);
+    let metadata_subsections_expanded = RwSignal::new(false);
     let on_member_created = Callback::new(move |member: Member| {
         members.update(|members| {
             members.push(member);
@@ -116,16 +121,126 @@ fn AdminMembersLoaded(members: Vec<Member>, current_member: Member) -> impl Into
     });
 
     view! {
-        <MembersTable
-            members
-            current_member
-            on_member_created=on_member_created
-            on_member_updated=on_member_updated
-            on_member_deleted
-            feedback
-        />
-        <SongMetadataAdmin />
+        <div class="admin-settings-layout">
+            <nav
+                class="admin-settings-nav"
+                aria-label=move || tr!("admin-settings-nav-label")
+                data-testid="admin-settings-navigation"
+            >
+                <button
+                    class=move || if active_panel.get() == AdminSettingsPanel::Members {
+                        "admin-settings-nav-link is-active"
+                    } else {
+                        "admin-settings-nav-link"
+                    }
+                    type="button"
+                    data-testid="admin-settings-nav-members"
+                    on:click=move |_| active_panel.set(AdminSettingsPanel::Members)
+                >
+                    {move || tr!("admin-members-title")}
+                </button>
+                <div class="admin-settings-nav-group">
+                    <div class="admin-settings-nav-group-header">
+                        <button
+                            class=move || if active_panel.get() == AdminSettingsPanel::SongMetadata {
+                                "admin-settings-nav-link is-active"
+                            } else {
+                                "admin-settings-nav-link"
+                            }
+                            type="button"
+                            data-testid="admin-settings-nav-metadata"
+                            on:click=move |_| active_panel.set(AdminSettingsPanel::SongMetadata)
+                        >
+                            {move || tr!("admin-song-metadata-title")}
+                        </button>
+                        <button
+                            class="admin-settings-nav-toggle"
+                            type="button"
+                            aria-controls="admin-song-metadata-subnav"
+                            aria-expanded=move || metadata_subsections_expanded.get().to_string()
+                            aria-label=move || if metadata_subsections_expanded.get() {
+                                tr!("admin-settings-collapse-metadata")
+                            } else {
+                                tr!("admin-settings-expand-metadata")
+                            }
+                            data-testid="admin-settings-toggle-metadata"
+                            on:click=move |_| metadata_subsections_expanded.update(|expanded| *expanded = !*expanded)
+                        >
+                            <span class="sr-only">
+                                {move || if metadata_subsections_expanded.get() {
+                                    tr!("admin-settings-collapse-metadata")
+                                } else {
+                                    tr!("admin-settings-expand-metadata")
+                                }}
+                            </span>
+                        </button>
+                    </div>
+                    <div
+                        class="admin-settings-nav-subitems"
+                        id="admin-song-metadata-subnav"
+                        data-testid="admin-settings-metadata-subitems"
+                        hidden=move || !metadata_subsections_expanded.get()
+                    >
+                        <a
+                            class=move || if active_panel.get() == AdminSettingsPanel::SongMetadata && active_metadata_subsection.get() == AdminMetadataSubsection::Categories {
+                                "admin-settings-nav-link admin-settings-nav-child is-active"
+                            } else {
+                                "admin-settings-nav-link admin-settings-nav-child"
+                            }
+                            href="#admin-song-categories-section"
+                            on:click=move |_| {
+                                active_panel.set(AdminSettingsPanel::SongMetadata);
+                                active_metadata_subsection.set(AdminMetadataSubsection::Categories);
+                            }
+                        >
+                            {move || tr!("admin-song-categories-title")}
+                        </a>
+                        <a
+                            class=move || if active_panel.get() == AdminSettingsPanel::SongMetadata && active_metadata_subsection.get() == AdminMetadataSubsection::Labels {
+                                "admin-settings-nav-link admin-settings-nav-child is-active"
+                            } else {
+                                "admin-settings-nav-link admin-settings-nav-child"
+                            }
+                            href="#admin-song-labels-section"
+                            on:click=move |_| {
+                                active_panel.set(AdminSettingsPanel::SongMetadata);
+                                active_metadata_subsection.set(AdminMetadataSubsection::Labels);
+                            }
+                        >
+                            {move || tr!("admin-song-labels-title")}
+                        </a>
+                    </div>
+                </div>
+            </nav>
+            <div class="admin-settings-content">
+                <div hidden=move || active_panel.get() != AdminSettingsPanel::Members>
+                    <MembersTable
+                        members
+                        current_member
+                        on_member_created=on_member_created
+                        on_member_updated=on_member_updated
+                        on_member_deleted
+                        feedback
+                    />
+                </div>
+                <div hidden=move || active_panel.get() != AdminSettingsPanel::SongMetadata>
+                    <SongMetadataAdmin />
+                </div>
+            </div>
+        </div>
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AdminSettingsPanel {
+    Members,
+    SongMetadata,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AdminMetadataSubsection {
+    Categories,
+    Labels,
 }
 
 fn sort_members(members: &mut [Member]) {
@@ -147,47 +262,52 @@ fn MembersTable(
     feedback: RwSignal<MemberFeedback>,
 ) -> impl IntoView {
     view! {
-        <section class="card admin-disclosure">
-            <details data-testid="admin-members-section">
-                <summary>
-                    <span>{move || tr!("admin-members-title")}</span>
-                    <span class="admin-disclosure-count">{move || members.get().len()}</span>
-                </summary>
-                <div class="admin-members-content">
-                    <CreateMemberForm on_created=on_member_created />
-                    <div class="admin-table-wrap">
-                        <table class="admin-table">
-                            <thead>
-                                <tr>
-                                    <th>{move || tr!("admin-column-name")}</th>
-                                    <th>{move || tr!("admin-column-role")}</th>
-                                    <th>{move || tr!("admin-column-status")}</th>
-                                    <th>{move || tr!("admin-column-last-login")}</th>
-                                    <th><span class="sr-only">{move || tr!("admin-column-actions")}</span></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <For
-                                    each=move || members.get()
-                                    key=|member| member.id
-                                    children=move |member| {
-                                        let is_current_member = current_member.id == member.id;
-                                        view! {
-                                            <MemberRow
-                                                member
-                                                is_current_member
-                                                on_change=on_member_updated
-                                                on_deleted=on_member_deleted
-                                                feedback
-                                            />
-                                        }
-                                    }
-                                />
-                            </tbody>
-                        </table>
-                    </div>
+        <section
+            class="card admin-settings-section"
+            id="admin-members-section"
+            data-testid="admin-members-section"
+        >
+            <header class="admin-settings-section-header">
+                <div>
+                    <h2>{move || tr!("admin-members-title")}</h2>
+                    <p>{move || tr!("admin-members-description")}</p>
                 </div>
-            </details>
+                <span class="admin-section-count">{move || members.get().len()}</span>
+            </header>
+            <div class="admin-members-content">
+                <CreateMemberForm on_created=on_member_created />
+                <div class="admin-table-wrap">
+                    <table class="admin-table">
+                        <thead>
+                            <tr>
+                                <th>{move || tr!("admin-column-name")}</th>
+                                <th>{move || tr!("admin-column-role")}</th>
+                                <th>{move || tr!("admin-column-status")}</th>
+                                <th>{move || tr!("admin-column-last-login")}</th>
+                                <th><span class="sr-only">{move || tr!("admin-column-actions")}</span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <For
+                                each=move || members.get()
+                                key=|member| member.id
+                                children=move |member| {
+                                    let is_current_member = current_member.id == member.id;
+                                    view! {
+                                        <MemberRow
+                                            member
+                                            is_current_member
+                                            on_change=on_member_updated
+                                            on_deleted=on_member_deleted
+                                            feedback
+                                        />
+                                    }
+                                }
+                            />
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </section>
     }
 }
@@ -396,33 +516,39 @@ fn MemberRowActions(
                 .into_any()
             }}
         </div>
-        {view! {
-            <MemberDeleteDialog
-                confirming_delete
-                member_name
-                pending
-                on_delete
-            />
-        }
-        .into_any()}
+        <AdminDeleteDialog
+            confirming_delete
+            pending
+            title=Signal::derive(move || tr!("admin-delete-title"))
+            message=Signal::derive(move || tr!("admin-confirm-delete", {"name" => member_name.get()}))
+            on_delete
+            dialog_test_id="admin-member-delete-dialog"
+            confirm_test_id="admin-confirm-delete"
+            cancel_test_id="admin-cancel-delete"
+        />
     }
 }
 
 #[component]
-fn MemberDeleteDialog(
+pub(super) fn AdminDeleteDialog(
     confirming_delete: RwSignal<bool>,
-    member_name: RwSignal<String>,
     pending: RwSignal<bool>,
+    title: Signal<String>,
+    message: Signal<String>,
     on_delete: Callback<()>,
+    dialog_test_id: &'static str,
+    confirm_test_id: &'static str,
+    cancel_test_id: &'static str,
 ) -> impl IntoView {
     view! {
         <Show when=move || confirming_delete.get()>
             <div class="admin-delete-backdrop">
                 <section
                     class="admin-delete-dialog"
+                    data-testid=dialog_test_id
                     role="dialog"
                     aria-modal="true"
-                    aria-label=move || tr!("admin-delete-title")
+                    aria-label=move || title.get()
                     on:keydown=move |event: leptos::ev::KeyboardEvent| {
                         if event.key() == "Escape" {
                             confirming_delete.set(false);
@@ -430,13 +556,13 @@ fn MemberDeleteDialog(
                     }
                 >
                     <div class="admin-delete-dialog-content">
-                        <h2>{move || tr!("admin-delete-title")}</h2>
-                        <p>{move || tr!("admin-confirm-delete", {"name" => member_name.get()})}</p>
+                        <h2>{move || title.get()}</h2>
+                        <p>{move || message.get()}</p>
                         <div class="admin-delete-dialog-actions">
                             <button
                                 class="btn btn-ghost btn-danger btn-sm"
                                 type="button"
-                                data-testid="admin-confirm-delete"
+                                data-testid=confirm_test_id
                                 on:click=move |_| on_delete.run(())
                                 disabled=move || pending.get()
                             >
@@ -445,7 +571,7 @@ fn MemberDeleteDialog(
                             <button
                                 class="btn btn-ghost btn-sm"
                                 type="button"
-                                data-testid="admin-cancel-delete"
+                                data-testid=cancel_test_id
                                 on:click=move |_| confirming_delete.set(false)
                                 disabled=move || pending.get()
                                 autofocus
