@@ -321,6 +321,10 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
   cursor: grabbing !important;
 }
 
+.wishlist-category-groups.is-pointer-dragging a {
+  pointer-events: none;
+}
+
 .wishlist-category-actions {
   display: flex;
   flex-wrap: wrap;

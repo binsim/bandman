@@ -691,14 +691,17 @@ test.describe("Wishlist", () => {
             .locator(".wishlist-medley-songs [data-testid='wishlist-item']")
             .first();
           const categoryGroups = page.locator(".wishlist-category-groups");
+          const targetSongLink = uncategorized
+            .getByTestId("wishlist-open-details")
+            .first();
+          const targetSongLinkBox = await targetSongLink.boundingBox();
           const firstSongStart = await firstSong.boundingBox();
-          const uncategorizedBox = await uncategorized.boundingBox();
           const topbarBox = await page.getByTestId("topbar").boundingBox();
           if (
             !medleyStart ||
             !medleyLinkStart ||
+            !targetSongLinkBox ||
             !firstSongStart ||
-            !uncategorizedBox ||
             !topbarBox
           ) {
             throw new Error("Could not measure medley drag source and target");
@@ -733,10 +736,11 @@ test.describe("Wishlist", () => {
           await expect(categoryGroups).toHaveCSS("overflow-x", "visible");
           await expect(categoryGroups).toHaveCSS("overflow-y", "visible");
           await expect(boardMedley).toHaveCSS("visibility", "visible");
+          await expect(targetSongLink).toHaveCSS("pointer-events", "none");
 
           await page.mouse.move(
-            uncategorizedBox.x + uncategorizedBox.width / 2,
-            startY,
+            targetSongLinkBox.x + targetSongLinkBox.width / 2,
+            targetSongLinkBox.y + targetSongLinkBox.height / 2,
             { steps: 8 },
           );
           await expect(uncategorized).toHaveClass(/is-pointer-drop-target/);
@@ -1340,29 +1344,32 @@ test.describe("Wishlist", () => {
       await expect(song.getByTestId("wishlist-move-category")).toBeHidden();
       await expect(card).toHaveCSS("user-select", "none");
       await card.scrollIntoViewIfNeeded();
+      const songLink = card.getByTestId("wishlist-open-details");
+      const songLinkBox = await songLink.boundingBox();
       const sourceBox = await card.boundingBox();
       const target = page.locator(`[data-category-id="${categoryId}"]`);
       const targetBox = await target.boundingBox();
       const categoryGroups = page.locator(".wishlist-category-groups");
       const categoryGroupsBox = await categoryGroups.boundingBox();
-      if (!sourceBox || !targetBox || !categoryGroupsBox) {
+      if (!songLinkBox || !sourceBox || !targetBox || !categoryGroupsBox) {
         throw new Error("Could not measure wishlist drag source and target");
       }
 
       await page.mouse.move(
-        sourceBox.x + 4,
-        sourceBox.y + sourceBox.height / 2,
+        songLinkBox.x + songLinkBox.width / 2,
+        songLinkBox.y + songLinkBox.height / 2,
       );
       await page.mouse.down();
       await page.mouse.move(
-        sourceBox.x + 24,
-        sourceBox.y + sourceBox.height / 2,
+        songLinkBox.x + songLinkBox.width / 2 + 24,
+        songLinkBox.y + songLinkBox.height / 2,
         { steps: 2 },
       );
       await expect(card).toHaveClass(/is-pointer-dragging/);
       await expect(card).toHaveCSS("animation-name", "wishlist-drag-lift");
       await expect(categoryGroups).toHaveClass(/is-pointer-dragging/);
       await expect(categoryGroups).toHaveCSS("overflow-y", "visible");
+      await expect(songLink).toHaveCSS("pointer-events", "none");
       await expect(page.getByTestId("topbar")).toHaveCSS("cursor", "grabbing");
       const movingBox = await card.boundingBox();
       if (!movingBox)
@@ -1393,6 +1400,7 @@ test.describe("Wishlist", () => {
       await page.mouse.up();
       await expect(categoryGroups).not.toHaveClass(/is-pointer-dragging/);
       await expect(page.getByTestId("topbar")).toHaveCSS("cursor", "auto");
+      await expect(page).toHaveURL(/\/wishlist$/);
       await expectInCategory(page, song, categoryId, categoryName);
     });
   });

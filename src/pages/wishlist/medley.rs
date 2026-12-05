@@ -405,7 +405,7 @@ pub(super) fn WishlistMedley(
                         .get_untracked()
                         .category
                         .map(|category| category.id);
-                    start_pointer_drag(pointer_drag, item_id, source_category, true, &event);
+                    start_pointer_drag(pointer_drag, item_id, source_category, &event);
                 }
             }
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
