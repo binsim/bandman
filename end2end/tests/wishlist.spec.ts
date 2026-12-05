@@ -667,6 +667,7 @@ test.describe("Wishlist", () => {
           boardMedley.getByTestId("wishlist-drag-handle"),
         ).toHaveCount(0);
         await expect(boardMedley).toHaveCSS("user-select", "none");
+        await expect(boardMedley).toHaveCSS("cursor", "pointer");
         const medleyMoveButton = boardMedley.getByTestId(
           "wishlist-move-category",
         );
@@ -753,6 +754,12 @@ test.describe("Wishlist", () => {
             .getByTestId("wishlist-category-group")
             .filter({ has: boardMedley }),
         ).toHaveAttribute("data-category-id", "");
+        const medleyBox = await boardMedley.boundingBox();
+        if (!medleyBox) throw new Error("Could not measure the medley card");
+        await boardMedley.click({
+          position: { x: medleyBox.width - 3, y: medleyBox.height / 2 },
+        });
+        await expect(page).toHaveURL(/\/wishlist\/medley\//);
       });
 
       test("wishlist is grouped by category by default", async ({ page }) => {
@@ -1340,6 +1347,7 @@ test.describe("Wishlist", () => {
       createdSongs.push({ id, title });
       const card = song.getByTestId("wishlist-item");
       await expect(card).toBeVisible();
+      await expect(card).toHaveCSS("cursor", "pointer");
       await expect(song.getByTestId("wishlist-drag-handle")).toHaveCount(0);
       await expect(song.getByTestId("wishlist-move-category")).toBeHidden();
       await expect(card).toHaveCSS("user-select", "none");
@@ -1402,6 +1410,12 @@ test.describe("Wishlist", () => {
       await expect(page.getByTestId("topbar")).toHaveCSS("cursor", "auto");
       await expect(page).toHaveURL(/\/wishlist$/);
       await expectInCategory(page, song, categoryId, categoryName);
+      const cardBox = await card.boundingBox();
+      if (!cardBox) throw new Error("Could not measure the wishlist song card");
+      await card.click({
+        position: { x: 3, y: cardBox.height / 2 },
+      });
+      await expect(page).toHaveURL(new RegExp(`/wishlist/song/${id}$`));
     });
   });
 });

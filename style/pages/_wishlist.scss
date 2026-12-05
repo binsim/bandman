@@ -639,7 +639,7 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
 .wishlist-medley.is-pointer-draggable {
   touch-action: pan-y;
   user-select: none;
-  cursor: grab;
+  cursor: pointer;
 }
 
 .wishlist-item.is-pointer-dragging,

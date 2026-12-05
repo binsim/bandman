@@ -11,6 +11,7 @@ use crate::{
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
+use leptos_router::hooks::use_navigate;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(feature = "ssr", allow(dead_code))]
@@ -53,6 +54,27 @@ fn event_target_is_interactive(event: &leptos::ev::PointerEvent) -> bool {
                 .flatten()
         })
         .is_some()
+}
+
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+pub(super) fn click_target_is_interactive(event: &leptos::ev::MouseEvent) -> bool {
+    use wasm_bindgen::JsCast;
+
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .and_then(|target| {
+            target
+                .closest("a, button, input, select, textarea, [role='button']")
+                .ok()
+                .flatten()
+        })
+        .is_some()
+}
+
+#[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
+pub(super) fn click_target_is_interactive(_: &leptos::ev::MouseEvent) -> bool {
+    false
 }
 
 pub(super) fn start_pointer_drag(
@@ -164,6 +186,9 @@ pub(super) fn WishlistListing(
                 }
                 let target_category =
                     category_at_point(event.client_x(), event.client_y()).or(drag.target_category);
+                if drag.dragging {
+                    event.prevent_default();
+                }
                 if drag.dragging
                     && let Some(target_category) = target_category
                     && target_category != drag.source_category
@@ -561,6 +586,7 @@ pub(super) fn WishlistRow(
     let medley_management_active = expect_context::<RwSignal<bool>>();
     let pointer_drag = expect_context::<RwSignal<Option<PointerDragState>>>();
     let drag_transform = pointer_drag_transform(pointer_drag, item_id);
+    let navigate = use_navigate();
     let metadata = Signal::derive(move || SongMetadataAssignment {
         category: item.get().song_category.clone(),
         labels: item.get().labels.clone(),
@@ -604,6 +630,12 @@ pub(super) fn WishlistRow(
                 );
             }
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
+            on:click=move |event: leptos::ev::MouseEvent| {
+                event.stop_propagation();
+                if !click_target_is_interactive(&event) {
+                    navigate(&format!("/wishlist/song/{item_id}"), Default::default());
+                }
+            }
             data-testid="wishlist-item"
             data-song-id=move || item.get().id.to_string()
             data-song-name=move || item.get().title

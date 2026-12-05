@@ -14,6 +14,7 @@ use crate::models::{
 };
 use leptos::{ev, prelude::*};
 use leptos_fluent::tr;
+use leptos_router::hooks::use_navigate;
 
 #[component]
 pub(super) fn WishlistSongPicker(
@@ -219,6 +220,7 @@ pub(super) fn WishlistMedley(
     let member_store = StoredValue::new(current_member);
     let medley_management_active = expect_context::<RwSignal<bool>>();
     let pointer_drag = expect_context::<RwSignal<Option<super::listing::PointerDragState>>>();
+    let navigate = use_navigate();
     let medley_name = Memo::new(move |_| {
         songs
             .get()
@@ -409,6 +411,14 @@ pub(super) fn WishlistMedley(
                 }
             }
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
+            on:click=move |event: leptos::ev::MouseEvent| {
+                if detail_mode {
+                    return;
+                }
+                if !super::listing::click_target_is_interactive(&event) {
+                    navigate(&format!("/wishlist/medley/{id}"), Default::default());
+                }
+            }
             data-testid="wishlist-medley"
             data-medley-name=move || medley_name
         >
