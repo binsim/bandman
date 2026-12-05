@@ -28,11 +28,16 @@ pub(super) fn SongMetadataBadges(assignment: Signal<SongMetadataAssignment>) -> 
 pub(super) fn SongMetadataFields(
     label_ids: RwSignal<Vec<uuid::Uuid>>,
     disabled: Signal<bool>,
+    #[prop(optional)] compact_trigger: bool,
+    #[prop(optional)] on_change: Option<Callback<Vec<uuid::Uuid>>>,
 ) -> impl IntoView {
+    let picker = if let Some(on_change) = on_change {
+        view! { <SongLabelPicker label_ids disabled compact_trigger on_change/> }.into_any()
+    } else {
+        view! { <SongLabelPicker label_ids disabled compact_trigger/> }.into_any()
+    };
     view! {
-        <div class="wishlist-metadata-fields">
-            <SongLabelPicker label_ids disabled/>
-        </div>
+        <div class="wishlist-metadata-fields">{picker}</div>
     }
 }
 
@@ -40,10 +45,18 @@ pub(super) fn SongMetadataFields(
 pub(super) fn SongLabelPicker(
     label_ids: RwSignal<Vec<uuid::Uuid>>,
     disabled: Signal<bool>,
+    #[prop(optional)] compact_trigger: bool,
+    #[prop(optional)] on_change: Option<Callback<Vec<uuid::Uuid>>>,
 ) -> impl IntoView {
     let options = expect_context::<RwSignal<SongMetadataOptions>>();
     let open = RwSignal::new(false);
     let query = RwSignal::new(String::new());
+    let update_selection = Callback::new(move |ids: Vec<uuid::Uuid>| {
+        label_ids.set(ids.clone());
+        if let Some(on_change) = &on_change {
+            on_change.run(ids);
+        }
+    });
     let selected_labels = Memo::new(move |_| {
         let selected = label_ids.get();
         options
@@ -83,6 +96,7 @@ pub(super) fn SongLabelPicker(
                         let label_id = label.id;
                         let label_name = label.name.clone();
                         let label_color = label.color.clone();
+                        let update_selection = update_selection.clone();
                         view! {
                             <span
                                 class="wishlist-badge wishlist-label-badge wishlist-selected-label"
@@ -93,7 +107,14 @@ pub(super) fn SongLabelPicker(
                                     class="wishlist-selected-label-remove"
                                     type="button"
                                     aria-label=move || tr!("wishlist-label-remove", {"name" => label_name.clone()})
-                                    on:click=move |_| label_ids.update(|ids| ids.retain(|id| *id != label_id))
+                                    on:click=move |_| {
+                                        let ids = label_ids
+                                            .get_untracked()
+                                            .into_iter()
+                                            .filter(|id| *id != label_id)
+                                            .collect();
+                                        update_selection.run(ids);
+                                    }
                                     disabled=move || disabled.get()
                                     data-testid=format!("wishlist-label-remove-{label_id}")
                                 >
@@ -110,9 +131,11 @@ pub(super) fn SongLabelPicker(
             <Show when=move || !options.get().labels.is_empty()>
                 <button
                     class="btn btn-ghost btn-sm wishlist-label-picker-trigger"
+                    class:is-compact=compact_trigger
                     type="button"
                     aria-haspopup="dialog"
                     aria-expanded=move || open.get().to_string()
+                    aria-label=move || tr!("wishlist-labels-edit")
                     on:click=move |_| {
                         query.set(String::new());
                         open.update(|is_open| *is_open = !*is_open);
@@ -120,7 +143,25 @@ pub(super) fn SongLabelPicker(
                     disabled=move || disabled.get()
                     data-testid="wishlist-label-picker-open"
                 >
-                    {move || tr!("wishlist-labels-edit")}
+                    {if compact_trigger {
+                        view! {
+                            <svg
+                                aria-hidden="true"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                            >
+                                <path d="M12 20h9"/>
+                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
+                            </svg>
+                        }
+                        .into_any()
+                    } else {
+                        view! { {move || tr!("wishlist-labels-edit")} }.into_any()
+                    }}
                 </button>
             </Show>
             <Show when=move || open.get()>
@@ -174,19 +215,22 @@ pub(super) fn SongLabelPicker(
                             children=move |label| {
                                 let label_id = label.id;
                                 let selected = Memo::new(move |_| label_ids.get().contains(&label_id));
+                                let update_selection = update_selection.clone();
                                 view! {
                                     <label class="wishlist-label-picker-option">
                                         <input
                                             type="checkbox"
                                             data-testid=format!("wishlist-label-{label_id}")
                                             prop:checked=move || selected.get()
-                                            on:change=move |_| label_ids.update(|ids| {
+                                            on:change=move |_| {
+                                                let mut ids = label_ids.get_untracked();
                                                 if ids.contains(&label_id) {
                                                     ids.retain(|id| *id != label_id);
                                                 } else {
                                                     ids.push(label_id);
-                                                }
-                                            })
+                                                };
+                                                update_selection.run(ids);
+                                            }
                                             disabled=move || disabled.get()
                                         />
                                         <span

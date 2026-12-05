@@ -325,6 +325,57 @@ impl WishlistItem {
         Self::song_metadata_assignment(pool, item_id).await
     }
 
+    pub async fn update_song_labels(
+        pool: &PgPool,
+        item_id: Uuid,
+        member_id: Uuid,
+        is_admin: bool,
+        label_ids: &[Uuid],
+    ) -> Result<SongMetadataAssignment, WishlistError> {
+        let category_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT song_category_id FROM wishlist_items WHERE id = $1 AND (proposed_by = $2 OR $3)",
+        )
+        .bind(item_id)
+        .bind(member_id)
+        .bind(is_admin)
+        .fetch_optional(pool)
+        .await?;
+        let Some(category_id) = category_id else {
+            let exists = sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM wishlist_items WHERE id = $1)",
+            )
+            .bind(item_id)
+            .fetch_one(pool)
+            .await?;
+            return Err(if exists {
+                WishlistError::EditForbidden
+            } else {
+                WishlistError::NotFound
+            });
+        };
+        let label_ids = validate_assignment(pool, category_id, label_ids).await?;
+
+        let mut transaction = pool.begin().await?;
+        sqlx::query("DELETE FROM wishlist_item_labels WHERE wishlist_item_id = $1")
+            .bind(item_id)
+            .execute(&mut *transaction)
+            .await?;
+        for label_id in label_ids {
+            sqlx::query(
+                "INSERT INTO wishlist_item_labels (wishlist_item_id, label_id) VALUES ($1, $2)",
+            )
+            .bind(item_id)
+            .bind(label_id)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+
+        Self::song_metadata_assignment(pool, item_id)
+            .await
+            .map_err(Into::into)
+    }
+
     pub async fn set_medley_metadata(
         pool: &PgPool,
         medley_id: Uuid,

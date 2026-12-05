@@ -20,6 +20,7 @@ pub fn WishlistFeedbackControl(
     item: RwSignal<WishlistItem>,
     current_member: Member,
     on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
+    #[prop(optional)] compact: bool,
 ) -> AnyView {
     let initial_item = item.get_untracked();
     let is_medley = initial_item.medley_id.is_some();
@@ -75,12 +76,42 @@ pub fn WishlistFeedbackControl(
         <div class="wishlist-feedback-details" class:is-open=move || feedback_open.get()>
             <button
                 class="wishlist-feedback-toggle"
+                class:is-compact=compact
                 type="button"
+                aria-label=move || {
+                    if compact {
+                        tr!("wishlist-feedback-edit")
+                    } else {
+                        tr!("wishlist-feedback-summary", {"count" => item.get().feedback.len().to_string()})
+                    }
+                }
+                title=move || if compact { tr!("wishlist-feedback-edit") } else { String::new() }
                 aria-expanded=move || feedback_open.get().to_string()
                 on:click=move |_| feedback_open.update(|open| *open = !*open)
                 data-testid="wishliste-feedback-edit"
             >
-                {move || tr!("wishlist-feedback-summary", {"count" => item.get().feedback.len().to_string()})}
+                {if compact {
+                    view! {
+                        <svg
+                            aria-hidden="true"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                        >
+                            <path d="M12 20h9"/>
+                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
+                        </svg>
+                    }
+                    .into_any()
+                } else {
+                    view! {
+                        {move || tr!("wishlist-feedback-summary", {"count" => item.get().feedback.len().to_string()})}
+                    }
+                    .into_any()
+                }}
             </button>
             <Show when=move || feedback_open.get()>
                 <PopupModal data_testid="wishlist-feedback-popup">

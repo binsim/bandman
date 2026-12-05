@@ -7,7 +7,7 @@ use crate::models::WISHLIST_MUSICAL_KEYS;
 use crate::models::{WishlistCategory, WishlistSongDetails};
 use crate::{
     components::layout::PopupModal,
-    models::{Member, MemberRole, SongMetadataOptions, SongMetadataSelection, WishlistItem},
+    models::{SongMetadataAssignment, SongMetadataOptions, SongMetadataSelection, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -122,6 +122,24 @@ async fn wishlist_update(
             musical_key: Some(&musical_key),
         },
         metadata.unwrap_or_default(),
+    )
+    .await
+    .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(WishlistUpdateSongLabels, "/api")]
+pub(super) async fn wishlist_update_song_labels(
+    item_id: uuid::Uuid,
+    label_ids: Option<Vec<uuid::Uuid>>,
+) -> Result<SongMetadataAssignment, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    WishlistItem::update_song_labels(
+        &pool,
+        item_id,
+        member.id,
+        member.role == crate::models::MemberRole::Admin,
+        &label_ids.unwrap_or_default(),
     )
     .await
     .map_err(|error| ServerFnError::new(error.to_string()))
@@ -259,15 +277,10 @@ pub fn WishlistSongFields(
 pub fn EditSongForm(
     edit_pending: RwSignal<bool>,
     editing: RwSignal<bool>,
-    confirm_delete: RwSignal<bool>,
     item: RwSignal<WishlistItem>,
-    current_member: Member,
     on_updated: Callback<WishlistItem>,
-    #[prop(optional)] page_mode: bool,
+    #[prop(optional)] label_selection: Option<RwSignal<Vec<uuid::Uuid>>>,
 ) -> impl IntoView {
-    let can_delete = current_member.role == MemberRole::Admin
-        || item.get().proposed_by_id == Some(current_member.id);
-
     let item_id = item.get().id;
     let title = RwSignal::new(item.get().title.clone());
     let artist = RwSignal::new(item.get().artist.clone().unwrap_or_default());
@@ -280,7 +293,8 @@ pub fn EditSongForm(
             .as_ref()
             .map(|category| category.id),
     );
-    let label_ids = RwSignal::new(item.get().labels.iter().map(|label| label.id).collect());
+    let label_ids = label_selection
+        .unwrap_or_else(|| RwSignal::new(item.get().labels.iter().map(|label| label.id).collect()));
 
     let error = RwSignal::new(Option::<String>::None);
 
@@ -341,21 +355,11 @@ pub fn EditSongForm(
     });
 
     view! {
-            <Show when=move || !page_mode>
-                <button
-                    class="wishlist-edit-backdrop"
-                    type="button"
-                    aria-label=move || tr!("wishlist-close-edit")
-                    on:click=move |_| cancel_edit.run(())
-                    disabled=move || edit_pending.get()
-                ></button>
-            </Show>
             <form
                 class="wishlist-edit-form popup-modal-panel"
-                class:wishlist-page-editor=page_mode
-                role=if page_mode { "form" } else { "dialog" }
-                aria-modal=move || (!page_mode).then_some("true")
-                aria-label=move || tr!("wishlist-edit")
+                role="dialog"
+                aria-modal="true"
+                aria-label=move || tr!("wishlist-edit-song-details")
                 data-testid="wishlist-song-edit-form"
                 on:submit=update_song
                 on:keydown=move |event: leptos::ev::KeyboardEvent| {
@@ -364,37 +368,17 @@ pub fn EditSongForm(
                     }
                 }
             >
-                <WishlistSongFields title artist link tempo musical_key/>
-                <details class="wishlist-metadata-editor" data-testid="wishlist-metadata-details">
-                    <summary>{move || tr!("wishlist-metadata-edit")}</summary>
-                    <SongMetadataFields
-                        label_ids
-                        disabled=Signal::derive(move || edit_pending.get())
-                    />
-                </details>
-                <div class="form-actions">
-                    <button class="btn btn-primary btn-sm" type="submit" data-testid="wishlist-save-edit" disabled=move || edit_pending.get()>
-                        {move || if edit_pending.get() { tr!("wishlist-edit-saving") } else { tr!("wishlist-save-edit") }}
-                    </button>
-                    <button class="btn btn-ghost btn-sm" type="button" data-testid="wishlist-cancel-edit" on:click=move |_| cancel_edit.run(()) disabled=move || edit_pending.get()>
-                        {move || tr!("admin-cancel")}
-                    </button>
-                    {if can_delete {
-                        view! {
-                            <button
-                                class="btn btn-ghost btn-danger btn-sm wishlist-delete-button"
-                                type="button"
-                                data-testid="wishlist-delete"
-                                on:click=move |_| confirm_delete.set(true)
-                                disabled=move || edit_pending.get()
-                            >
-                                {move || tr!("wishlist-delete")}
-                            </button>
-                        }
-                        .into_any()
-                    } else {
-                        ().into_any()
-                    }}
+                <div class="wishlist-song-editor-main">
+                    <h2>{move || tr!("wishlist-edit-song-details")}</h2>
+                    <WishlistSongFields title artist link tempo musical_key/>
+                    <div class="form-actions">
+                        <button class="btn btn-primary btn-sm" type="submit" data-testid="wishlist-save-edit" disabled=move || edit_pending.get()>
+                            {move || if edit_pending.get() { tr!("wishlist-edit-saving") } else { tr!("wishlist-save-edit") }}
+                        </button>
+                        <button class="btn btn-ghost btn-sm" type="button" data-testid="wishlist-cancel-edit" on:click=move |_| cancel_edit.run(()) disabled=move || edit_pending.get()>
+                            {move || tr!("admin-cancel")}
+                        </button>
+                    </div>
                 </div>
                 <Show when=move || error.get().is_some()>
                     <p class="form-error" role="alert" data-testid="wishlist-edit-error">{move || error.get().unwrap_or_default()}</p>
