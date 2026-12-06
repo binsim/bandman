@@ -275,7 +275,7 @@ fn WishlistDetailLoaded(
             category: item.get().song_category.clone(),
             labels: item.get().labels.clone(),
         });
-        let on_labels_saved = on_updated.clone();
+        let on_labels_saved = on_updated;
         let save_labels = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
             if edit_pending.get_untracked() {
                 label_ids.set(

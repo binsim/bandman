@@ -96,7 +96,7 @@ pub(super) fn SongLabelPicker(
                         let label_id = label.id;
                         let label_name = label.name.clone();
                         let label_color = label.color.clone();
-                        let update_selection = update_selection.clone();
+                        let update_selection = update_selection;
                         view! {
                             <span
                                 class="wishlist-badge wishlist-label-badge wishlist-selected-label"
@@ -215,7 +215,7 @@ pub(super) fn SongLabelPicker(
                             children=move |label| {
                                 let label_id = label.id;
                                 let selected = Memo::new(move |_| label_ids.get().contains(&label_id));
-                                let update_selection = update_selection.clone();
+                                let update_selection = update_selection;
                                 view! {
                                     <label class="wishlist-label-picker-option">
                                         <input
