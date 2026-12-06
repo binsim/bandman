@@ -1,0 +1,15 @@
+{
+  "cookies": [
+    {
+      "name": "bandman_session",
+      "value": "9381968f-6f51-4967-8d93-815a1ba2f6e8.a204fcea64d130a3dec583c9ab8340600f28b2fac7ebf71d019fb183221beeda",
+      "domain": "127.0.0.1",
+      "path": "/",
+      "expires": -1,
+      "httpOnly": true,
+      "secure": false,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": []
+}
