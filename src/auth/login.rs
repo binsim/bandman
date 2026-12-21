@@ -50,10 +50,7 @@ pub async fn authenticate(pool: &PgPool, name: &str, password: &str) -> Result<M
     if !matches {
         return reject(pool, &record).await;
     }
-    if record
-        .locked_until
-        .is_some_and(|until| until > Utc::now())
-    {
+    if record.locked_until.is_some_and(|until| until > Utc::now()) {
         return Err(LoginError::InvalidCredentials);
     }
 
@@ -66,10 +63,7 @@ async fn reject(
     pool: &PgPool,
     record: &crate::models::credentials::LoginRecord,
 ) -> Result<Member, LoginError> {
-    if record
-        .locked_until
-        .is_some_and(|until| until > Utc::now())
-    {
+    if record.locked_until.is_some_and(|until| until > Utc::now()) {
         return Err(LoginError::InvalidCredentials);
     }
     Member::record_failed_login(pool, record.id)
@@ -242,7 +236,14 @@ mod tests {
         let current = session::create_session(&pool, member.id).await.unwrap();
         let other = session::create_session(&pool, member.id).await.unwrap();
         assert!(matches!(
-            change_password(&pool, member.id, &current, "wrong-password", "second-password").await,
+            change_password(
+                &pool,
+                member.id,
+                &current,
+                "wrong-password",
+                "second-password"
+            )
+            .await,
             Err(LoginError::InvalidCredentials)
         ));
         sqlx::query("UPDATE members SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1")
@@ -250,9 +251,15 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        change_password(&pool, member.id, &current, "first-password", "second-password")
-            .await
-            .unwrap();
+        change_password(
+            &pool,
+            member.id,
+            &current,
+            "first-password",
+            "second-password",
+        )
+        .await
+        .unwrap();
 
         let hash: String = sqlx::query_scalar("SELECT password_hash FROM members WHERE id = $1")
             .bind(member.id)
@@ -260,14 +267,18 @@ mod tests {
             .await
             .unwrap();
         assert!(verify_password("second-password", &hash));
-        assert!(session::member_from_token(&pool, &current)
-            .await
-            .unwrap()
-            .is_some());
-        assert!(session::member_from_token(&pool, &other)
-            .await
-            .unwrap()
-            .is_none());
+        assert!(
+            session::member_from_token(&pool, &current)
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            session::member_from_token(&pool, &other)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -276,10 +287,12 @@ mod tests {
         let member = member_with_password(&pool, &name, "first-password").await;
         let token = session::create_session(&pool, member.id).await.unwrap();
         issue_setup_link(&pool, member.id).await.unwrap();
-        assert!(session::member_from_token(&pool, &token)
-            .await
-            .unwrap()
-            .is_none());
+        assert!(
+            session::member_from_token(&pool, &token)
+                .await
+                .unwrap()
+                .is_none()
+        );
         assert!(matches!(
             issue_setup_link(&pool, Uuid::new_v4()).await,
             Err(LoginError::NotFound)

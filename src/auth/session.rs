@@ -49,10 +49,7 @@ fn apply_cookie_flags(cookie: &mut Cookie<'static>) {
     cookie.set_secure(cookie_is_secure());
 }
 
-pub async fn create_session(
-    pool: &sqlx::PgPool,
-    member_id: Uuid,
-) -> Result<String, sqlx::Error> {
+pub async fn create_session(pool: &sqlx::PgPool, member_id: Uuid) -> Result<String, sqlx::Error> {
     purge_expired_sessions(pool).await?;
     let token = random_token();
     sqlx::query(
@@ -182,27 +179,35 @@ mod tests {
             .expect("lookup")
             .expect("active session");
         assert_eq!(found.id, member.id);
-        assert!(member_from_token(&pool, "not-a-session")
-            .await
-            .expect("lookup")
-            .is_none());
+        assert!(
+            member_from_token(&pool, "not-a-session")
+                .await
+                .expect("lookup")
+                .is_none()
+        );
 
-        sqlx::query("UPDATE sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1")
-            .bind(sha256_hex(&token))
-            .execute(&pool)
-            .await
-            .unwrap();
-        assert!(member_from_token(&pool, &token)
-            .await
-            .expect("lookup")
-            .is_none());
+        sqlx::query(
+            "UPDATE sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1",
+        )
+        .bind(sha256_hex(&token))
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            member_from_token(&pool, &token)
+                .await
+                .expect("lookup")
+                .is_none()
+        );
 
         let token = create_session(&pool, member.id).await.expect("session");
         delete_session(&pool, &token).await.expect("delete");
-        assert!(member_from_token(&pool, &token)
-            .await
-            .expect("lookup")
-            .is_none());
+        assert!(
+            member_from_token(&pool, &token)
+                .await
+                .expect("lookup")
+                .is_none()
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -217,10 +222,12 @@ mod tests {
             .update_details(&pool, &name, MemberRole::Member, false)
             .await
             .expect("deactivate");
-        assert!(member_from_token(&pool, &token)
-            .await
-            .expect("lookup")
-            .is_none());
+        assert!(
+            member_from_token(&pool, &token)
+                .await
+                .expect("lookup")
+                .is_none()
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -235,13 +242,17 @@ mod tests {
         delete_other_sessions(&pool, member.id, &current)
             .await
             .expect("delete others");
-        assert!(member_from_token(&pool, &current)
-            .await
-            .expect("lookup")
-            .is_some());
-        assert!(member_from_token(&pool, &other)
-            .await
-            .expect("lookup")
-            .is_none());
+        assert!(
+            member_from_token(&pool, &current)
+                .await
+                .expect("lookup")
+                .is_some()
+        );
+        assert!(
+            member_from_token(&pool, &other)
+                .await
+                .expect("lookup")
+                .is_none()
+        );
     }
 }

@@ -13,9 +13,10 @@ pub fn LoginPage() -> impl IntoView {
     let pending = RwSignal::new(false);
     let navigate = use_navigate();
     let auth_revision = expect_context::<RwSignal<u64>>();
-    let signed_in = Resource::new(|| (), |_| async move {
-        current_member().await.ok().flatten().is_some()
-    });
+    let signed_in = Resource::new(
+        || (),
+        |_| async move { current_member().await.ok().flatten().is_some() },
+    );
 
     let navigate_home = navigate.clone();
     Effect::new(move |_| {

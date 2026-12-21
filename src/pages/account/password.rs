@@ -14,9 +14,10 @@ pub fn ChangePasswordPage() -> impl IntoView {
     let success = RwSignal::new(false);
     let pending = RwSignal::new(false);
     let navigate = use_navigate();
-    let signed_in = Resource::new(|| (), |_| async move {
-        crate::auth::current_member().await.ok().flatten().is_some()
-    });
+    let signed_in = Resource::new(
+        || (),
+        |_| async move { crate::auth::current_member().await.ok().flatten().is_some() },
+    );
 
     Effect::new(move |_| {
         if signed_in.get() == Some(false) {

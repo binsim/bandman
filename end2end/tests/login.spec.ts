@@ -42,7 +42,9 @@ test.describe("No user logged in", () => {
     await page.getByTestId("login-name").fill(MEMBER_USERNAME);
     await page.getByTestId("login-password").fill("not-the-password");
     const response = page.waitForResponse(
-      (result) => result.url().includes("/api/login") && result.request().method() === "POST",
+      (result) =>
+        result.url().includes("/api/login") &&
+        result.request().method() === "POST",
     );
     await page.getByTestId("login-submit").click();
     expect((await response).status()).toBe(401);

@@ -27,14 +27,17 @@ pub fn warm_password_hasher() {
 
 /// Creates the first admin from `ADMIN_NAME` and `ADMIN_PASSWORD` when no admin has a password yet.
 #[cfg(feature = "ssr")]
-pub async fn bootstrap_admin(pool: &sqlx::PgPool) -> Result<Option<BootstrapStatus>, BootstrapError> {
+pub async fn bootstrap_admin(
+    pool: &sqlx::PgPool,
+) -> Result<Option<BootstrapStatus>, BootstrapError> {
     let name = nonempty_env("ADMIN_NAME");
     let password = nonempty_env("ADMIN_PASSWORD");
     match (name, password) {
         (None, None) => {
-            if !Member::active_admin_has_password(pool).await.map_err(|error| {
-                BootstrapError::Database(error.to_string())
-            })? {
+            if !Member::active_admin_has_password(pool)
+                .await
+                .map_err(|error| BootstrapError::Database(error.to_string()))?
+            {
                 tracing::warn!(
                     "No admin has a password. Set ADMIN_NAME and ADMIN_PASSWORD to create the first admin."
                 );
@@ -167,7 +170,9 @@ fn unavailable(error: impl std::fmt::Display) -> ServerFnError {
 }
 
 #[cfg(feature = "ssr")]
-fn set_session_cookie(cookie: axum_extra::extract::cookie::Cookie<'static>) -> Result<(), ServerFnError> {
+fn set_session_cookie(
+    cookie: axum_extra::extract::cookie::Cookie<'static>,
+) -> Result<(), ServerFnError> {
     use leptos_axum::ResponseOptions;
 
     let response = expect_context::<ResponseOptions>();

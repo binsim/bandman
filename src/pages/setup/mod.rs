@@ -9,7 +9,8 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 #[component]
 pub fn SetupPage() -> impl IntoView {
     let params = use_params_map();
-    let token = RwSignal::new(params.with_untracked(|params| params.get("token").unwrap_or_default()));
+    let token =
+        RwSignal::new(params.with_untracked(|params| params.get("token").unwrap_or_default()));
     let error = RwSignal::new(Option::<String>::None);
     let pending = RwSignal::new(false);
     let member_name = Resource::new(
@@ -32,7 +33,8 @@ pub fn SetupPage() -> impl IntoView {
         if let Some(window) = web_sys::window()
             && let Ok(history) = window.history()
         {
-            let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some("/setup"));
+            let _ =
+                history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some("/setup"));
         }
     });
 

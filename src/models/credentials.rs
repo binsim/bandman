@@ -162,7 +162,10 @@ impl Member {
         }))
     }
 
-    pub(crate) async fn record_failed_login(pool: &PgPool, member_id: Uuid) -> Result<(), sqlx::Error> {
+    pub(crate) async fn record_failed_login(
+        pool: &PgPool,
+        member_id: Uuid,
+    ) -> Result<(), sqlx::Error> {
         let current: Option<(i32, Option<DateTime<Utc>>)> =
             sqlx::query_as("SELECT failed_logins, locked_until FROM members WHERE id = $1")
                 .bind(member_id)
@@ -382,11 +385,13 @@ mod tests {
         assert_eq!(unchanged, 1, "a delay in progress does not stack");
 
         for _ in 1..10 {
-            sqlx::query("UPDATE members SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1")
-                .bind(member.id)
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "UPDATE members SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1",
+            )
+            .bind(member.id)
+            .execute(&pool)
+            .await
+            .unwrap();
             Member::record_failed_login(&pool, member.id).await.unwrap();
         }
         let (count, locked_until): (i32, DateTime<Utc>) =

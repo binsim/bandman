@@ -48,9 +48,7 @@ export async function setPassword(
     form: { member_id: member.id },
   });
   if (!link.ok()) {
-    throw new Error(
-      `Setup link failed: ${link.status()} ${await link.text()}`,
-    );
+    throw new Error(`Setup link failed: ${link.status()} ${await link.text()}`);
   }
   const path = (await link.json()) as string;
   const token = path.split("/").pop();
