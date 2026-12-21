@@ -73,10 +73,10 @@ pub async fn login(name: String, password: String) -> Result<Member, ServerFnErr
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = login::authenticate(&pool, &name, &password)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))?;
+        .map_err(auth_error)?;
     let token = session::create_session(&pool, member.id)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))?;
+        .map_err(unavailable)?;
     set_session_cookie(session::session_cookie(token))?;
     Ok(member)
 }
@@ -87,7 +87,7 @@ pub async fn setup_link_member(token: String) -> Result<String, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     login::member_name_for_setup_link(&pool, &token)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+        .map_err(auth_error)
 }
 
 /// Sets a password from a one-time setup link and signs that member in.
@@ -99,10 +99,10 @@ pub async fn set_password_with_setup_link(
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = login::consume_setup_link(&pool, &token, &password)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))?;
+        .map_err(auth_error)?;
     let session = session::create_session(&pool, member.id)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))?;
+        .map_err(unavailable)?;
     set_session_cookie(session::session_cookie(session))?;
     Ok(member)
 }
@@ -125,7 +125,7 @@ pub async fn change_password(
         .unwrap_or_default();
     login::change_password(&pool, member.id, &token, &current_password, &new_password)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+        .map_err(auth_error)
 }
 
 /// Returns the currently logged-in member, if any.
@@ -150,9 +150,20 @@ pub async fn logout() -> Result<(), ServerFnError> {
     if let Some(cookie) = jar.get(session::cookie_name()) {
         session::delete_session(&pool, cookie.value())
             .await
-            .map_err(|error| ServerFnError::new(error.to_string()))?;
+            .map_err(unavailable)?;
     }
     set_session_cookie(session::removal_cookie())
+}
+
+#[cfg(feature = "ssr")]
+fn auth_error(error: login::LoginError) -> ServerFnError {
+    ServerFnError::new(error.to_string())
+}
+
+#[cfg(feature = "ssr")]
+fn unavailable(error: impl std::fmt::Display) -> ServerFnError {
+    tracing::error!(%error, "authentication request failed");
+    ServerFnError::new("unavailable")
 }
 
 #[cfg(feature = "ssr")]

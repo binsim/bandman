@@ -7,8 +7,8 @@ use leptos_router::hooks::use_navigate;
 
 #[component]
 pub fn LoginPage() -> impl IntoView {
-    let name = RwSignal::new(String::new());
-    let password = RwSignal::new(String::new());
+    let name_input = NodeRef::<leptos::html::Input>::new();
+    let password_input = NodeRef::<leptos::html::Input>::new();
     let error = RwSignal::new(Option::<String>::None);
     let pending = RwSignal::new(false);
     let navigate = use_navigate();
@@ -26,8 +26,14 @@ pub fn LoginPage() -> impl IntoView {
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let name_value = name.get();
-        let password_value = password.get();
+        let name_value = name_input
+            .get()
+            .map(|input| input.value())
+            .unwrap_or_default();
+        let password_value = password_input
+            .get()
+            .map(|input| input.value())
+            .unwrap_or_default();
         if name_value.trim().is_empty() || password_value.is_empty() {
             error.set(Some("empty".into()));
             return;
@@ -66,8 +72,7 @@ pub fn LoginPage() -> impl IntoView {
                             type="text"
                             autocomplete="username"
                             maxlength="80"
-                            prop:value=move || name.get()
-                            on:input=move |ev| name.set(event_target_value(&ev))
+                            node_ref=name_input
                             disabled=move || pending.get()
                         />
                     </label>
@@ -79,8 +84,7 @@ pub fn LoginPage() -> impl IntoView {
                             type="password"
                             autocomplete="current-password"
                             maxlength="128"
-                            prop:value=move || password.get()
-                            on:input=move |ev| password.set(event_target_value(&ev))
+                            node_ref=password_input
                             disabled=move || pending.get()
                         />
                     </label>

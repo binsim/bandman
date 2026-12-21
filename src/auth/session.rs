@@ -135,7 +135,10 @@ pub async fn member_from_session(
     };
     member_from_token(pool, cookie.value())
         .await
-        .map_err(|error| leptos::prelude::ServerFnError::new(error.to_string()))
+        .map_err(|error| {
+            tracing::error!(%error, "reading a session failed");
+            leptos::prelude::ServerFnError::new("unavailable")
+        })
 }
 
 pub async fn require_admin() -> Result<crate::models::Member, leptos::prelude::ServerFnError> {

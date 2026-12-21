@@ -41,7 +41,11 @@ test.describe("No user logged in", () => {
   test("a wrong password shows a generic error", async ({ page }) => {
     await page.getByTestId("login-name").fill(MEMBER_USERNAME);
     await page.getByTestId("login-password").fill("not-the-password");
+    const response = page.waitForResponse(
+      (result) => result.url().includes("/api/login") && result.request().method() === "POST",
+    );
     await page.getByTestId("login-submit").click();
+    expect((await response).status()).toBe(401);
     await expect(page.getByTestId("login-error")).toHaveText(
       /incorrect|falsch/i,
     );
@@ -97,6 +101,7 @@ test.describe("setup link", () => {
     await expect(page.getByTestId("setup-greeting")).toContainText(name);
     const headers = await page.request.get(path);
     expect(headers.headers()["referrer-policy"]).toBe("no-referrer");
+    expect(headers.headers()["cache-control"]).toBe("no-store");
 
     await page.getByTestId("setup-password").fill("setup-password-1");
     await page.getByTestId("setup-confirm").fill("setup-password-1");

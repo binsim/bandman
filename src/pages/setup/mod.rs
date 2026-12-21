@@ -10,8 +10,6 @@ use leptos_router::hooks::{use_navigate, use_params_map};
 pub fn SetupPage() -> impl IntoView {
     let params = use_params_map();
     let token = RwSignal::new(params.with_untracked(|params| params.get("token").unwrap_or_default()));
-    let password = RwSignal::new(String::new());
-    let confirm = RwSignal::new(String::new());
     let error = RwSignal::new(Option::<String>::None);
     let pending = RwSignal::new(false);
     let member_name = Resource::new(
@@ -47,7 +45,7 @@ pub fn SetupPage() -> impl IntoView {
                 <Suspense fallback=move || view! { <p class="muted">{move || tr!("setup-loading")}</p> }>
                     {move || match member_name.get() {
                         Some(Ok(name)) => view! {
-                            <SetupForm name token password confirm error pending />
+                            <SetupForm name token error pending />
                         }.into_any(),
                         Some(Err(_)) => view! {
                             <p class="form-error" data-testid="setup-error">{move || tr!("setup-invalid")}</p>
@@ -64,17 +62,24 @@ pub fn SetupPage() -> impl IntoView {
 fn SetupForm(
     name: String,
     token: RwSignal<String>,
-    password: RwSignal<String>,
-    confirm: RwSignal<String>,
     error: RwSignal<Option<String>>,
     pending: RwSignal<bool>,
 ) -> impl IntoView {
+    let password_input = NodeRef::<leptos::html::Input>::new();
+    let confirm_input = NodeRef::<leptos::html::Input>::new();
     let navigate = use_navigate();
     let auth_revision = expect_context::<RwSignal<u64>>();
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let password_value = password.get();
-        if password_value != confirm.get() {
+        let password_value = password_input
+            .get()
+            .map(|input| input.value())
+            .unwrap_or_default();
+        let confirm_value = confirm_input
+            .get()
+            .map(|input| input.value())
+            .unwrap_or_default();
+        if password_value != confirm_value {
             error.set(Some("mismatch".into()));
             return;
         }
@@ -109,8 +114,7 @@ fn SetupForm(
                     type="password"
                     autocomplete="new-password"
                     maxlength="128"
-                    prop:value=move || password.get()
-                    on:input=move |ev| password.set(event_target_value(&ev))
+                    node_ref=password_input
                     disabled=move || pending.get()
                 />
             </label>
@@ -122,8 +126,7 @@ fn SetupForm(
                     type="password"
                     autocomplete="new-password"
                     maxlength="128"
-                    prop:value=move || confirm.get()
-                    on:input=move |ev| confirm.set(event_target_value(&ev))
+                    node_ref=confirm_input
                     disabled=move || pending.get()
                 />
             </label>
