@@ -78,6 +78,7 @@ pub struct WishlistItem {
     pub medley_position: Option<i32>,
     pub medley_size: Option<i64>,
     pub medley_created_by_id: Option<Uuid>,
+    pub medley_created_by: Option<String>,
     pub medley_name: Option<String>,
     pub title: String,
     pub artist: Option<String>,
@@ -140,6 +141,8 @@ pub enum WishlistError {
     MedleyFeedbackRequiresMedley,
     #[error("Medley name must be 1-120 characters and contain no control characters")]
     InvalidMedleyName,
+    #[error("A medley with this name already exists")]
+    DuplicateMedleyName,
     #[error("Wishlist song not found")]
     NotFound,
     #[error(transparent)]
@@ -171,6 +174,7 @@ impl<'r> FromRow<'r, PgRow> for WishlistItem {
             medley_position: row.try_get("medley_position")?,
             medley_size: row.try_get("medley_size")?,
             medley_created_by_id: row.try_get("medley_created_by")?,
+            medley_created_by: row.try_get("medley_created_by_name")?,
             medley_name: row.try_get("medley_name")?,
             title: row.try_get("title")?,
             artist: row.try_get("artist")?,
@@ -202,7 +206,8 @@ impl WishlistItem {
             r#"
             SELECT item.id, item.proposed_by, membership.medley_id, membership.position AS medley_position,
                 NULLIF(count(membership.wishlist_item_id) OVER (PARTITION BY membership.medley_id), 0) AS medley_size,
-                medley.created_by AS medley_created_by, medley.name AS medley_name,
+                medley.created_by AS medley_created_by, medley_creator.name AS medley_created_by_name,
+                medley.name AS medley_name,
                 item_category.id AS song_category_id, item_category.name AS song_category_name,
                 medley_category.id AS medley_category_id, medley_category.name AS medley_category_name,
                 item.title, item.artist, item.link, item.tempo, item.musical_key,
@@ -210,6 +215,7 @@ impl WishlistItem {
             FROM wishlist_items AS item
             LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
             LEFT JOIN wishlist_medleys AS medley ON medley.id = membership.medley_id
+            LEFT JOIN members AS medley_creator ON medley_creator.id = medley.created_by
             LEFT JOIN wishlist_categories AS item_category ON item_category.id = item.song_category_id
             LEFT JOIN wishlist_categories AS medley_category ON medley_category.id = medley.song_category_id
             ORDER BY COALESCE(lower(medley.name), lower(item.title)),
@@ -328,30 +334,16 @@ impl WishlistItem {
     pub async fn update_song_labels(
         pool: &PgPool,
         item_id: Uuid,
-        member_id: Uuid,
-        is_admin: bool,
         label_ids: &[Uuid],
     ) -> Result<SongMetadataAssignment, WishlistError> {
         let category_id = sqlx::query_scalar::<_, Option<Uuid>>(
-            "SELECT song_category_id FROM wishlist_items WHERE id = $1 AND (proposed_by = $2 OR $3)",
+            "SELECT song_category_id FROM wishlist_items WHERE id = $1",
         )
         .bind(item_id)
-        .bind(member_id)
-        .bind(is_admin)
         .fetch_optional(pool)
         .await?;
         let Some(category_id) = category_id else {
-            let exists = sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT 1 FROM wishlist_items WHERE id = $1)",
-            )
-            .bind(item_id)
-            .fetch_one(pool)
-            .await?;
-            return Err(if exists {
-                WishlistError::EditForbidden
-            } else {
-                WishlistError::NotFound
-            });
+            return Err(WishlistError::NotFound);
         };
         let label_ids = validate_assignment(pool, category_id, label_ids).await?;
 
@@ -372,6 +364,25 @@ impl WishlistItem {
         transaction.commit().await?;
 
         Self::song_metadata_assignment(pool, item_id)
+            .await
+            .map_err(Into::into)
+    }
+
+    pub async fn update_medley_labels(
+        pool: &PgPool,
+        medley_id: Uuid,
+        label_ids: &[Uuid],
+    ) -> Result<SongMetadataAssignment, WishlistError> {
+        let category_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT song_category_id FROM wishlist_medleys WHERE id = $1",
+        )
+        .bind(medley_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(category_id) = category_id else {
+            return Err(WishlistError::NotFound);
+        };
+        Self::set_medley_metadata(pool, medley_id, category_id, label_ids)
             .await
             .map_err(Into::into)
     }
@@ -490,6 +501,7 @@ impl WishlistItem {
         category_id: Option<Uuid>,
     ) -> Result<Uuid, WishlistError> {
         let name = validate_medley_name(name)?;
+        ensure_unique_medley_name(pool, &name, None).await?;
         validate_assignment(pool, category_id, &[]).await?;
         if item_ids.len() < 2 {
             return Err(WishlistError::InvalidMedleySelection);
@@ -527,7 +539,8 @@ impl WishlistItem {
             .bind(name)
             .bind(category_id)
             .execute(&mut *transaction)
-            .await?;
+            .await
+            .map_err(map_medley_unique_violation)?;
         for (position, item_id) in item_ids.iter().enumerate() {
             sqlx::query(
                 "INSERT INTO wishlist_medley_items (medley_id, wishlist_item_id, position) VALUES ($1, $2, $3)",
@@ -602,32 +615,22 @@ impl WishlistItem {
         pool: &PgPool,
         medley_id: Uuid,
         name: &str,
-        member_id: Uuid,
-        is_admin: bool,
     ) -> Result<(), WishlistError> {
         let name = validate_medley_name(name)?;
+        ensure_unique_medley_name(pool, &name, Some(medley_id)).await?;
         let updated = sqlx::query_scalar::<_, Uuid>(
-            "UPDATE wishlist_medleys SET name = $1 WHERE id = $2 AND (created_by = $3 OR $4) RETURNING id",
+            "UPDATE wishlist_medleys SET name = $1 WHERE id = $2 RETURNING id",
         )
         .bind(name)
         .bind(medley_id)
-        .bind(member_id)
-        .bind(is_admin)
         .fetch_optional(pool)
-        .await?;
+        .await
+        .map_err(map_medley_unique_violation)?;
         if updated.is_some() {
-            return Ok(());
-        }
-        let exists: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
-                .bind(medley_id)
-                .fetch_one(pool)
-                .await?;
-        Err(if exists {
-            WishlistError::MedleyForbidden
+            Ok(())
         } else {
-            WishlistError::NotFound
-        })
+            Err(WishlistError::NotFound)
+        }
     }
 
     pub async fn update_medley(
@@ -689,26 +692,20 @@ impl WishlistItem {
         }
 
         let mut transaction = pool.begin().await?;
-        let medley = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
-            "SELECT id, song_category_id FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) FOR UPDATE",
+        let medley = sqlx::query_as::<_, (Option<Uuid>, String, Option<Uuid>)>(
+            "SELECT song_category_id, name, created_by FROM wishlist_medleys WHERE id = $1 FOR UPDATE",
         )
         .bind(medley_id)
-        .bind(member_id)
-        .bind(is_admin)
         .fetch_optional(&mut *transaction)
         .await?;
-        let Some((_, existing_category_id)) = medley else {
-            let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
-                    .bind(medley_id)
-                    .fetch_one(&mut *transaction)
-                    .await?;
-            return Err(if exists {
-                WishlistError::MedleyForbidden
-            } else {
-                WishlistError::NotFound
-            });
+        let Some((existing_category_id, existing_name, created_by)) = medley else {
+            return Err(WishlistError::NotFound);
         };
+        let can_manage = is_admin || created_by == Some(member_id);
+        if name != existing_name {
+            ensure_unique_medley_name(pool, &name, Some(medley_id)).await?;
+        }
+        let metadata = if can_manage { metadata } else { None };
 
         let existing_songs: Vec<Uuid> = sqlx::query_scalar(
             "SELECT id FROM wishlist_items WHERE id = ANY($1) ORDER BY id FOR UPDATE",
@@ -739,7 +736,8 @@ impl WishlistItem {
             .bind(name)
             .bind(medley_id)
             .execute(&mut *transaction)
-            .await?;
+            .await
+            .map_err(map_medley_unique_violation)?;
         let medley_category_id = metadata
             .as_ref()
             .map(|(category_id, _)| *category_id)
@@ -792,8 +790,6 @@ impl WishlistItem {
         pool: &PgPool,
         medley_id: Uuid,
         item_ids: &[Uuid],
-        member_id: Uuid,
-        is_admin: bool,
     ) -> Result<(), WishlistError> {
         if item_ids.is_empty()
             || item_ids
@@ -807,24 +803,13 @@ impl WishlistItem {
         }
         let mut transaction = pool.begin().await?;
         let medley = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
-            "SELECT id, song_category_id FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) FOR UPDATE",
+            "SELECT id, song_category_id FROM wishlist_medleys WHERE id = $1 FOR UPDATE",
         )
         .bind(medley_id)
-        .bind(member_id)
-        .bind(is_admin)
         .fetch_optional(&mut *transaction)
         .await?;
         let Some((_, medley_category_id)) = medley else {
-            let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
-                    .bind(medley_id)
-                    .fetch_one(&mut *transaction)
-                    .await?;
-            return Err(if exists {
-                WishlistError::MedleyForbidden
-            } else {
-                WishlistError::NotFound
-            });
+            return Err(WishlistError::NotFound);
         };
         let existing_ids: Vec<Uuid> =
             sqlx::query_scalar("SELECT id FROM wishlist_items WHERE id = ANY($1) FOR UPDATE")
@@ -874,29 +859,16 @@ impl WishlistItem {
         pool: &PgPool,
         medley_id: Uuid,
         item_id: Uuid,
-        member_id: Uuid,
-        is_admin: bool,
     ) -> Result<(), WishlistError> {
         let mut transaction = pool.begin().await?;
         let medley_exists = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) FOR UPDATE",
+            "SELECT id FROM wishlist_medleys WHERE id = $1 FOR UPDATE",
         )
         .bind(medley_id)
-        .bind(member_id)
-        .bind(is_admin)
         .fetch_optional(&mut *transaction)
         .await?;
         if medley_exists.is_none() {
-            let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
-                    .bind(medley_id)
-                    .fetch_one(&mut *transaction)
-                    .await?;
-            return Err(if exists {
-                WishlistError::MedleyForbidden
-            } else {
-                WishlistError::NotFound
-            });
+            return Err(WishlistError::NotFound);
         }
         let removed = sqlx::query(
             "DELETE FROM wishlist_medley_items WHERE medley_id = $1 AND wishlist_item_id = $2",
@@ -960,8 +932,6 @@ impl WishlistItem {
         medley_id: Uuid,
         item_id: Uuid,
         position_delta: i32,
-        member_id: Uuid,
-        is_admin: bool,
     ) -> Result<Vec<Uuid>, WishlistError> {
         if !matches!(position_delta, -1 | 1) {
             return Err(WishlistError::InvalidMedleySelection);
@@ -969,24 +939,13 @@ impl WishlistItem {
 
         let mut transaction = pool.begin().await?;
         let medley_exists = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) FOR UPDATE",
+            "SELECT id FROM wishlist_medleys WHERE id = $1 FOR UPDATE",
         )
         .bind(medley_id)
-        .bind(member_id)
-        .bind(is_admin)
         .fetch_optional(&mut *transaction)
         .await?;
         if medley_exists.is_none() {
-            let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
-                    .bind(medley_id)
-                    .fetch_one(&mut *transaction)
-                    .await?;
-            return Err(if exists {
-                WishlistError::MedleyForbidden
-            } else {
-                WishlistError::NotFound
-            });
+            return Err(WishlistError::NotFound);
         }
 
         let mut item_ids: Vec<Uuid> = sqlx::query_scalar(
@@ -1301,7 +1260,7 @@ impl WishlistItem {
                 category, proposed_by_name, created_at, song_category_id, NULL::TEXT AS song_category_name,
                 NULL::UUID AS medley_category_id, NULL::TEXT AS medley_category_name, NULL::UUID AS medley_id,
                 NULL::INTEGER AS medley_position, NULL::BIGINT AS medley_size,
-                NULL::UUID AS medley_created_by, NULL::TEXT AS medley_name
+                NULL::UUID AS medley_created_by, NULL::TEXT AS medley_created_by_name, NULL::TEXT AS medley_name
             "#,
         )
         .bind(&title)
@@ -1353,6 +1312,47 @@ impl WishlistItem {
             WishlistError::EditForbidden
         } else {
             WishlistError::NotFound
+        })
+    }
+
+    pub async fn update_song_information(
+        pool: &PgPool,
+        item_id: Uuid,
+        link: Option<&str>,
+        link_title: Option<&str>,
+        tempo: Option<i32>,
+        musical_key: Option<&str>,
+    ) -> Result<Self, WishlistError> {
+        let link = validate_link(link)?;
+        let tempo = validate_tempo(tempo)?;
+        let musical_key = validate_musical_key(musical_key)?;
+        let updated = sqlx::query_as::<_, Self>(
+            r#"
+            UPDATE wishlist_items
+            SET link = $1, link_title = $2, tempo = $3, musical_key = $4
+            WHERE id = $5
+            RETURNING id, proposed_by, title, artist, link, link_title, tempo, musical_key, targets,
+                category, proposed_by_name, created_at, song_category_id, NULL::TEXT AS song_category_name,
+                NULL::UUID AS medley_category_id, NULL::TEXT AS medley_category_name, NULL::UUID AS medley_id,
+                NULL::INTEGER AS medley_position, NULL::BIGINT AS medley_size,
+                NULL::UUID AS medley_created_by, NULL::TEXT AS medley_created_by_name, NULL::TEXT AS medley_name
+            "#,
+        )
+        .bind(&link)
+        .bind(link_title)
+        .bind(tempo)
+        .bind(&musical_key)
+        .bind(item_id)
+        .fetch_optional(pool)
+        .await?;
+        let Some(updated) = updated else {
+            return Err(WishlistError::NotFound);
+        };
+        let metadata = Self::song_metadata_assignment(pool, item_id).await?;
+        Ok(Self {
+            song_category: metadata.category,
+            labels: metadata.labels,
+            ..updated
         })
     }
 
@@ -1455,7 +1455,7 @@ impl WishlistItem {
                 (SELECT name FROM wishlist_categories WHERE id = wishlist_items.song_category_id) AS song_category_name,
                 NULL::UUID AS medley_category_id, NULL::TEXT AS medley_category_name, NULL::UUID AS medley_id,
                 NULL::INTEGER AS medley_position,
-                NULL::BIGINT AS medley_size, NULL::UUID AS medley_created_by, NULL::TEXT AS medley_name
+                NULL::BIGINT AS medley_size, NULL::UUID AS medley_created_by, NULL::TEXT AS medley_created_by_name, NULL::TEXT AS medley_name
             "#,
         )
         .bind(Uuid::new_v4())
@@ -1522,7 +1522,39 @@ fn map_medley_unique_violation(error: sqlx::Error) -> WishlistError {
         {
             WishlistError::SongAlreadyInMedley
         }
+        sqlx::Error::Database(database_error)
+            if database_error.constraint() == Some("idx_wishlist_medleys_name_unique") =>
+        {
+            WishlistError::DuplicateMedleyName
+        }
         _ => WishlistError::Database(error),
+    }
+}
+
+#[cfg(feature = "ssr")]
+async fn ensure_unique_medley_name(
+    pool: &PgPool,
+    name: &str,
+    except_id: Option<Uuid>,
+) -> Result<(), WishlistError> {
+    let taken: bool = sqlx::query_scalar(
+        r#"
+        SELECT EXISTS (
+            SELECT 1
+            FROM wishlist_medleys
+            WHERE lower(btrim(name)) = lower($1)
+              AND ($2::UUID IS NULL OR id <> $2)
+        )
+        "#,
+    )
+    .bind(name)
+    .bind(except_id)
+    .fetch_one(pool)
+    .await?;
+    if taken {
+        Err(WishlistError::DuplicateMedleyName)
+    } else {
+        Ok(())
     }
 }
 
@@ -1812,7 +1844,7 @@ mod tests {
         .expect("song details and metadata should be updated together");
         assert_eq!(updated_song.title, "Updated metadata song");
         assert_eq!(updated_song.song_category, Some(category.clone()));
-        assert_eq!(updated_song.labels, [song_label.clone()]);
+        assert_eq!(updated_song.labels, std::slice::from_ref(&song_label));
 
         let medley_id = WishlistItem::create_medley(
             &pool,
@@ -1847,16 +1879,22 @@ mod tests {
         .await
         .expect("medley details and metadata should be updated together");
         assert_eq!(medley_assignment.category, Some(category.clone()));
-        assert_eq!(medley_assignment.labels, [medley_label.clone()]);
+        assert_eq!(
+            medley_assignment.labels,
+            std::slice::from_ref(&medley_label)
+        );
 
         let listed = WishlistItem::list(&pool)
             .await
             .expect("wishlist should load");
         let listed_song = listed.iter().find(|item| item.id == song.id).unwrap();
         assert_eq!(listed_song.song_category.as_ref().unwrap().name, "Party");
-        assert_eq!(listed_song.labels, [song_label.clone()]);
+        assert_eq!(listed_song.labels, std::slice::from_ref(&song_label));
         assert_eq!(listed_song.medley_category.as_ref().unwrap().name, "Party");
-        assert_eq!(listed_song.medley_labels, [medley_label.clone()]);
+        assert_eq!(
+            listed_song.medley_labels,
+            std::slice::from_ref(&medley_label)
+        );
         let listed_second_song = listed
             .iter()
             .find(|item| item.id == second_song.id)
@@ -2438,6 +2476,24 @@ mod tests {
         .await
         .expect("admin should be able to edit any wishlist item");
         assert_eq!(admin_updated.title, "Admin edited title");
+
+        let info_updated = WishlistItem::update_song_information(
+            &pool,
+            item.id,
+            Some("https://example.com/info"),
+            Some("Info link"),
+            Some(110),
+            Some("C major"),
+        )
+        .await
+        .expect("song information should be updatable");
+        assert_eq!(info_updated.title, "Renamed title");
+        assert_eq!(
+            info_updated.link.as_deref(),
+            Some("https://example.com/info")
+        );
+        assert_eq!(info_updated.tempo, Some(110));
+        assert_eq!(info_updated.musical_key.as_deref(), Some("C major"));
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -2505,6 +2561,16 @@ mod tests {
                 member.id
             )
             .await,
+            Err(WishlistError::DuplicateMedleyName)
+        ));
+        assert!(matches!(
+            WishlistItem::create_medley(
+                &pool,
+                &[song_ids[0], song_ids[2]],
+                "Another medley",
+                member.id
+            )
+            .await,
             Err(WishlistError::SongAlreadyInMedley)
         ));
         assert!(matches!(
@@ -2552,20 +2618,9 @@ mod tests {
 
     #[sqlx::test(migrations = "./migrations")]
     async fn medleys_can_be_renamed_extended_and_have_songs_removed(pool: PgPool) {
-        let admin = Member::find_active_by_name(&pool, "Admin")
-            .await
-            .expect("seeded member lookup should succeed")
-            .expect("migration should seed an admin");
         let member = Member::create(
             &pool,
             &format!("Medley owner {}", Uuid::new_v4()),
-            crate::models::MemberRole::Member,
-        )
-        .await
-        .expect("member should be created");
-        let other_member = Member::create(
-            &pool,
-            &format!("Other member {}", Uuid::new_v4()),
             crate::models::MemberRole::Member,
         )
         .await
@@ -2612,65 +2667,39 @@ mod tests {
         )
         .await
         .expect("medley-specific feedback should be accepted for a medley song");
-        assert!(matches!(
-            WishlistItem::update_medley_name(
-                &pool,
-                medley_id,
-                "Other name",
-                other_member.id,
-                false
-            )
-            .await,
-            Err(WishlistError::MedleyForbidden)
-        ));
-        assert!(matches!(
-            WishlistItem::add_medley_items(
-                &pool,
-                medley_id,
-                &[song_ids[2]],
-                other_member.id,
-                false
-            )
-            .await,
-            Err(WishlistError::MedleyForbidden)
-        ));
-        assert!(matches!(
-            WishlistItem::remove_medley_item(&pool, medley_id, song_ids[0], other_member.id, false)
-                .await,
-            Err(WishlistError::MedleyForbidden)
-        ));
-        assert!(matches!(
-            WishlistItem::move_medley_item(
-                &pool,
-                medley_id,
-                song_ids[0],
-                1,
-                other_member.id,
-                false
-            )
-            .await,
-            Err(WishlistError::MedleyForbidden)
-        ));
+        WishlistItem::update_medley_name(&pool, medley_id, "Other name")
+            .await
+            .expect("any member should be able to rename the medley");
+        WishlistItem::update_medley_name(&pool, medley_id, "Opening set")
+            .await
+            .expect("rename should restore the original name");
+        WishlistItem::add_medley_items(&pool, medley_id, &[song_ids[2]])
+            .await
+            .expect("any member should be able to add songs");
+        WishlistItem::move_medley_item(&pool, medley_id, song_ids[2], -1)
+            .await
+            .expect("any member should be able to reorder songs");
+        WishlistItem::remove_medley_item(&pool, medley_id, song_ids[2])
+            .await
+            .expect("any member should be able to remove songs");
 
-        WishlistItem::update_medley_name(&pool, medley_id, "Opening set", member.id, false)
+        WishlistItem::update_medley_name(&pool, medley_id, "Opening set")
             .await
             .expect("creator should be able to rename the medley");
         assert!(matches!(
-            WishlistItem::update_medley_name(&pool, medley_id, "  ", member.id, false).await,
+            WishlistItem::update_medley_name(&pool, medley_id, "  ").await,
             Err(WishlistError::InvalidMedleyName)
         ));
-        WishlistItem::add_medley_items(&pool, medley_id, &[song_ids[2]], member.id, false)
+        WishlistItem::add_medley_items(&pool, medley_id, &[song_ids[2]])
             .await
             .expect("creator should be able to add songs");
-        let reordered =
-            WishlistItem::move_medley_item(&pool, medley_id, song_ids[2], -1, member.id, false)
-                .await
-                .expect("creator should be able to reorder songs");
+        let reordered = WishlistItem::move_medley_item(&pool, medley_id, song_ids[2], -1)
+            .await
+            .expect("creator should be able to reorder songs");
         assert_eq!(reordered, vec![song_ids[0], song_ids[2], song_ids[1]]);
-        let unchanged =
-            WishlistItem::move_medley_item(&pool, medley_id, song_ids[0], -1, admin.id, true)
-                .await
-                .expect("admin can request a move at the start of the list");
+        let unchanged = WishlistItem::move_medley_item(&pool, medley_id, song_ids[0], -1)
+            .await
+            .expect("admin can request a move at the start of the list");
         assert_eq!(unchanged, reordered);
         let grouped: Vec<_> = WishlistItem::list(&pool)
             .await
@@ -2689,7 +2718,7 @@ mod tests {
             vec![song_ids[0], song_ids[2], song_ids[1]]
         );
 
-        WishlistItem::remove_medley_item(&pool, medley_id, song_ids[1], member.id, false)
+        WishlistItem::remove_medley_item(&pool, medley_id, song_ids[1])
             .await
             .expect("creator should be able to remove a song");
         let grouped: Vec<_> = WishlistItem::list(&pool)
@@ -2702,7 +2731,7 @@ mod tests {
         assert_eq!(grouped[0].medley_position, Some(0));
         assert_eq!(grouped[1].medley_position, Some(1));
 
-        WishlistItem::remove_medley_item(&pool, medley_id, song_ids[0], admin.id, true)
+        WishlistItem::remove_medley_item(&pool, medley_id, song_ids[0])
             .await
             .expect("admin should be able to remove a song");
         let remaining: Vec<_> = WishlistItem::list(&pool)
@@ -2801,17 +2830,33 @@ mod tests {
             .expect("removed song should remain in the wishlist");
         assert_eq!(removed_song.medley_id, None);
 
+        WishlistItem::update_medley(
+            &pool,
+            medley_id,
+            &[song_ids[0], song_ids[3]],
+            "After edit",
+            Uuid::new_v4(),
+            false,
+        )
+        .await
+        .expect("any member should be able to change medley songs");
+        let other_ids = [song_ids[1], song_ids[2]];
+        WishlistItem::create_medley(&pool, &other_ids, "Taken name", member.id)
+            .await
+            .expect("second medley should be created");
         assert!(matches!(
-            WishlistItem::update_medley(
+            WishlistItem::update_medley_name(&pool, medley_id, "Taken name").await,
+            Err(WishlistError::DuplicateMedleyName)
+        ));
+        assert!(matches!(
+            WishlistItem::create_medley(
                 &pool,
-                medley_id,
-                &[song_ids[0], song_ids[1]],
-                "Unauthorized",
-                Uuid::new_v4(),
-                false,
+                &[song_ids[0], song_ids[3]],
+                "Taken name",
+                member.id
             )
             .await,
-            Err(WishlistError::MedleyForbidden)
+            Err(WishlistError::DuplicateMedleyName)
         ));
     }
 }

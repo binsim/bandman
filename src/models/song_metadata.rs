@@ -297,7 +297,10 @@ mod tests {
         let label = SongLabel::create(&pool, "2 guitars", "#2563EB")
             .await
             .unwrap();
-        assert_eq!(SongLabel::list(&pool).await.unwrap(), [label.clone()]);
+        assert_eq!(
+            SongLabel::list(&pool).await.unwrap(),
+            std::slice::from_ref(&label)
+        );
         SongLabel::delete(&pool, label.id).await.unwrap();
         SongCategory::delete(&pool, category.id).await.unwrap();
         assert!(SongLabel::list(&pool).await.unwrap().is_empty());

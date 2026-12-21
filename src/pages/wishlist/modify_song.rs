@@ -24,7 +24,7 @@ async fn wishlist_create(
 }
 
 #[server(WishlistCreateWithMetadata, "/api")]
-async fn wishlist_create_with_metadata(
+pub(super) async fn wishlist_create_with_metadata(
     title: String,
     artist: String,
     link: String,
@@ -94,6 +94,29 @@ async fn wishlist_delete(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
     .map_err(|error| ServerFnError::new(error.to_string()))
 }
 
+#[server(WishlistUpdateSongInformation, "/api")]
+pub(super) async fn wishlist_update_song_information(
+    item_id: uuid::Uuid,
+    link: String,
+    tempo: String,
+    musical_key: String,
+) -> Result<WishlistItem, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    let link_title = resolve_link_title(&link).await;
+    let tempo = parse_wishlist_tempo(&tempo)?;
+    WishlistItem::update_song_information(
+        &pool,
+        item_id,
+        Some(&link),
+        link_title.as_deref(),
+        tempo,
+        Some(&musical_key),
+    )
+    .await
+    .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
 #[server(WishlistUpdate, "/api")]
 pub(super) async fn wishlist_update(
     item_id: uuid::Uuid,
@@ -133,16 +156,10 @@ pub(super) async fn wishlist_update_song_labels(
     label_ids: Option<Vec<uuid::Uuid>>,
 ) -> Result<SongMetadataAssignment, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
-    let member = crate::auth::session::require_member().await?;
-    WishlistItem::update_song_labels(
-        &pool,
-        item_id,
-        member.id,
-        member.role == crate::models::MemberRole::Admin,
-        &label_ids.unwrap_or_default(),
-    )
-    .await
-    .map_err(|error| ServerFnError::new(error.to_string()))
+    crate::auth::session::require_member().await?;
+    WishlistItem::update_song_labels(&pool, item_id, &label_ids.unwrap_or_default())
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
 }
 #[component]
 pub fn WishlistSongFields(

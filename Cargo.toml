@@ -47,6 +47,7 @@ hydrate = [
     "dep:console_error_panic_hook",
     "dep:wasm-bindgen",
     "dep:web-sys",
+    "dep:js-sys",
 ]
 ssr = [
     "dep:axum",
@@ -72,6 +73,7 @@ ssr = [
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 console_error_panic_hook = { version = "0.1", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
+js-sys = { version = "0.3", optional = true }
 web-sys = { version = "0.3", optional = true, features = [
     "Document",
     "Element",
@@ -80,6 +82,7 @@ web-sys = { version = "0.3", optional = true, features = [
     "Storage",
     "MediaQueryList",
     "PointerEvent",
+    "DomRect",
 ] }
 
 [profile.wasm-release]

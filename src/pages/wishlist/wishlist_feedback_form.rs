@@ -2,6 +2,7 @@ use leptos::prelude::*;
 
 use crate::{
     components::{
+        edit_icon::EditIcon,
         layout::PopupModal,
         option_picker::{OptionPicker, SelectOption},
     },
@@ -48,7 +49,11 @@ fn feedback_options(is_medley: bool, has_own_feedback: bool) -> Vec<SelectOption
 }
 
 fn member_initial(name: &str) -> String {
-    name.chars().next().unwrap_or('B').to_uppercase().to_string()
+    name.chars()
+        .next()
+        .unwrap_or('B')
+        .to_uppercase()
+        .to_string()
 }
 
 #[component]
@@ -58,6 +63,7 @@ pub fn WishlistFeedbackControl(
     on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
     #[prop(optional)] compact: bool,
     #[prop(optional)] inline: bool,
+    #[prop(optional)] expandable: bool,
 ) -> AnyView {
     let initial_item = item.get_untracked();
     let is_medley = initial_item.medley_id.is_some();
@@ -121,6 +127,7 @@ pub fn WishlistFeedbackControl(
                     pending
                     error
                     on_select=save_feedback
+                    expandable=expandable
                 />
             </div>
         }
@@ -147,18 +154,7 @@ pub fn WishlistFeedbackControl(
             >
                 {if compact {
                     view! {
-                        <svg
-                            aria-hidden="true"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            stroke-width="2"
-                            stroke-linecap="round"
-                            stroke-linejoin="round"
-                        >
-                            <path d="M12 20h9"/>
-                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
-                        </svg>
+                        <EditIcon />
                     }
                     .into_any()
                 } else {
@@ -216,31 +212,33 @@ fn WishlistReviewList(
     pending: RwSignal<bool>,
     error: RwSignal<Option<String>>,
     on_select: Callback<String>,
+    #[prop(optional)] expandable: bool,
 ) -> impl IntoView {
     let own_name = member_name.clone();
+    let reviews_open = RwSignal::new(false);
+    let other_reviews = Memo::new(move |_| {
+        item.get()
+            .feedback
+            .into_iter()
+            .filter(|feedback| feedback.member_id != member_id)
+            .collect::<Vec<_>>()
+    });
+    let review_count = Memo::new(move |_| item.get().feedback.len());
     view! {
-        <ul class="wishlist-review-list" data-testid="wishlist-review-list">
-            <For
-                each=move || {
-                    item.get()
-                        .feedback
-                        .into_iter()
-                        .filter(|feedback| feedback.member_id != member_id)
-                        .collect::<Vec<_>>()
-                }
-                key=|feedback| feedback.member_id
-                children=move |feedback| {
-                    let initial = member_initial(&feedback.member_name);
-                    let label = category_label(feedback.category);
-                    view! {
-                        <li class="wishlist-review-item" data-testid="wishlist-review-item">
-                            <span class="wishlist-review-avatar" aria-hidden="true">{initial}</span>
-                            <span class="wishlist-review-member">{feedback.member_name}</span>
-                            <span class="wishlist-review-status">{label}</span>
-                        </li>
+        <ul
+            class="wishlist-review-list"
+            class:is-compact=expandable
+            data-testid="wishlist-review-list"
+        >
+            <Show when=move || !expandable>
+                <For
+                    each=move || other_reviews.get()
+                    key=|feedback| feedback.member_id
+                    children=move |feedback| {
+                        view! { <WishlistReviewItem feedback/> }
                     }
-                }
-            />
+                />
+            </Show>
             <li class="wishlist-review-item is-own" data-testid="wishlist-review-item">
                 <span class="wishlist-review-avatar" aria-hidden="true">{member_initial(&own_name)}</span>
                 <span class="wishlist-review-member">{own_name.clone()}</span>
@@ -264,8 +262,43 @@ fn WishlistReviewList(
                 />
             </li>
         </ul>
+        <Show when=move || expandable && !other_reviews.get().is_empty()>
+            <button
+                class="wishlist-medley-reviews-toggle"
+                type="button"
+                aria-expanded=move || reviews_open.get().to_string()
+                data-testid="wishlist-medley-reviews-toggle"
+                on:click=move |_| reviews_open.update(|open| *open = !*open)
+            >
+                {move || tr!("wishlist-medley-reviews-toggle", {"count" => review_count.get().to_string()})}
+            </button>
+            <Show when=move || reviews_open.get()>
+                <ul class="wishlist-review-list is-compact" data-testid="wishlist-medley-other-reviews">
+                    <For
+                        each=move || other_reviews.get()
+                        key=|feedback| feedback.member_id
+                        children=move |feedback| {
+                            view! { <WishlistReviewItem feedback/> }
+                        }
+                    />
+                </ul>
+            </Show>
+        </Show>
         <Show when=move || error.get().is_some()>
             <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>
+    }
+}
+
+#[component]
+fn WishlistReviewItem(feedback: WishlistFeedback) -> impl IntoView {
+    let initial = member_initial(&feedback.member_name);
+    let label = category_label(feedback.category);
+    view! {
+        <li class="wishlist-review-item" data-testid="wishlist-review-item">
+            <span class="wishlist-review-avatar" aria-hidden="true">{initial}</span>
+            <span class="wishlist-review-member">{feedback.member_name}</span>
+            <span class="wishlist-review-status">{label}</span>
+        </li>
     }
 }

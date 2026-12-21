@@ -1,4 +1,7 @@
-use crate::models::{SongMetadataAssignment, SongMetadataOptions};
+use crate::{
+    components::{dismissible::DismissibleLayer, edit_icon::EditIcon},
+    models::{SongMetadataAssignment, SongMetadataOptions},
+};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -75,16 +78,11 @@ pub(super) fn SongLabelPicker(
             .filter(|label| label.name.to_lowercase().contains(&query))
             .collect::<Vec<_>>()
     });
-    let escape_listener = window_event_listener(
-        leptos::ev::keydown,
-        move |event: leptos::ev::KeyboardEvent| {
-            if event.key() == "Escape" && open.get() && !disabled.get() {
-                open.set(false);
-                query.set(String::new());
-            }
-        },
-    );
-    on_cleanup(move || escape_listener.remove());
+    let panel_ref = NodeRef::<leptos::html::Section>::new();
+    let close = Callback::new(move |_| {
+        open.set(false);
+        query.set(String::new());
+    });
 
     view! {
         <div class="wishlist-label-picker" data-testid="wishlist-label-picker">
@@ -145,18 +143,7 @@ pub(super) fn SongLabelPicker(
                 >
                     {if compact_trigger {
                         view! {
-                            <svg
-                                aria-hidden="true"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="2"
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                            >
-                                <path d="M12 20h9"/>
-                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
-                            </svg>
+                            <EditIcon />
                         }
                         .into_any()
                     } else {
@@ -164,37 +151,22 @@ pub(super) fn SongLabelPicker(
                     }}
                 </button>
             </Show>
-            <Show when=move || open.get()>
-                <button
-                    class="wishlist-label-picker-backdrop"
-                    type="button"
-                    aria-label=move || tr!("wishlist-label-picker-close")
-                    on:click=move |_| {
-                        open.set(false);
-                        query.set(String::new());
-                    }
-                ></button>
+            <DismissibleLayer
+                open=open.into()
+                on_close=close
+                panel_ref
+                trigger_selector=".wishlist-label-picker-trigger"
+            >
                 <section
                     class="wishlist-label-picker-panel"
                     role="dialog"
                     aria-modal="true"
                     aria-label=move || tr!("wishlist-labels-edit")
                     data-testid="wishlist-label-picker-panel"
+                    node_ref=panel_ref
                 >
                     <header class="wishlist-label-picker-header">
                         <h3>{move || tr!("wishlist-labels-edit")}</h3>
-                        <button
-                            class="btn btn-ghost btn-sm"
-                            type="button"
-                            aria-label=move || tr!("wishlist-label-picker-close")
-                            on:click=move |_| {
-                                open.set(false);
-                                query.set(String::new());
-                            }
-                            data-testid="wishlist-label-picker-close"
-                        >
-                            "×"
-                        </button>
                     </header>
                     <label class="field wishlist-label-search">
                         <span class="field-label">{move || tr!("wishlist-label-search")}</span>
@@ -248,7 +220,7 @@ pub(super) fn SongLabelPicker(
                         </Show>
                     </div>
                 </section>
-            </Show>
+            </DismissibleLayer>
         </div>
     }
 }

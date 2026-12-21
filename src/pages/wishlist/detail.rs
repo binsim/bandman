@@ -1,10 +1,8 @@
 use super::{
-    api::{
-        wishlist_create_medley, wishlist_disband_medley, wishlist_list, wishlist_move_medley_item,
-        wishlist_remove_medley_item,
-    },
+    api::{wishlist_create_medley, wishlist_list},
     listing::PointerDragState,
-    medley::{WishlistMedley, WishlistSongPicker},
+    medley::WishlistSongPicker,
+    medley_detail::{WishlistMedleyDetail, medley_error_message, medley_name_taken},
     modify_song::{DeleteConfirmationForm, wishlist_update_song_labels},
     song_category::SongCategoryField,
     song_information::SongInformationPanel,
@@ -13,7 +11,7 @@ use super::{
 };
 use crate::{
     components::{
-        label_picker::{LabelOption, LabelPicker, LabelPills},
+        label_picker::{LabelOption, LabelPicker},
         layout::PopupModal,
     },
     models::{Member, MemberRole, SongMetadataOptions, WishlistData, WishlistItem},
@@ -90,8 +88,6 @@ fn WishlistDetailLoaded(
     provide_context(RwSignal::new(Vec::<uuid::Uuid>::new()));
     provide_context(RwSignal::new(None::<uuid::Uuid>));
     provide_context(RwSignal::new(None::<PointerDragState>));
-    let pending = RwSignal::new(false);
-    let error = RwSignal::new(Option::<String>::None);
     let navigate = use_navigate();
 
     let on_updated = Callback::new(move |updated: WishlistItem| {
@@ -135,85 +131,7 @@ fn WishlistDetailLoaded(
             .into_any()
         } else {
             let medley_id = medley_id.unwrap_or_default();
-            let on_disband = Callback::new({
-                let navigate = navigate.clone();
-                move |id| {
-                    if pending.get() {
-                        return;
-                    }
-                    pending.set(true);
-                    error.set(None);
-                    let navigate = navigate.clone();
-                    leptos::task::spawn_local(async move {
-                        match wishlist_disband_medley(id).await {
-                            Ok(()) => navigate("/wishlist", Default::default()),
-                            Err(message) => error.set(Some(message.to_string())),
-                        }
-                        pending.set(false);
-                    });
-                }
-            });
-            let on_remove = Callback::new(move |(medley_id, item_id)| {
-                if pending.get() {
-                    return;
-                }
-                pending.set(true);
-                error.set(None);
-                leptos::task::spawn_local(async move {
-                    match wishlist_remove_medley_item(medley_id, item_id).await {
-                        Ok(()) => match wishlist_list().await {
-                            Ok(data) => items.set(data.items),
-                            Err(message) => error.set(Some(message.to_string())),
-                        },
-                        Err(message) => error.set(Some(message.to_string())),
-                    }
-                    pending.set(false);
-                });
-            });
-            let on_move = Callback::new(
-                move |(medley_id, item_id, delta): (uuid::Uuid, uuid::Uuid, i32)| {
-                    if pending.get() {
-                        return;
-                    }
-                    pending.set(true);
-                    error.set(None);
-                    leptos::task::spawn_local(async move {
-                        match wishlist_move_medley_item(medley_id, item_id, delta).await {
-                            Ok(ordered_ids) => items.update(|items| {
-                                for (position, id) in ordered_ids.iter().enumerate() {
-                                    if let Some(item) = items.iter_mut().find(|item| item.id == *id)
-                                    {
-                                        item.medley_position = Some(position as i32);
-                                    }
-                                }
-                            }),
-                            Err(message) => error.set(Some(message.to_string())),
-                        }
-                        pending.set(false);
-                    });
-                },
-            );
-            let on_renamed = Callback::new(|_: (uuid::Uuid, String)| {});
-            view! {
-                <a class="wishlist-detail-back" href="/wishlist">{move || tr!("wishlist-back-to-board")}</a>
-                <Show when=move || error.get().is_some()>
-                    <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-                </Show>
-                <WishlistMedley
-                    id=medley_id
-                    items
-                    current_member=member.clone()
-                    selecting_medley=RwSignal::new(false)
-                    medley_pending=pending
-                    on_disband_medley=on_disband
-                    on_medley_renamed=on_renamed
-                    on_remove_medley_item=on_remove
-                    on_move_medley_item=on_move
-                    on_feedback_changed
-                    detail_mode=true
-                />
-            }
-            .into_any()
+            view! { <WishlistMedleyDetail id=medley_id items member/> }.into_any()
         }
     } else {
         let Some(initial_item) = items.get_untracked().into_iter().find(|item| item.id == id)
@@ -257,10 +175,14 @@ fn WishlistDetailLoaded(
             if medley_pending.get() {
                 return;
             }
-            medley_pending.set(true);
-            medley_error.set(None);
             let ids = selected_ids.get();
             let name = medley_name.get();
+            if medley_name_taken(&items.get_untracked(), &name, None) {
+                medley_error.set(Some(tr!("wishlist-duplicate-medley")));
+                return;
+            }
+            medley_pending.set(true);
+            medley_error.set(None);
             let category_id = item
                 .get()
                 .song_category
@@ -272,7 +194,7 @@ fn WishlistDetailLoaded(
                     Ok(medley_id) => {
                         navigate(&format!("/wishlist/medley/{medley_id}"), Default::default())
                     }
-                    Err(message) => medley_error.set(Some(message.to_string())),
+                    Err(message) => medley_error.set(Some(medley_error_message(message))),
                 }
                 medley_pending.set(false);
             });
@@ -281,17 +203,6 @@ fn WishlistDetailLoaded(
         let label_options = Signal::derive(move || {
             metadata_options
                 .get()
-                .labels
-                .into_iter()
-                .map(|label| LabelOption {
-                    id: label.id,
-                    name: label.name,
-                    color: label.color,
-                })
-                .collect::<Vec<_>>()
-        });
-        let selected_label_pills = Signal::derive(move || {
-            item.get()
                 .labels
                 .into_iter()
                 .map(|label| LabelOption {
@@ -462,34 +373,30 @@ fn WishlistDetailLoaded(
                     >
                         <header>
                             <h2>{move || tr!("wishlist-labels")}</h2>
-                            <Show when=move || can_edit>
-                                <button
-                                    class="wishlist-icon-button label-picker-trigger"
-                                    type="button"
-                                    aria-haspopup="dialog"
-                                    aria-expanded=move || label_picker_open.get().to_string()
-                                    aria-label=move || tr!("wishlist-labels-edit")
-                                    title=move || tr!("wishlist-labels-edit")
-                                    disabled=move || edit_pending.get() || label_options.get().is_empty()
-                                    data-testid="wishlist-label-picker-open"
-                                    on:click=move |_| label_picker_open.update(|open| *open = !*open)
-                                >
-                                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                        <circle cx="12" cy="12" r="3"/>
-                                        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
-                                    </svg>
-                                </button>
-                            </Show>
+                            <button
+                                class="wishlist-icon-button label-picker-trigger"
+                                type="button"
+                                aria-haspopup="dialog"
+                                aria-expanded=move || label_picker_open.get().to_string()
+                                aria-label=move || tr!("wishlist-labels-edit")
+                                title=move || tr!("wishlist-labels-edit")
+                                disabled=move || edit_pending.get() || label_options.get().is_empty()
+                                data-testid="wishlist-label-picker-open"
+                                on:click=move |_| label_picker_open.update(|open| *open = !*open)
+                            >
+                                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <circle cx="12" cy="12" r="3"/>
+                                    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
+                                </svg>
+                            </button>
                         </header>
-                        <Show when=move || can_edit fallback=move || view! { <LabelPills labels=selected_label_pills/> }>
-                            <LabelPicker
-                                labels=label_options
-                                selected_ids=label_ids
-                                disabled=Signal::derive(move || edit_pending.get())
-                                on_change=save_labels
-                                open=label_picker_open
-                            />
-                        </Show>
+                        <LabelPicker
+                            labels=label_options
+                            selected_ids=label_ids
+                            disabled=Signal::derive(move || edit_pending.get())
+                            on_change=save_labels
+                            open=label_picker_open
+                        />
                         <Show when=move || label_save_pending.get()>
                             <p class="muted">{move || tr!("wishlist-labels-saving")}</p>
                         </Show>

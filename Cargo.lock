@@ -225,6 +225,7 @@ dependencies = [
  "fluent-templates",
  "hex",
  "hmac",
+ "js-sys",
  "leptos",
  "leptos-fluent",
  "leptos_axum",

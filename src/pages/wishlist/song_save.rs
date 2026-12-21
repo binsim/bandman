@@ -1,6 +1,15 @@
-use super::modify_song::wishlist_update;
+use super::modify_song::{wishlist_update, wishlist_update_song_information};
 use crate::models::{SongMetadataSelection, WishlistItem};
 use leptos::prelude::*;
+
+pub(super) async fn save_song_information(
+    item: &WishlistItem,
+    link: String,
+    tempo: String,
+    musical_key: String,
+) -> Result<WishlistItem, ServerFnError> {
+    wishlist_update_song_information(item.id, link, tempo, musical_key).await
+}
 
 pub(super) async fn save_song_details(
     item: &WishlistItem,

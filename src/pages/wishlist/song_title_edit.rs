@@ -1,5 +1,11 @@
 use super::song_save::{apply_saved_song, save_song_details};
-use crate::{components::inline_edit::focus_left_editor, models::WishlistItem};
+use crate::{
+    components::{
+        edit_icon::EditIcon,
+        inline_edit::{focus_left_editor, pointer_outside},
+    },
+    models::WishlistItem,
+};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -14,6 +20,7 @@ pub(super) fn SongTitleEditor(
     let title = RwSignal::new(item.get_untracked().title.clone());
     let artist = RwSignal::new(item.get_untracked().artist.clone().unwrap_or_default());
     let error = RwSignal::new(Option::<String>::None);
+    let form_ref = NodeRef::<leptos::html::Form>::new();
 
     let reset = move || {
         let current = item.get_untracked();
@@ -59,6 +66,12 @@ pub(super) fn SongTitleEditor(
             pending.set(false);
         });
     });
+    let outside_listener = window_event_listener(leptos::ev::pointerdown, move |event| {
+        if editing.get() && !pending.get() && pointer_outside(&event, form_ref) {
+            save.run(());
+        }
+    });
+    on_cleanup(move || outside_listener.remove());
 
     view! {
         <Show
@@ -83,10 +96,7 @@ pub(super) fn SongTitleEditor(
                                 editing.set(true);
                             }
                         >
-                            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <path d="M12 20h9"/>
-                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
-                            </svg>
+                            <EditIcon />
                         </button>
                     </Show>
                 </div>
@@ -95,6 +105,7 @@ pub(super) fn SongTitleEditor(
             <form
                 class="wishlist-title-edit"
                 data-testid="wishlist-song-edit-form"
+                node_ref=form_ref
                 on:submit=move |event| {
                     event.prevent_default();
                     save.run(());

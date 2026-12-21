@@ -4,6 +4,7 @@ mod detail;
 mod grouping;
 mod listing;
 mod medley;
+mod medley_detail;
 mod metadata;
 mod modify_song;
 mod page;

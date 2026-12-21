@@ -1,3 +1,4 @@
+use crate::components::dismissible::DismissibleLayer;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -12,20 +13,25 @@ pub struct LabelOption {
 pub fn LabelPills(labels: Signal<Vec<LabelOption>>) -> impl IntoView {
     view! {
         <div class="label-pills">
-            <For
-                each=move || labels.get()
-                key=|label| label.id
-                children=move |label| {
-                    view! {
-                        <span
-                            class="wishlist-badge wishlist-label-badge"
-                            style=format!("--label-color: {}", label.color)
-                        >
-                            {label.name}
-                        </span>
+            <Show
+                when=move || !labels.get().is_empty()
+                fallback=|| view! { <span class="muted">{move || tr!("wishlist-labels-none")}</span> }
+            >
+                <For
+                    each=move || labels.get()
+                    key=|label| label.id
+                    children=move |label| {
+                        view! {
+                            <span
+                                class="wishlist-badge wishlist-label-badge"
+                                style=format!("--label-color: {}", label.color)
+                            >
+                                {label.name}
+                            </span>
+                        }
                     }
-                }
-            />
+                />
+            </Show>
         </div>
     }
 }
@@ -55,45 +61,44 @@ pub fn LabelPicker(
             .filter(|label| label.name.to_lowercase().contains(&query))
             .collect::<Vec<_>>()
     });
-    let close = move || {
+    let panel_ref = NodeRef::<leptos::html::Section>::new();
+    let close = Callback::new(move |_| {
         open.set(false);
         query.set(String::new());
-    };
-    let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape" && open.get() && !disabled.get() {
-            close();
-        }
     });
-    on_cleanup(move || escape_listener.remove());
 
     view! {
         <div class="label-picker" data-testid="wishlist-label-picker">
-            <LabelPills labels=Signal::derive(move || selected_labels.get())/>
-            <Show when=move || open.get()>
+            <Show
+                when=move || selected_labels.get().is_empty()
+                fallback=move || view! { <LabelPills labels=Signal::derive(move || selected_labels.get())/> }
+            >
                 <button
-                    class="label-picker-backdrop"
+                    class="label-picker-empty muted"
                     type="button"
-                    aria-label=move || tr!("wishlist-label-picker-close")
-                    on:click=move |_| close()
-                ></button>
+                    disabled=move || disabled.get()
+                    data-testid="wishlist-labels-none"
+                    on:click=move |_| open.set(true)
+                >
+                    {move || tr!("wishlist-labels-none")}
+                </button>
+            </Show>
+            <DismissibleLayer
+                open=open.into()
+                on_close=close
+                panel_ref
+                trigger_selector=".label-picker-trigger, .label-picker-empty"
+            >
                 <section
                     class="label-picker-panel"
                     role="dialog"
                     aria-modal="true"
                     aria-label=move || tr!("wishlist-labels-edit")
                     data-testid="wishlist-label-picker-panel"
+                    node_ref=panel_ref
                 >
                     <header class="label-picker-header">
                         <h3>{move || tr!("wishlist-labels")}</h3>
-                        <button
-                            class="btn btn-ghost btn-sm"
-                            type="button"
-                            aria-label=move || tr!("wishlist-label-picker-close")
-                            data-testid="wishlist-label-picker-close"
-                            on:click=move |_| close()
-                        >
-                            "×"
-                        </button>
                     </header>
                     <label class="field">
                         <span class="field-label">{move || tr!("wishlist-label-search")}</span>
@@ -150,7 +155,7 @@ pub fn LabelPicker(
                         </Show>
                     </div>
                 </section>
-            </Show>
+            </DismissibleLayer>
         </div>
     }
 }

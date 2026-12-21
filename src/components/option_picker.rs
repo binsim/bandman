@@ -1,5 +1,5 @@
+use crate::components::dismissible::DismissibleLayer;
 use leptos::prelude::*;
-use leptos_fluent::tr;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectOption {
@@ -20,13 +20,8 @@ pub fn OptionPicker(
     #[prop(optional)] quiet: bool,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
-    let close = move || open.set(false);
-    let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape" && open.get() && !disabled.get() {
-            close();
-        }
-    });
-    on_cleanup(move || escape_listener.remove());
+    let panel_ref = NodeRef::<leptos::html::Section>::new();
+    let close = Callback::new(move |_| open.set(false));
 
     view! {
         <div
@@ -49,18 +44,18 @@ pub fn OptionPicker(
             >
                 {move || trigger_label.get()}
             </button>
-            <Show when=move || open.get()>
-                <button
-                    class="option-picker-backdrop"
-                    type="button"
-                    aria-label=move || tr!("wishlist-close-dialog")
-                    on:click=move |_| close()
-                ></button>
+            <DismissibleLayer
+                open=open.into()
+                on_close=close
+                panel_ref
+                trigger_selector=".option-picker-trigger"
+            >
                 <section
                     class="option-picker-panel"
                     role="dialog"
                     aria-modal="true"
                     data-testid="wishlist-move-category-popup"
+                    node_ref=panel_ref
                 >
                     <div class="option-picker-options">
                         <For
@@ -83,7 +78,7 @@ pub fn OptionPicker(
                                             if !selected.get() {
                                                 on_select.run(option_id.clone());
                                             }
-                                            close();
+                                            close.run(());
                                         }
                                     >
                                         <span class="option-picker-check" aria-hidden="true">
@@ -96,7 +91,7 @@ pub fn OptionPicker(
                         />
                     </div>
                 </section>
-            </Show>
+            </DismissibleLayer>
         </div>
     }
 }

@@ -160,6 +160,7 @@ mod tests {
             medley_position: None,
             medley_size: medley_id.map(|_| 2),
             medley_created_by_id: None,
+            medley_created_by: None,
             medley_name: medley_id.map(|_| "Medley".to_string()),
             title: title.to_string(),
             artist: None,

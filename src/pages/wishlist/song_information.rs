@@ -1,6 +1,9 @@
-use super::song_save::{apply_saved_song, save_song_details};
+use super::song_save::{apply_saved_song, save_song_information};
 use crate::{
-    components::inline_edit::{focus_first_field, focus_left_editor, EditableField},
+    components::{
+        edit_icon::EditIcon,
+        inline_edit::{EditableField, focus_first_field, focus_left_editor},
+    },
     models::{WISHLIST_MUSICAL_KEYS, WishlistItem},
 };
 use leptos::prelude::*;
@@ -12,6 +15,7 @@ pub(super) fn SongInformationPanel(
     can_edit: bool,
     pending: RwSignal<bool>,
     on_updated: Callback<WishlistItem>,
+    #[prop(optional)] compact: bool,
 ) -> impl IntoView {
     let adding = RwSignal::new(false);
     let editing_link = RwSignal::new(false);
@@ -45,10 +49,7 @@ pub(super) fn SongInformationPanel(
     };
     let save_fields = Callback::new(move |_: ()| {
         if pending.get()
-            || !(adding.get()
-                || editing_link.get()
-                || editing_tempo.get()
-                || editing_key.get())
+            || !(adding.get() || editing_link.get() || editing_tempo.get() || editing_key.get())
         {
             return;
         }
@@ -56,15 +57,7 @@ pub(super) fn SongInformationPanel(
         error.set(None);
         let current = item.get_untracked();
         leptos::task::spawn_local(async move {
-            match save_song_details(
-                &current,
-                current.title.clone(),
-                current.artist.clone().unwrap_or_default(),
-                link.get(),
-                tempo.get(),
-                musical_key.get(),
-            )
-            .await
+            match save_song_information(&current, link.get(), tempo.get(), musical_key.get()).await
             {
                 Ok(updated) => {
                     apply_saved_song(item, updated.clone());
@@ -84,10 +77,10 @@ pub(super) fn SongInformationPanel(
     let start_edit = Callback::new(move |_: ()| fill_from_item());
     let add_editor_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
-        if adding.get() {
-            if let Some(editor) = add_editor_ref.get() {
-                focus_first_field(&editor);
-            }
+        if adding.get()
+            && let Some(editor) = add_editor_ref.get()
+        {
+            focus_first_field(&editor);
         }
     });
     let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
@@ -97,26 +90,57 @@ pub(super) fn SongInformationPanel(
     });
     on_cleanup(move || escape_listener.remove());
 
+    let has_details = Memo::new(move |_| {
+        let current = item.get();
+        current.link.is_some() || current.tempo.is_some() || current.musical_key.is_some()
+    });
+    let add_button = move || {
+        view! {
+            <button
+                class="wishlist-icon-button"
+                type="button"
+                aria-label=move || tr!("wishlist-song-information-add")
+                title=move || tr!("wishlist-song-information-add")
+                data-testid="wishlist-song-information-add"
+                on:click=move |_| {
+                    fill_from_item();
+                    adding.set(true);
+                }
+            >
+                <EditIcon />
+            </button>
+        }
+    };
+
     view! {
-        <section class="wishlist-issue-sidebar-section wishlist-song-information-panel" data-testid="wishlist-song-information-panel">
-            <header>
-                <h2>{move || tr!("wishlist-song-information")}</h2>
-                <Show when=move || can_edit && missing_any.get() && !adding.get()>
-                    <button
-                        class="wishlist-icon-button"
-                        type="button"
-                        aria-label=move || tr!("wishlist-song-information-add")
-                        title=move || tr!("wishlist-song-information-add")
-                        data-testid="wishlist-song-information-add"
-                        on:click=move |_| {
-                            fill_from_item();
-                            adding.set(true);
-                        }
-                    >
-                        "+"
-                    </button>
-                </Show>
-            </header>
+        <section
+            class=if compact {
+                "wishlist-medley-song-info"
+            } else {
+                "wishlist-issue-sidebar-section wishlist-song-information-panel"
+            }
+            data-testid=if compact {
+                "wishlist-medley-song-info"
+            } else {
+                "wishlist-song-information-panel"
+            }
+            class:is-empty=move || compact && !adding.get() && !has_details.get() && !can_edit
+            class:is-editing=move || {
+                compact
+                    && (adding.get()
+                        || editing_link.get()
+                        || editing_tempo.get()
+                        || editing_key.get())
+            }
+        >
+            <Show when=move || !compact>
+                <header>
+                    <h2>{move || tr!("wishlist-song-information")}</h2>
+                    <Show when=move || can_edit && missing_any.get() && !adding.get()>
+                        {add_button()}
+                    </Show>
+                </header>
+            </Show>
             <Show when=move || adding.get()>
                 <div
                     class="wishlist-song-information-add"
@@ -228,6 +252,9 @@ pub(super) fn SongInformationPanel(
                                 {WISHLIST_MUSICAL_KEYS.iter().map(|key| view! { <option value=*key>{*key}</option> }).collect_view()}
                             </select>
                         </EditableField>
+                    </Show>
+                    <Show when=move || compact && can_edit && missing_any.get()>
+                        {add_button()}
                     </Show>
                 </div>
             </Show>

@@ -1,5 +1,34 @@
 use leptos::prelude::*;
 
+#[cfg(feature = "hydrate")]
+pub fn pointer_outside<T>(event: &leptos::ev::PointerEvent, node_ref: NodeRef<T>) -> bool
+where
+    T: leptos::html::ElementType,
+    T::Output: Clone + wasm_bindgen::JsCast,
+{
+    use wasm_bindgen::JsCast;
+
+    let Some(container) = node_ref.get_untracked() else {
+        return true;
+    };
+    let Some(container) = container.dyn_ref::<web_sys::Node>() else {
+        return true;
+    };
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Node>().ok())
+        .is_none_or(|node| !container.contains(Some(&node)))
+}
+
+#[cfg(not(feature = "hydrate"))]
+pub fn pointer_outside<T>(event: &leptos::ev::PointerEvent, node_ref: NodeRef<T>) -> bool
+where
+    T: leptos::html::ElementType,
+{
+    let _ = (event, node_ref);
+    false
+}
+
 pub fn focus_left_editor(event: &leptos::ev::FocusEvent) -> bool {
     #[cfg(feature = "hydrate")]
     {
@@ -29,10 +58,10 @@ pub fn focus_left_editor(event: &leptos::ev::FocusEvent) -> bool {
 pub fn focus_first_field(container: &web_sys::Element) {
     use wasm_bindgen::JsCast;
 
-    if let Ok(Some(field)) = container.query_selector("input, select, textarea") {
-        if let Ok(field) = field.dyn_into::<web_sys::HtmlElement>() {
-            let _ = field.focus();
-        }
+    if let Ok(Some(field)) = container.query_selector("input, select, textarea")
+        && let Ok(field) = field.dyn_into::<web_sys::HtmlElement>()
+    {
+        let _ = field.focus();
     }
 }
 
@@ -52,10 +81,10 @@ pub fn EditableField(
 ) -> impl IntoView {
     let editor_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
-        if editing.get() {
-            if let Some(editor) = editor_ref.get() {
-                focus_first_field(&editor);
-            }
+        if editing.get()
+            && let Some(editor) = editor_ref.get()
+        {
+            focus_first_field(&editor);
         }
     });
     let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
@@ -63,7 +92,15 @@ pub fn EditableField(
             on_cancel.run(());
         }
     });
-    on_cleanup(move || escape_listener.remove());
+    let outside_listener = window_event_listener(leptos::ev::pointerdown, move |event| {
+        if editing.get() && !pending.get() && pointer_outside(&event, editor_ref) {
+            on_save.run(());
+        }
+    });
+    on_cleanup(move || {
+        escape_listener.remove();
+        outside_listener.remove();
+    });
 
     view! {
         <div class="editable-field">

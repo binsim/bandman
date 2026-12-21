@@ -5,9 +5,8 @@ use super::{
     modify_song::CreateSong,
     wishlist_feedback_form::category_label,
 };
-use crate::{
-    components::option_picker::{OptionPicker, SelectOption},
-    models::{Member, SongMetadataAssignment, SongMetadataOptions, WishlistFeedback, WishlistItem},
+use crate::models::{
+    Member, SongMetadataAssignment, SongMetadataOptions, WishlistFeedback, WishlistItem,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -156,9 +155,10 @@ pub(super) fn WishlistListing(
     medley_error: RwSignal<Option<String>>,
     on_create_medley: Callback<()>,
     on_start_creating_medley: Callback<Option<uuid::Uuid>>,
-    on_category_moved: Callback<(uuid::Uuid, Option<uuid::Uuid>)>,
-    on_disband_medley: Callback<uuid::Uuid>,
-    on_medley_renamed: Callback<(uuid::Uuid, String)>,
+    #[cfg_attr(feature = "ssr", allow(unused_variables))] on_category_moved: Callback<(
+        uuid::Uuid,
+        Option<uuid::Uuid>,
+    )>,
     on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
     on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
 ) -> AnyView {
@@ -168,7 +168,6 @@ pub(super) fn WishlistListing(
     });
     let member_store = StoredValue::new(current_member);
     let pointer_drag = RwSignal::new(None::<PointerDragState>);
-    provide_context(on_category_moved);
     provide_context(medley_pending);
     provide_context(pointer_drag);
     #[cfg(feature = "hydrate")]
@@ -347,8 +346,6 @@ pub(super) fn WishlistListing(
                                             current_member=member_store.read_value().clone()
                                             selecting_medley
                                             medley_pending
-                                            on_disband_medley
-                                            on_medley_renamed
                                             on_remove_medley_item
                                             on_move_medley_item
                                         />
@@ -400,8 +397,6 @@ fn WishlistItemList(
     current_member: Member,
     selecting_medley: RwSignal<bool>,
     medley_pending: RwSignal<bool>,
-    on_disband_medley: Callback<uuid::Uuid>,
-    on_medley_renamed: Callback<(uuid::Uuid, String)>,
     on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
     on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
 ) -> AnyView {
@@ -430,8 +425,6 @@ fn WishlistItemList(
                         current_member=current_member.clone()
                         selecting_medley
                         medley_pending
-                        on_disband_medley
-                        on_medley_renamed
                         on_remove_medley_item
                         on_move_medley_item
                         on_feedback_changed
@@ -450,8 +443,6 @@ fn WishlistListEntry(
     current_member: Member,
     selecting_medley: RwSignal<bool>,
     medley_pending: RwSignal<bool>,
-    on_disband_medley: Callback<uuid::Uuid>,
-    on_medley_renamed: Callback<(uuid::Uuid, String)>,
     on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
     on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
     on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
@@ -474,14 +465,7 @@ fn WishlistListEntry(
             <WishlistMedley
                 id
                 items
-                current_member
                 selecting_medley
-                medley_pending
-                on_disband_medley
-                on_medley_renamed
-                on_remove_medley_item
-                on_move_medley_item
-                on_feedback_changed
             />
         }
         .into_any(),
@@ -680,64 +664,8 @@ pub(super) fn WishlistRow(
                         </span>
                     </Show>
                 </div>
-                <Show when=move || !medley_management_active.get() && item.get().medley_id.is_none()>
-                    <div class="wishlist-item-actions">
-                        <WishlistMoveControl
-                            item_id=Signal::derive(move || item_id)
-                            current_category_id=Signal::derive(move || {
-                                item.get().song_category.as_ref().map(|category| category.id)
-                            })
-                        />
-                    </div>
-                </Show>
             </div>
         </article>
     }
     .into_any()
-}
-
-#[component]
-pub(super) fn WishlistMoveControl(
-    #[prop(into)] item_id: Signal<uuid::Uuid>,
-    current_category_id: Signal<Option<uuid::Uuid>>,
-) -> impl IntoView {
-    let options = expect_context::<RwSignal<SongMetadataOptions>>();
-    let on_category_moved = expect_context::<Callback<(uuid::Uuid, Option<uuid::Uuid>)>>();
-    let pending = expect_context::<RwSignal<bool>>();
-    let select_options = Signal::derive(move || {
-        let mut values = vec![SelectOption {
-            id: String::new(),
-            label: tr!("wishlist-uncategorized").to_string(),
-            test_id: "wishlist-move-category-uncategorized".to_string(),
-        }];
-        values.extend(
-            options
-                .get()
-                .categories
-                .into_iter()
-                .map(|category| SelectOption {
-                    id: category.id.to_string(),
-                    label: category.name,
-                    test_id: format!("wishlist-move-category-{}", category.id),
-                }),
-        );
-        values
-    });
-    view! {
-        <div class="wishlist-move-category">
-            <OptionPicker
-                options=select_options
-                selected_id=Signal::derive(move || {
-                    current_category_id.get().map(|id| id.to_string()).unwrap_or_default()
-                })
-                disabled=Signal::derive(move || pending.get())
-                on_select=Callback::new(move |category_id: String| {
-                    on_category_moved.run((item_id.get(), uuid::Uuid::parse_str(&category_id).ok()));
-                })
-                trigger_label=Signal::derive(move || tr!("wishlist-move-category").to_string())
-                trigger_test_id="wishlist-move-category"
-                compact=true
-            />
-        </div>
-    }
 }

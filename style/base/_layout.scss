@@ -16,7 +16,7 @@ body > header {
 
 body > main {
   gap: var(--space-4);
-  animation: 0.42s both rise;
+  animation: 0.42s rise;
   display: grid;
 
   section.card {
