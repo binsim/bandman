@@ -1,28 +1,25 @@
+import { test, expect, Locator, Page } from "@playwright/test";
+import { gotoHydrated } from "./helpers";
 import {
-  test,
-  expect,
-  APIRequestContext,
-  Locator,
-  Page,
-} from "@playwright/test";
-import { ADMIN_FILE, MEMBER_FILE, PARTICIPANT_FILE } from "./helpers";
+  CreatedSong,
+  RoleFixtures,
+  createSong,
+  deleteSong,
+  ensureAllRoleFixtures,
+  ensureRoleFixtures,
+  testRunId,
+  wishlistRoles,
+} from "./wishlist-fixtures";
 
 const WISHLIST_DUPLICATE_WARNING_ERROR = "wishlist-duplicate-warning";
-const testRunId = Date.now();
-const heavyCrossTitle = `Heavy Cross ${testRunId}`;
-const testMedleyName = `Test Medley ${testRunId}`;
-const wishlistRoles = [
-  ["Member", MEMBER_FILE],
-  ["Participant", PARTICIPANT_FILE],
-  ["Admin", ADMIN_FILE],
-] as const;
-type WishlistRole = (typeof wishlistRoles)[number][0];
-type CreatedSong = { id: string; title: string; role?: WishlistRole };
+
+function getSongRow(page: Page, songTitle: string): Locator {
+  return page.locator(`[data-song-name="${songTitle}"]`).locator("xpath=..");
+}
 
 test.describe("No user logged in", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/wishlist", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/wishlist");
   });
 
   test("page should not be accessible", async ({ page }) => {
@@ -35,98 +32,20 @@ test.describe("No user logged in", () => {
 });
 
 test.describe("Wishlist", () => {
-  let titleInput: Locator;
-  let artistInput: Locator;
-  let linkInput: Locator;
-  let tempoInput: Locator;
-  let musicalKeyInput: Locator;
-  let addSongButton: Locator;
-
-  const createdSongs: CreatedSong[] = [];
-
-  async function createSong(
-    request: APIRequestContext,
-    songInfo: {
-      title: string;
-      artist: string;
-      link: string;
-      tempo: string;
-      musical_key: string;
-    },
-    role?: WishlistRole,
-  ): Promise<CreatedSong> {
-    const response = await request.post("/api/wishlist_create", {
-      form: songInfo,
-    });
-    if (!response.ok()) {
-      throw new Error(
-        `Could not create song: ${JSON.stringify(songInfo)} due to ${await response.text()}`,
-      );
-    }
-
-    const song = (await response.json()) as { id: string };
-    const createdSong = {
-      id: song.id,
-      title: songInfo.title,
-      ...(role && { role }),
-    };
-    createdSongs.push(createdSong);
-    return createdSong;
-  }
-
-  function getSongRow(page: Page, songTitle: string): Locator {
-    return page.locator(`[data-song-name="${songTitle}"]`).locator("xpath=..");
-  }
-
-  test.beforeAll(async ({ browser, request }) => {
-    await createSong(request, {
-      title: heavyCrossTitle,
-      artist: "Gossip",
-      link: "https://www.youtube.com/watch?v=tjc36rR4Mq0",
-      tempo: "120",
-      musical_key: "C major",
-    });
-
-    // Create a song from every role
-    const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
-    for (const [role, storageState] of wishlistRoles) {
-      const context = await browser.newContext({ baseURL, storageState });
-      try {
-        await createSong(
-          context.request,
-          {
-            title: `Medley Song ${role} ${testRunId}`,
-            artist: "",
-            link: "",
-            tempo: "",
-            musical_key: "",
-          },
-          role,
-        );
-      } finally {
-        await context.close();
-      }
-    }
-  });
-
-  test.afterAll(async ({ request }) => {
-    await Promise.all(
-      createdSongs.map((song) => {
-        return request.post("/api/wishlist_delete", {
-          form: { item_id: song.id },
-        });
-      }),
-    );
-  });
-
   for (const [role, storageState] of wishlistRoles) {
     test.describe(`${role} user logged in`, () => {
+      let fixtures: RoleFixtures;
+      let titleInput: Locator;
+      let artistInput: Locator;
+      let linkInput: Locator;
+      let tempoInput: Locator;
+      let musicalKeyInput: Locator;
+      let addSongButton: Locator;
+
       test.use({ storageState });
-      test.beforeEach(async ({ page }) => {
-        await page.goto("/wishlist", { waitUntil: "networkidle" });
-        await page
-          .locator("[data-testid='topbar']")
-          .waitFor({ state: "visible" });
+      test.beforeEach(async ({ browser, page }) => {
+        fixtures = await ensureRoleFixtures(browser, role);
+        await gotoHydrated(page, "/wishlist");
 
         titleInput = page.getByTestId("add-song-name");
         artistInput = page.getByTestId("wishlist-artist");
@@ -140,7 +59,6 @@ test.describe("Wishlist", () => {
         await expect(titleInput).toBeVisible();
         await expect(titleInput).toHaveAttribute("required");
         await expect(artistInput).toBeVisible();
-        // await expect(artistInput).toHaveAttribute("required");
         await expect(linkInput).toBeVisible();
         await expect(tempoInput).toBeVisible();
         await expect(musicalKeyInput).toBeVisible();
@@ -153,7 +71,7 @@ test.describe("Wishlist", () => {
       });
 
       test("Add song shows warning for same title", async ({ page }) => {
-        await titleInput.fill(heavyCrossTitle);
+        await titleInput.fill(fixtures.heavyCross.title);
         await expect(
           page.getByTestId(WISHLIST_DUPLICATE_WARNING_ERROR),
         ).toBeVisible();
@@ -163,7 +81,7 @@ test.describe("Wishlist", () => {
       test("Add song disabeled when song already in wishlist", async ({
         page,
       }) => {
-        await titleInput.fill(heavyCrossTitle);
+        await titleInput.fill(fixtures.heavyCross.title);
         await artistInput.fill("Gossip");
         await expect(
           page.getByTestId(WISHLIST_DUPLICATE_WARNING_ERROR),
@@ -172,23 +90,22 @@ test.describe("Wishlist", () => {
       });
 
       test("Adding song is possible", async ({ page }) => {
-        await titleInput.fill("TestSong");
+        const title = `TestSong ${role} ${testRunId}`;
+        await titleInput.fill(title);
         await artistInput.fill("TestInterpret");
         await addSongButton.click();
 
-        const songline = getSongRow(page, "TestSong");
-
-        // Delete it again
+        const songline = getSongRow(page, title);
         await songline.getByTestId("wishlist-edit").click();
         await songline.getByTestId("wishlist-delete").click();
         await songline.getByTestId("wishlist-confirm-delete").click();
       });
 
       test("Wishlist item is well formatted", async ({ page }) => {
-        const line = getSongRow(page, heavyCrossTitle);
+        const line = getSongRow(page, fixtures.heavyCross.title);
 
         await expect(
-          line.getByRole("heading", { name: heavyCrossTitle }),
+          line.getByRole("heading", { name: fixtures.heavyCross.title }),
         ).toBeVisible();
         await expect(line.getByText("Gossip")).toBeVisible();
         await expect(line.getByText("⁨120⁩ BPM")).toBeVisible();
@@ -204,7 +121,7 @@ test.describe("Wishlist", () => {
       });
 
       test("Adding feedback is possible", async ({ page }) => {
-        const line = getSongRow(page, heavyCrossTitle);
+        const line = getSongRow(page, fixtures.heavyCross.title);
         await line.getByTestId("wishliste-feedback-edit").click();
 
         const feedbackForm = line.getByTestId("wishlist-feedback-popup");
@@ -235,10 +152,11 @@ test.describe("Wishlist", () => {
       });
 
       test("Editing song is possible", async ({ page }) => {
-        await titleInput.fill("Dummy Title");
+        const title = `Dummy Title ${role} ${testRunId}`;
+        await titleInput.fill(title);
         await addSongButton.click();
 
-        const songLine = getSongRow(page, "Dummy Title");
+        const songLine = getSongRow(page, title);
         const editButton = songLine.getByTestId("wishlist-edit");
         await editButton.click();
 
@@ -276,7 +194,7 @@ test.describe("Wishlist", () => {
         const deletePopup = songLine.getByTestId("delete-confirmation-popup");
 
         await expect(deletePopup).toBeVisible();
-        await expect(deletePopup).toContainText("Dummy Title");
+        await expect(deletePopup).toContainText(title);
         const popupCancelButton = deletePopup.getByTestId(
           "wishlist-cancel-delete",
         );
@@ -295,7 +213,14 @@ test.describe("Wishlist", () => {
         await expect(songLine).toBeHidden();
       });
 
-      test("only creators and admins can delete songs", async ({ page }) => {
+      test("only creators and admins can delete songs", async ({
+        browser,
+        page,
+      }) => {
+        const allFixtures = await ensureAllRoleFixtures(browser);
+        await gotoHydrated(page, "/wishlist");
+        const createdSongs = allFixtures.flatMap((entry) => entry.medleySongs);
+
         for (const song of createdSongs) {
           if (!song.role) continue;
 
@@ -320,9 +245,19 @@ test.describe("Wishlist", () => {
       });
 
       test("adding songs to medley is possible", async ({ page }) => {
-        const medleySongs = createdSongs.filter((song) => song.role);
-        const createMedleyButton = page.getByTestId("wishlist-create-medley");
+        const medleySongs: CreatedSong[] = [];
+        for (const index of [1, 2, 3]) {
+          medleySongs.push(
+            await createSong(
+              page.request,
+              { title: `Medley candidate ${role} ${index} ${testRunId}` },
+              role,
+            ),
+          );
+        }
+        await gotoHydrated(page, "/wishlist");
 
+        const createMedleyButton = page.getByTestId("wishlist-create-medley");
         await expect(createMedleyButton).toBeVisible();
         await createMedleyButton.click();
 
@@ -346,7 +281,8 @@ test.describe("Wishlist", () => {
           .getByTestId("song-added-to-medley-cb")
           .setChecked(true);
         await expect(saveMedleyButton).toBeDisabled();
-        await medleyNameInput.fill(testMedleyName);
+        const medleyName = `Test Medley ${role} ${testRunId}`;
+        await medleyNameInput.fill(medleyName);
         await expect(saveMedleyButton).toBeEnabled();
 
         await getSongRow(page, medleySongs[2].title)
@@ -354,17 +290,48 @@ test.describe("Wishlist", () => {
           .setChecked(true);
 
         await saveMedleyButton.click();
-        const medleyLine = page.locator(
-          `[data-medley-name="${testMedleyName}"]`,
-        );
+        const medleyLine = page.locator(`[data-medley-name="${medleyName}"]`);
         await expect(medleyLine).toBeVisible();
+
+        await medleyLine.getByTestId("medley-manage-button").click();
+        await medleyLine.getByTestId("medley-delete-button").click();
+        await medleyLine.getByTestId("medley-confirm-delete-button").click();
+        await expect(medleyLine).toHaveCount(0);
+        for (const song of medleySongs) {
+          await deleteSong(page.request, song.id);
+        }
       });
 
       test("modifying medley is possible", async ({ page }) => {
-        const medleySongs = createdSongs.filter((song) => song.role);
-        const medleyLine = page.locator(
-          `[data-medley-name="${testMedleyName}"]`,
+        const medleySongs: CreatedSong[] = [];
+        for (const index of [1, 2, 3]) {
+          medleySongs.push(
+            await createSong(
+              page.request,
+              {
+                title: `Medley candidate ${role} edit ${index} ${testRunId}`,
+              },
+              role,
+            ),
+          );
+        }
+        const medleyName = `Edit Medley ${role} ${testRunId}`;
+        await gotoHydrated(page, "/wishlist");
+        await page.getByTestId("wishlist-create-medley").click();
+        const createMedleyForm = page.getByTestId(
+          "wishlist-medley-create-form",
         );
+        await createMedleyForm
+          .getByTestId("medley-name-input")
+          .fill(medleyName);
+        for (const song of medleySongs) {
+          await getSongRow(page, song.title)
+            .getByTestId("song-added-to-medley-cb")
+            .setChecked(true);
+        }
+        await createMedleyForm.getByTestId("save-medley").click();
+
+        const medleyLine = page.locator(`[data-medley-name="${medleyName}"]`);
         const medleyManageButton = medleyLine.getByTestId(
           "medley-manage-button",
         );

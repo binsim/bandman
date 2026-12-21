@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { MEMBER_FILE } from "./helpers";
+import { MEMBER_FILE, gotoHydrated, reloadHydrated } from "./helpers";
 
 const USER_ICON = "user-icon";
 const THEME_TOGGLE = "theme-toggle";
@@ -7,8 +7,7 @@ const THEME_TOGGLE = "theme-toggle";
 test.describe("theme and language", () => {
   test.use({ storageState: MEMBER_FILE });
   test.beforeEach(async ({ page }) => {
-    await page.goto("/", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/");
   });
 
   test("toggles dark and light theme", async ({ page }) => {
@@ -28,7 +27,7 @@ test.describe("theme and language", () => {
   });
 
   test("switches UI language to German and back", async ({ page }) => {
-    await page.goto("/login", { waitUntil: "networkidle" });
+    await gotoHydrated(page, "/login");
     await page.getByTestId(USER_ICON).click();
     await page.getByTestId("lang-de").click();
     await expect(page.getByTestId("login-title")).toHaveText("Wer bist du?");
@@ -58,7 +57,7 @@ test.describe("theme and language", () => {
       )
       .toBe("de");
 
-    await page.reload({ waitUntil: "networkidle" });
+    await reloadHydrated(page);
     await expect(page.locator("h1")).toHaveText("Programm");
     await expect(page.locator("html")).toHaveAttribute("lang", "de");
 

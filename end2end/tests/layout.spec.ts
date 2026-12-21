@@ -1,5 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { ADMIN_FILE, MEMBER_FILE, PARTICIPANT_FILE } from "./helpers";
+import {
+  ADMIN_FILE,
+  MEMBER_FILE,
+  PARTICIPANT_FILE,
+  gotoHydrated,
+} from "./helpers";
 
 const USER_ICON = "user-icon";
 const USER_CARD = "user-card";
@@ -9,10 +14,9 @@ const LOGIN_BUTTON = "login-btn";
 const LOGOUT_BUTTON = "logout-button";
 const TOPBAR_NAVIGATION_CONTAINER = "topbar-navigation-container";
 
-test.describe("No user logged in", () => {
+test.describe("No user logged in", { tag: "@mobile" }, () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/");
   });
 
   test("Titlebar shows correct information", async ({ page }) => {
@@ -23,11 +27,10 @@ test.describe("No user logged in", () => {
   });
 });
 
-test.describe("Admin user logged in", () => {
+test.describe("Admin user logged in", { tag: "@mobile" }, () => {
   test.use({ storageState: ADMIN_FILE });
   test.beforeEach(async ({ page }) => {
-    await page.goto("/", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/");
   });
 
   test("Titlebar shows correct information", async ({ page }) => {
@@ -97,11 +100,10 @@ test.describe("Admin user logged in", () => {
   });
 });
 
-test.describe("Participant user logged in", () => {
+test.describe("Participant user logged in", { tag: "@mobile" }, () => {
   test.use({ storageState: PARTICIPANT_FILE });
   test.beforeEach(async ({ page }) => {
-    await page.goto("/", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/");
   });
 
   test("Titlebar shows correct information", async ({ page }) => {
@@ -147,11 +149,10 @@ test.describe("Participant user logged in", () => {
   });
 });
 
-test.describe("Member user logged in", () => {
+test.describe("Member user logged in", { tag: "@mobile" }, () => {
   test.use({ storageState: MEMBER_FILE });
   test.beforeEach(async ({ page }) => {
-    await page.goto("/", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/");
   });
 
   test("Titlebar shows correct information", async ({ page }) => {
