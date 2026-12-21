@@ -11,15 +11,13 @@ Browser tests for critical server-rendered and hydrated flows.
 
 ## Run locally
 
-For a full suite run, build a release binary first. Debug WASM hydrates more slowly.
+`cargo leptos watch` is enough to run the app and the tests locally.
 
 ```bash
-# Terminal 1 — Postgres + release server
+# Terminal 1 — Postgres + app
 docker compose up -d db
 cp -n .env.example .env
-cargo leptos build --release --precompress
-set -a && source .env && set +a
-LEPTOS_SITE_ROOT=target/site LEPTOS_SITE_ADDR=127.0.0.1:3000 ./target/release/bandman
+cargo leptos watch
 ```
 
 ```bash
@@ -30,7 +28,16 @@ npx playwright install chromium webkit
 npx playwright test
 ```
 
-During development, `cargo leptos watch` is enough for focused runs.
+A full suite run is faster against a release build, because debug WASM hydrates more slowly. CI uses that release build.
+
+```bash
+# Terminal 1 — Postgres + release server
+docker compose up -d db
+cp -n .env.example .env
+cargo leptos build --release --precompress
+set -a && source .env && set +a
+LEPTOS_SITE_ROOT=target/site LEPTOS_SITE_ADDR=127.0.0.1:3000 ./target/release/bandman
+```
 
 Useful partial runs:
 
@@ -38,8 +45,6 @@ Useful partial runs:
 npm run test:changed
 npm run test:failed
 ```
-
-CI always runs the full suite.
 
 ## Adding tests
 
