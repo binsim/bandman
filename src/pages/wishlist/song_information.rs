@@ -2,7 +2,7 @@ use super::song_save::{apply_saved_song, save_song_information};
 use crate::{
     components::{
         dismissible::listen_dismiss,
-        icons::EditIconButton,
+        icons::{EditIconButton, LinkIcon},
         inline_edit::{EditableField, focus_first_field, focus_left_editor},
     },
     models::{WISHLIST_MUSICAL_KEYS, WishlistItem},
@@ -175,13 +175,14 @@ pub(super) fn SongInformationPanel(
                                 let href = item.get().link;
                                 view! {
                                     <a
-                                        class="wishlist-song-link"
+                                        class="wishlist-badge wishlist-music-detail wishlist-song-link"
                                         data-testid="wishlist-song-link"
                                         href=href
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         on:click=move |event| event.stop_propagation()
                                     >
+                                        <LinkIcon />
                                         {move || item.get().link_title.clone().unwrap_or_else(|| tr!("wishlist-open-link").to_string())}
                                     </a>
                                 }.into_any()

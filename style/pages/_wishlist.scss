@@ -212,7 +212,6 @@ body:has(.wishlist-detail-page) > main {
     margin: 0;
   }
 
-  > .editable-field:has(.wishlist-song-link),
   > .editable-field:has([data-testid="wishlist-link"]) {
     flex: 1 1 100%;
   }
@@ -2270,8 +2269,22 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
 }
 
 .wishlist-song-link {
+  gap: 0.3rem;
   color: var(--color-accent);
+  text-decoration: none;
   overflow-wrap: anywhere;
+
+  svg {
+    width: 0.85rem;
+    height: 0.85rem;
+    flex: 0 0 auto;
+  }
+
+  &:hover,
+  &:focus-visible {
+    color: var(--color-accent-hover);
+    text-decoration: underline;
+  }
 }
 
 .wishlist-feedback-inline {
