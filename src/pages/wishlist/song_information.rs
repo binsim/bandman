@@ -1,0 +1,265 @@
+use super::song_save::{apply_saved_song, save_song_details};
+use crate::{
+    components::inline_edit::{focus_first_field, focus_left_editor, EditableField},
+    models::{WISHLIST_MUSICAL_KEYS, WishlistItem},
+};
+use leptos::prelude::*;
+use leptos_fluent::tr;
+
+#[component]
+pub(super) fn SongInformationPanel(
+    item: RwSignal<WishlistItem>,
+    can_edit: bool,
+    pending: RwSignal<bool>,
+    on_updated: Callback<WishlistItem>,
+) -> impl IntoView {
+    let adding = RwSignal::new(false);
+    let editing_link = RwSignal::new(false);
+    let editing_tempo = RwSignal::new(false);
+    let editing_key = RwSignal::new(false);
+    let link = RwSignal::new(String::new());
+    let tempo = RwSignal::new(String::new());
+    let musical_key = RwSignal::new(String::new());
+    let error = RwSignal::new(Option::<String>::None);
+    let can_edit_signal = Signal::derive(move || can_edit);
+    let pending_signal = Signal::derive(move || pending.get());
+
+    let fill_from_item = move || {
+        let current = item.get_untracked();
+        link.set(current.link.unwrap_or_default());
+        tempo.set(
+            current
+                .tempo
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        );
+        musical_key.set(current.musical_key.unwrap_or_default());
+        error.set(None);
+    };
+    let close_editors = move || {
+        adding.set(false);
+        editing_link.set(false);
+        editing_tempo.set(false);
+        editing_key.set(false);
+        fill_from_item();
+    };
+    let save_fields = Callback::new(move |_: ()| {
+        if pending.get()
+            || !(adding.get()
+                || editing_link.get()
+                || editing_tempo.get()
+                || editing_key.get())
+        {
+            return;
+        }
+        pending.set(true);
+        error.set(None);
+        let current = item.get_untracked();
+        leptos::task::spawn_local(async move {
+            match save_song_details(
+                &current,
+                current.title.clone(),
+                current.artist.clone().unwrap_or_default(),
+                link.get(),
+                tempo.get(),
+                musical_key.get(),
+            )
+            .await
+            {
+                Ok(updated) => {
+                    apply_saved_song(item, updated.clone());
+                    on_updated.run(updated);
+                    close_editors();
+                }
+                Err(message) => error.set(Some(message.to_string())),
+            }
+            pending.set(false);
+        });
+    });
+    let cancel = Callback::new(move |_: ()| close_editors());
+    let missing_any = Memo::new(move |_| {
+        let current = item.get();
+        current.link.is_none() || current.tempo.is_none() || current.musical_key.is_none()
+    });
+    let start_edit = Callback::new(move |_: ()| fill_from_item());
+    let add_editor_ref = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        if adding.get() {
+            if let Some(editor) = add_editor_ref.get() {
+                focus_first_field(&editor);
+            }
+        }
+    });
+    let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
+        if event.key() == "Escape" && adding.get() && !pending.get() {
+            close_editors();
+        }
+    });
+    on_cleanup(move || escape_listener.remove());
+
+    view! {
+        <section class="wishlist-issue-sidebar-section wishlist-song-information-panel" data-testid="wishlist-song-information-panel">
+            <header>
+                <h2>{move || tr!("wishlist-song-information")}</h2>
+                <Show when=move || can_edit && missing_any.get() && !adding.get()>
+                    <button
+                        class="wishlist-icon-button"
+                        type="button"
+                        aria-label=move || tr!("wishlist-song-information-add")
+                        title=move || tr!("wishlist-song-information-add")
+                        data-testid="wishlist-song-information-add"
+                        on:click=move |_| {
+                            fill_from_item();
+                            adding.set(true);
+                        }
+                    >
+                        "+"
+                    </button>
+                </Show>
+            </header>
+            <Show when=move || adding.get()>
+                <div
+                    class="wishlist-song-information-add"
+                    data-testid="wishlist-song-information-editor"
+                    node_ref=add_editor_ref
+                    on:focusout=move |event| {
+                        if !pending.get() && focus_left_editor(&event) {
+                            save_fields.run(());
+                        }
+                    }
+                    on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                        if event.key() == "Escape" && !pending.get() {
+                            close_editors();
+                        } else if event.key() == "Enter" && !pending.get() {
+                            event.prevent_default();
+                            save_fields.run(());
+                        }
+                    }
+                >
+                    <SongInfoInputs link tempo musical_key pending/>
+                </div>
+            </Show>
+            <Show when=move || !adding.get()>
+                <div class="wishlist-song-information-details">
+                    <Show when=move || item.get().link.is_some()>
+                        <EditableField
+                            editing=editing_link
+                            pending=pending_signal
+                            can_edit=can_edit_signal
+                            on_save=save_fields
+                            on_cancel=cancel
+                            on_start=start_edit
+                            view=ViewFn::from(move || {
+                                let href = item.get().link;
+                                view! {
+                                    <a
+                                        class="wishlist-song-link"
+                                        data-testid="wishlist-song-link"
+                                        href=href
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        on:click=move |event| event.stop_propagation()
+                                    >
+                                        {move || item.get().link_title.clone().unwrap_or_else(|| tr!("wishlist-open-link").to_string())}
+                                    </a>
+                                }.into_any()
+                            })
+                        >
+                            <input
+                                class="input"
+                                data-testid="wishlist-link"
+                                type="url"
+                                maxlength="2048"
+                                prop:value=move || link.get()
+                                on:input=move |event| link.set(event_target_value(&event))
+                                disabled=move || pending.get()
+                            />
+                        </EditableField>
+                    </Show>
+                    <Show when=move || item.get().tempo.is_some()>
+                        <EditableField
+                            editing=editing_tempo
+                            pending=pending_signal
+                            can_edit=can_edit_signal
+                            on_save=save_fields
+                            on_cancel=cancel
+                            on_start=start_edit
+                            view=ViewFn::from(move || view! {
+                                <span class="wishlist-badge wishlist-music-detail" data-testid="wishlist-song-tempo">
+                                    {move || tr!("wishlist-tempo-badge", {"tempo" => item.get().tempo.unwrap_or_default().to_string()})}
+                                </span>
+                            }.into_any())
+                        >
+                            <input
+                                class="input"
+                                data-testid="wishlist-tempo"
+                                type="number"
+                                min="20"
+                                max="300"
+                                prop:value=move || tempo.get()
+                                on:input=move |event| tempo.set(event_target_value(&event))
+                                disabled=move || pending.get()
+                            />
+                        </EditableField>
+                    </Show>
+                    <Show when=move || item.get().musical_key.is_some()>
+                        <EditableField
+                            editing=editing_key
+                            pending=pending_signal
+                            can_edit=can_edit_signal
+                            on_save=save_fields
+                            on_cancel=cancel
+                            on_start=start_edit
+                            view=ViewFn::from(move || view! {
+                                <span class="wishlist-badge wishlist-music-detail" data-testid="wishlist-song-key">{move || item.get().musical_key}</span>
+                            }.into_any())
+                        >
+                            <select
+                                class="input"
+                                data-testid="wishlist-key"
+                                prop:value=move || musical_key.get()
+                                on:change=move |event| {
+                                    musical_key.set(event_target_value(&event));
+                                    save_fields.run(());
+                                }
+                                disabled=move || pending.get()
+                            >
+                                <option value="">{move || tr!("wishlist-key-unknown")}</option>
+                                {WISHLIST_MUSICAL_KEYS.iter().map(|key| view! { <option value=*key>{*key}</option> }).collect_view()}
+                            </select>
+                        </EditableField>
+                    </Show>
+                </div>
+            </Show>
+            <Show when=move || error.get().is_some()>
+                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
+            </Show>
+        </section>
+    }
+}
+
+#[component]
+fn SongInfoInputs(
+    link: RwSignal<String>,
+    tempo: RwSignal<String>,
+    musical_key: RwSignal<String>,
+    pending: RwSignal<bool>,
+) -> impl IntoView {
+    view! {
+        <label class="field">
+            <span class="field-label">{move || tr!("wishlist-link-label")}</span>
+            <input class="input" data-testid="wishlist-link" type="url" maxlength="2048" prop:value=move || link.get() on:input=move |event| link.set(event_target_value(&event)) disabled=move || pending.get()/>
+        </label>
+        <label class="field">
+            <span class="field-label">{move || tr!("wishlist-tempo-label")}</span>
+            <input class="input" data-testid="wishlist-tempo" type="number" min="20" max="300" prop:value=move || tempo.get() on:input=move |event| tempo.set(event_target_value(&event)) disabled=move || pending.get()/>
+        </label>
+        <label class="field">
+            <span class="field-label">{move || tr!("wishlist-key-label")}</span>
+            <select class="input" data-testid="wishlist-key" prop:value=move || musical_key.get() on:change=move |event| musical_key.set(event_target_value(&event)) disabled=move || pending.get()>
+                <option value="">{move || tr!("wishlist-key-unknown")}</option>
+                {WISHLIST_MUSICAL_KEYS.iter().map(|key| view! { <option value=*key>{*key}</option> }).collect_view()}
+            </select>
+        </label>
+    }
+}

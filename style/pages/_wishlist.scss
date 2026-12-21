@@ -49,10 +49,13 @@ body:has(.wishlist-detail-page) > main {
 }
 
 .wishlist-issue-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
   min-width: 0;
 
-  p {
-    margin: var(--space-1) 0 0;
+  span {
     color: var(--color-text-muted);
     font-size: 1.125rem;
   }
@@ -200,12 +203,18 @@ body:has(.wishlist-detail-page) > main {
 }
 
 .wishlist-song-information-details {
-  display: grid;
-  justify-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 
   > p {
     margin: 0;
+  }
+
+  > .editable-field:has(.wishlist-song-link),
+  > .editable-field:has([data-testid="wishlist-link"]) {
+    flex: 1 1 100%;
   }
 }
 
@@ -268,8 +277,8 @@ body:has(.wishlist-detail-page) > main {
 
 .wishlist-issue-sidebar-section {
   display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4) 0;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
   border-top: 1px solid var(--color-border);
 
   &:first-child {
@@ -279,7 +288,8 @@ body:has(.wishlist-detail-page) > main {
 
   header h2 {
     margin: 0;
-    font-size: 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
   }
 
   header {
@@ -289,10 +299,16 @@ body:has(.wishlist-detail-page) > main {
     gap: var(--space-3);
     min-height: 2rem;
   }
+}
 
-  > p {
-    margin: 0;
-  }
+body > main .wishlist-issue-sidebar-section header {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.wishlist-issue-sidebar-section > p {
+  margin: 0;
 }
 
 .wishlist-review-list {
@@ -333,42 +349,27 @@ body:has(.wishlist-detail-page) > main {
   white-space: nowrap;
 }
 
-.wishlist-review-category {
+.wishlist-review-category,
+.wishlist-review-status {
   flex: 0 0 auto;
   margin-left: auto;
+  color: var(--color-text-muted);
   font-size: 0.75rem;
+}
+
+.wishlist-review-item.is-own .option-picker {
+  margin-left: auto;
+}
+
+.wishlist-review-item.is-own .option-picker-trigger {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wishlist-issue-sidebar-section[data-testid="wishlist-song-labels-panel"] {
   position: relative;
-}
-
-.wishlist-issue-sidebar-section[data-testid="wishlist-song-labels-panel"] > header {
-  padding-right: 2.5rem;
-}
-
-.wishlist-label-picker-trigger.is-compact {
-  position: absolute;
-  top: var(--space-4);
-  right: 0;
-  display: grid;
-  width: 2rem;
-  min-height: 2rem;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  border-radius: var(--radius-sm);
-  font-size: 0;
-
-  svg {
-    width: 1rem;
-    height: 1rem;
-  }
-
-  &:hover,
-  &:focus-visible {
-    background: var(--color-accent-soft);
-  }
 }
 
 .wishlist-feedback-details .wishlist-feedback-toggle.is-compact {
@@ -1759,12 +1760,61 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
 
 @media (max-width: 700px) {
   .wishlist-issue-layout {
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-3);
   }
 
+  body > main .wishlist-issue-sidebar-section > header {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .wishlist-issue-main,
   .wishlist-issue-sidebar {
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--color-border);
+    display: contents;
+  }
+
+  .wishlist-song-category-panel { order: 1; }
+  .wishlist-song-labels-panel { order: 2; }
+  .wishlist-song-information-panel { order: 3; }
+  .wishlist-issue-sidebar-section[data-testid="wishlist-reviews-panel"] { order: 4; }
+  .wishlist-issue-main .wishlist-issue-timeline-row { order: 5; }
+  .wishlist-create-medley-from-song { order: 6; }
+  .wishlist-pdf-panel { order: 7; }
+  .wishlist-delete-panel { order: 8; }
+
+  .wishlist-issue-sidebar-section {
+    padding: var(--space-2) 0;
+  }
+
+  .wishlist-icon-button,
+  .label-picker-trigger {
+    width: 2.75rem;
+    height: 2.75rem;
+    flex-basis: 2.75rem;
+  }
+
+  .option-picker-trigger {
+    min-height: 2.75rem;
+  }
+
+  .wishlist-category-groups {
+    flex-direction: column;
+    overflow-x: visible;
+    scroll-snap-type: none;
+  }
+
+  .wishlist-category-group {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+
+  .wishlist-item.is-pointer-draggable,
+  .wishlist-medley.is-pointer-draggable {
+    touch-action: auto;
+    cursor: pointer;
   }
 
   .wishlist-label-picker-panel,
@@ -1981,5 +2031,187 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
     > :first-child {
       margin-left: 0;
     }
+  }
+}
+
+.wishlist-title-edit,
+.wishlist-song-information-add,
+.editable-field-editor {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.wishlist-song-information-add {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+
+  > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.wishlist-title-edit {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+}
+
+.editable-field-view.is-editable {
+  cursor: pointer;
+}
+
+.wishlist-title-edit .input {
+  width: 100%;
+}
+
+.wishlist-title-edit .form-error {
+  grid-column: 1 / -1;
+}
+
+.wishlist-song-link {
+  color: var(--color-accent);
+  overflow-wrap: anywhere;
+}
+
+.wishlist-feedback-inline {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.label-picker,
+.option-picker {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.label-pills,
+.label-picker .label-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.label-picker-trigger {
+  margin-left: auto;
+}
+
+.label-picker-backdrop,
+.option-picker-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  border: 0;
+  background: rgb(0 0 0 / 0.35);
+}
+
+.label-picker-panel,
+.option-picker-panel {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  right: 0;
+  z-index: 41;
+  display: grid;
+  gap: var(--space-3);
+  width: min(20rem, calc(100vw - 2rem));
+  max-height: min(70dvh, 28rem);
+  padding: var(--space-3);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.label-picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.label-picker-options,
+.option-picker-options {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.label-picker-option,
+.option-picker-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.label-picker-option[aria-pressed="true"],
+.option-picker-option[aria-pressed="true"],
+.label-picker-option:hover,
+.option-picker-option:hover {
+  background: var(--color-bg-accent);
+}
+
+.label-picker-check,
+.option-picker-check {
+  width: 1rem;
+  color: var(--color-accent);
+}
+
+.option-picker-trigger {
+  min-height: 2.75rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: inherit;
+  cursor: pointer;
+}
+
+.option-picker.is-quiet .option-picker-trigger {
+  min-height: 1.75rem;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 0.875rem;
+}
+
+.option-picker.is-quiet.is-empty .option-picker-trigger {
+  color: var(--color-text-muted);
+}
+
+.wishlist-delete-button {
+  width: 100%;
+  justify-content: center;
+}
+
+.wishlist-add-song-column {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.wishlist-own-feedback {
+  font-size: 0.75rem;
+}
+
+@media (max-width: 700px) {
+  .label-picker-panel,
+  .option-picker-panel {
+    position: fixed;
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: min(75dvh, 42rem);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
+
+  .option-picker.is-quiet .option-picker-trigger {
+    min-height: 2.75rem;
   }
 }

@@ -5,13 +5,18 @@ use super::{
     },
     listing::PointerDragState,
     medley::{WishlistMedley, WishlistSongPicker},
-    metadata::{SongMetadataBadges, SongMetadataFields},
-    modify_song::{DeleteConfirmationForm, EditSongForm, wishlist_update_song_labels},
-    wishlist_feedback_form::{WishlistFeedbackControl, category_label},
+    modify_song::{DeleteConfirmationForm, wishlist_update_song_labels},
+    song_category::SongCategoryField,
+    song_information::SongInformationPanel,
+    song_title_edit::SongTitleEditor,
+    wishlist_feedback_form::WishlistFeedbackControl,
 };
 use crate::{
-    components::layout::PopupModal,
-    models::{Member, MemberRole, SongMetadataAssignment, WishlistData, WishlistItem},
+    components::{
+        label_picker::{LabelOption, LabelPicker, LabelPills},
+        layout::PopupModal,
+    },
+    models::{Member, MemberRole, SongMetadataOptions, WishlistData, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -234,6 +239,7 @@ fn WishlistDetailLoaded(
         let edit_pending = RwSignal::new(false);
         let label_save_pending = RwSignal::new(false);
         let label_save_error = RwSignal::new(Option::<String>::None);
+        let label_picker_open = RwSignal::new(false);
         let confirm_delete = RwSignal::new(false);
         let start_medley = RwSignal::new(false);
         let medley_name = RwSignal::new(String::new());
@@ -271,9 +277,29 @@ fn WishlistDetailLoaded(
                 medley_pending.set(false);
             });
         });
-        let metadata = Signal::derive(move || SongMetadataAssignment {
-            category: item.get().song_category.clone(),
-            labels: item.get().labels.clone(),
+        let metadata_options = expect_context::<RwSignal<SongMetadataOptions>>();
+        let label_options = Signal::derive(move || {
+            metadata_options
+                .get()
+                .labels
+                .into_iter()
+                .map(|label| LabelOption {
+                    id: label.id,
+                    name: label.name,
+                    color: label.color,
+                })
+                .collect::<Vec<_>>()
+        });
+        let selected_label_pills = Signal::derive(move || {
+            item.get()
+                .labels
+                .into_iter()
+                .map(|label| LabelOption {
+                    id: label.id,
+                    name: label.name,
+                    color: label.color,
+                })
+                .collect::<Vec<_>>()
         });
         let on_labels_saved = on_updated;
         let save_labels = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
@@ -334,37 +360,7 @@ fn WishlistDetailLoaded(
                     </span>
                     <span>{move || tr!("wishlist-proposed-by", {"name" => item.get().proposed_by})}</span>
                 </div>
-                <div class="wishlist-issue-title-row">
-                    <div class="wishlist-issue-title">
-                        <h1>{move || item.get().title}</h1>
-                        <Show when=move || item.get().artist.is_some()>
-                            <p data-testid="wishlist-detail-artist">{move || item.get().artist}</p>
-                        </Show>
-                    </div>
-                    <Show when=move || can_edit>
-                        <button
-                            class="wishlist-icon-button"
-                            type="button"
-                            aria-label=move || tr!("wishlist-edit-song-details")
-                            title=move || tr!("wishlist-edit-song-details")
-                            on:click=move |_| editing.set(true)
-                            data-testid="wishlist-detail-edit"
-                        >
-                            <svg
-                                aria-hidden="true"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                stroke-width="2"
-                                stroke-linecap="round"
-                                stroke-linejoin="round"
-                            >
-                                <path d="M12 20h9"/>
-                                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
-                            </svg>
-                        </button>
-                    </Show>
-                </div>
+                <SongTitleEditor item can_edit editing pending=edit_pending on_updated/>
             </header>
             <div class="wishlist-issue-layout" data-testid="wishlist-song-detail">
                 <div class="wishlist-issue-main">
@@ -375,25 +371,14 @@ fn WishlistDetailLoaded(
                         <section class="wishlist-issue-comment wishlist-discussion-panel" data-testid="wishlist-discussion-panel">
                             <header class="wishlist-issue-comment-header">
                                 <strong>{move || tr!("wishlist-discussion-title")}</strong>
-                                <span class="muted">{move || tr!("wishlist-discussion-unavailable")}</span>
                             </header>
                             <div class="wishlist-issue-comment-body">
-                                <p class="wishlist-discussion-empty">{move || tr!("wishlist-discussion-empty")}</p>
-                                <label class="field">
-                                    <span class="field-label">{move || tr!("wishlist-discussion-placeholder")}</span>
-                                    <textarea class="input" rows="3" disabled></textarea>
-                                </label>
-                                <div class="wishlist-discussion-actions">
-                                    <button class="btn btn-primary btn-sm" type="button" disabled data-testid="wishlist-discussion-submit">
-                                        {move || tr!("wishlist-discussion-submit")}
-                                    </button>
-                                </div>
+                                <p class="muted">{move || tr!("wishlist-discussion-unavailable")}</p>
                             </div>
                         </section>
                     </div>
                     <Show when=move || item.get().medley_id.is_none()>
-                        <section class="card wishlist-create-medley-from-song">
-                            <h2>{move || tr!("wishlist-create-medley-from-song")}</h2>
+                        <section class="wishlist-create-medley-from-song">
                             <Show
                                 when=move || !start_medley.get()
                                 fallback=move || view! {
@@ -440,7 +425,7 @@ fn WishlistDetailLoaded(
                                 }
                             >
                                 <button
-                                    class="btn btn-secondary btn-sm"
+                                    class="btn btn-ghost btn-sm"
                                     type="button"
                                     on:click=move |_| {
                                         selected_ids.set(vec![id]);
@@ -457,110 +442,52 @@ fn WishlistDetailLoaded(
                     </Show>
                 </div>
                 <aside class="wishlist-issue-sidebar">
-                    <section class="wishlist-issue-sidebar-section" data-testid="wishlist-song-information-panel">
-                        <header>
-                            <h2>{move || tr!("wishlist-song-information")}</h2>
-                            <Show when=move || can_edit>
-                                <button
-                                    class="wishlist-icon-button is-danger"
-                                    type="button"
-                                    aria-label=move || tr!("wishlist-delete")
-                                    title=move || tr!("wishlist-delete")
-                                    on:click=move |_| confirm_delete.set(true)
-                                    data-testid="wishlist-delete"
-                                >
-                                    <svg
-                                        aria-hidden="true"
-                                        viewBox="0 0 24 24"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        stroke-width="2"
-                                        stroke-linecap="round"
-                                        stroke-linejoin="round"
-                                    >
-                                        <path d="M3 6h18"/>
-                                        <path d="M8 6V4h8v2"/>
-                                        <path d="m19 6-1 14H6L5 6"/>
-                                        <path d="M10 11v5M14 11v5"/>
-                                    </svg>
-                                </button>
-                            </Show>
-                        </header>
-                        <div class="wishlist-song-information-details">
-                            <Show when=move || item.get().link.is_some()>
-                                <a
-                                    class="btn btn-ghost btn-sm"
-                                    data-testid="wishlist-song-link"
-                                    href=move || item.get().link
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                >
-                                    {move || item.get().link_title.clone().unwrap_or_else(|| tr!("wishlist-open-link").to_string())}
-                                </a>
-                            </Show>
-                            <Show when=move || item.get().tempo.is_some()>
-                                <span class="wishlist-badge wishlist-music-detail" data-testid="wishlist-song-tempo">
-                                    {move || tr!("wishlist-tempo-badge", {"tempo" => item.get().tempo.unwrap_or_default().to_string()})}
-                                </span>
-                            </Show>
-                            <Show when=move || item.get().musical_key.is_some()>
-                                <span class="wishlist-badge wishlist-music-detail" data-testid="wishlist-song-key">{move || item.get().musical_key}</span>
-                            </Show>
-                            <Show when=move || item.get().link.is_none() && item.get().tempo.is_none() && item.get().musical_key.is_none()>
-                                <p class="muted">{move || tr!("wishlist-song-information-empty")}</p>
-                            </Show>
-                        </div>
-                    </section>
+                    <SongCategoryField item pending=edit_pending on_updated/>
+                    <SongInformationPanel item can_edit pending=edit_pending on_updated/>
                     <section class="wishlist-issue-sidebar-section" data-testid="wishlist-reviews-panel">
                         <header>
                             <h2>{move || tr!("wishlist-reviews-title")}</h2>
-                            <WishlistFeedbackControl
-                                item
-                                current_member=reviews_member.clone()
-                                on_feedback_changed
-                                compact=true
-                            />
                         </header>
-                        <ul class="wishlist-review-list" data-testid="wishlist-review-list">
-                            <For
-                                each=move || item.get().feedback
-                                key=|feedback| feedback.member_id
-                                children=move |feedback| {
-                                    let initial = feedback.member_name.chars().next().unwrap_or('B').to_uppercase().to_string();
-                                    let label = category_label(feedback.category);
-                                    view! {
-                                        <li class="wishlist-review-item" data-testid="wishlist-review-item">
-                                            <span class="wishlist-review-avatar" aria-hidden="true">{initial}</span>
-                                            <span class="wishlist-review-member">{feedback.member_name}</span>
-                                            <span class="wishlist-badge wishlist-review-category">{label}</span>
-                                        </li>
-                                    }
-                                }
-                            />
-                            <Show when=move || item.get().feedback.is_empty()>
-                                <li class="muted">{move || tr!("wishlist-feedback-empty")}</li>
-                            </Show>
-                        </ul>
+                        <WishlistFeedbackControl
+                            item
+                            current_member=reviews_member.clone()
+                            on_feedback_changed
+                            inline=true
+                        />
                     </section>
                     <section
-                        class="wishlist-issue-sidebar-section"
+                        class="wishlist-issue-sidebar-section wishlist-song-labels-panel"
                         data-testid="wishlist-song-labels-panel"
                         aria-busy=move || label_save_pending.get().to_string()
                     >
                         <header>
                             <h2>{move || tr!("wishlist-labels")}</h2>
-                        </header>
-                        <Show when=move || can_edit fallback=move || view! {
-                            <SongMetadataBadges assignment=metadata/>
-                            <Show when=move || metadata.get().labels.is_empty()>
-                                <p class="muted">{move || tr!("wishlist-labels-none")}</p>
+                            <Show when=move || can_edit>
+                                <button
+                                    class="wishlist-icon-button label-picker-trigger"
+                                    type="button"
+                                    aria-haspopup="dialog"
+                                    aria-expanded=move || label_picker_open.get().to_string()
+                                    aria-label=move || tr!("wishlist-labels-edit")
+                                    title=move || tr!("wishlist-labels-edit")
+                                    disabled=move || edit_pending.get() || label_options.get().is_empty()
+                                    data-testid="wishlist-label-picker-open"
+                                    on:click=move |_| label_picker_open.update(|open| *open = !*open)
+                                >
+                                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                        <circle cx="12" cy="12" r="3"/>
+                                        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
+                                    </svg>
+                                </button>
                             </Show>
-                        }>
-                            <SongMetadataFields
-                                label_ids
+                        </header>
+                        <Show when=move || can_edit fallback=move || view! { <LabelPills labels=selected_label_pills/> }>
+                            <LabelPicker
+                                labels=label_options
+                                selected_ids=label_ids
                                 disabled=Signal::derive(move || edit_pending.get())
-                                compact_trigger=true
                                 on_change=save_labels
+                                open=label_picker_open
                             />
                         </Show>
                         <Show when=move || label_save_pending.get()>
@@ -575,33 +502,21 @@ fn WishlistDetailLoaded(
                             <h2>{move || tr!("wishlist-pdf-title")}</h2>
                         </header>
                         <p class="muted">{move || tr!("wishlist-pdf-unavailable")}</p>
-                        <div class="wishlist-pdf-empty">
-                            <p>{move || tr!("wishlist-pdf-empty")}</p>
-                        </div>
-                        <button class="btn btn-secondary btn-sm" type="button" disabled data-testid="wishlist-pdf-add">
-                            {move || tr!("wishlist-pdf-add")}
-                        </button>
-                        <p class="muted">{move || tr!("wishlist-pdf-only")}</p>
                     </section>
+                    <Show when=move || can_edit>
+                        <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
+                            <button
+                                class="btn btn-ghost btn-danger btn-sm wishlist-delete-button"
+                                type="button"
+                                data-testid="wishlist-delete"
+                                on:click=move |_| confirm_delete.set(true)
+                            >
+                                {move || tr!("wishlist-delete")}
+                            </button>
+                        </section>
+                    </Show>
                 </aside>
             </div>
-            <Show when=move || editing.get()>
-                <PopupModal data_testid="wishlist-song-edit-popup">
-                    <button
-                        class="wishlist-edit-modal-backdrop"
-                        type="button"
-                        aria-label=move || tr!("wishlist-close-edit")
-                        on:click=move |_| editing.set(false)
-                    ></button>
-                    <EditSongForm
-                        edit_pending
-                        editing
-                        item
-                        on_updated
-                        label_selection=label_ids
-                    />
-                </PopupModal>
-            </Show>
             <Show when=move || confirm_delete.get()>
                 <PopupModal data_testid="edit-song-form">
                     <DeleteConfirmationForm

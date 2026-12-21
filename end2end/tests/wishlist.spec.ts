@@ -5,7 +5,13 @@ import {
   Locator,
   Page,
 } from "@playwright/test";
-import { ADMIN_FILE, MEMBER_FILE, PARTICIPANT_FILE } from "./helpers";
+import {
+  ADMIN_FILE,
+  MEMBER_FILE,
+  MEMBER_USERNAME,
+  PARTICIPANT_FILE,
+  PARTICIPANT_USERNAME,
+} from "./helpers";
 
 const WISHLIST_DUPLICATE_WARNING_ERROR = "wishlist-duplicate-warning";
 const testRunId = Date.now();
@@ -15,7 +21,7 @@ const categoryName = `Party ${testRunId}`;
 const labelNames = [`Short ${testRunId}`, `Two guitars ${testRunId}`];
 const testLabelNamePattern = /^(?:Short|Two guitars) \d{13}$/;
 const testSongTitlePattern =
-  /^(?:Heavy Cross \d{13}|Medley Song (?:Member|Participant|Admin) \d{13}|TestSong (?:Member|Participant|Admin) \d{13}|Metadata song (?:Member|Participant|Admin) \d{13}|Column song (?:Member|Participant|Admin) \d{13}|Existing category song (?:Member|Participant|Admin) \d{13}|Editable metadata (?:Member|Participant|Admin) \d{13}|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) \d{13}|Medley source (?:Member|Participant|Admin) \d{13}|Medley addition (?:Member|Participant|Admin) \d{13}|Uncategorized group (?:Member|Participant|Admin) \d{13}|Dummy Title \d{13}|Medley candidate (?:Member|Participant|Admin) \d+ \d{13}|Medley edit candidate (?:Member|Participant|Admin) \d{13} \d{13} \d+|Detail viewport \d{13}|Move menu \d{13}|Drag move \d{13})$/;
+  /^(?:Heavy Cross \d{13}|Medley Song (?:Member|Participant|Admin) \d{13}|TestSong (?:Member|Participant|Admin) \d{13}|Metadata song (?:Member|Participant|Admin) \d{13}|Column song (?:Member|Participant|Admin) \d{13}|Existing category song (?:Member|Participant|Admin) \d{13}|Editable metadata (?:Member|Participant|Admin) \d{13}|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) \d{13}|Medley source (?:Member|Participant|Admin) \d{13}|Medley addition (?:Member|Participant|Admin) \d{13}|Uncategorized group (?:Member|Participant|Admin) \d{13}|Dummy Title (?:Member|Participant|Admin) \d{13}|Detail title (?:Member|Participant|Admin) \d{13}|Detail info (?:Member|Participant|Admin) \d{13}|Detail field (?:Member|Participant|Admin) \d{13}|Detail feedback (?:Member|Participant|Admin) \d{13}|Detail delete (?:Member|Participant|Admin) \d{13}|Detail category (?:Member|Participant|Admin) \d{13}|Medley candidate (?:Member|Participant|Admin) \d+ \d{13}|Medley edit candidate (?:Member|Participant|Admin) \d{13} \d{13} \d+|Detail viewport \d{13}|Move menu \d{13}|Drag move \d{13}|Mobile drag \d{13})$/;
 const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
 const wishlistRoles = [
   ["Member", MEMBER_FILE],
@@ -114,8 +120,52 @@ test.describe("Wishlist", () => {
     return page.locator(`[data-song-name="${songTitle}"]`).locator("xpath=..");
   }
 
+  function feedbackMemberName(role: WishlistRole): string {
+    if (role === "Admin") return "admin";
+    if (role === "Member") return MEMBER_USERNAME;
+    return PARTICIPANT_USERNAME;
+  }
+
+  async function chooseFeedback(page: Page, value: string): Promise<void> {
+    await page.getByTestId("wishlist-feedback-select").click();
+    await page.getByTestId(`wishlist-feedback-option-${value}`).click();
+  }
+
   async function openAddSongDialog(page: Page): Promise<void> {
-    await page.getByTestId("wishlist-add-song-open").click();
+    await page.getByTestId("wishlist-add-song-category-uncategorized").click();
+  }
+
+  async function toggleDetailLabel(page: Page, labelId: string): Promise<void> {
+    await page.getByTestId("wishlist-label-picker-open").click();
+    await page.getByTestId(`wishlist-label-${labelId}`).click();
+    await page.getByTestId("wishlist-label-picker-close").click();
+  }
+
+  async function openSongDetails(page: Page, item: Locator): Promise<void> {
+    await item.getByTestId("wishlist-open-details").click();
+    await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
+    await page.waitForLoadState("networkidle");
+  }
+
+  async function visibleColumnDropPoint(
+    page: Page,
+    column: Locator,
+  ): Promise<{ x: number; y: number }> {
+    const box = await column.boundingBox();
+    const topbar = await page.getByTestId("topbar").boundingBox();
+    const viewport = page.viewportSize();
+    if (!box || !topbar || !viewport) {
+      throw new Error("Could not measure a visible category drop point");
+    }
+    const minY = topbar.y + topbar.height + 16;
+    const maxY = viewport.height - 16;
+    return {
+      x: box.x + box.width / 2,
+      y: Math.min(
+        Math.max(box.y + 48, minY),
+        Math.min(box.y + box.height - 16, maxY),
+      ),
+    };
   }
 
   async function expectInCategory(
@@ -572,12 +622,10 @@ test.describe("Wishlist", () => {
         createdSongs.push({ id: itemId, title });
 
         await moveWishlistItemToCategory(page, songline, categoryId);
-        await songline.getByTestId("wishlist-open-details").click();
+        await openSongDetails(page, songline);
         const labelsPanel = page.getByTestId("wishlist-song-labels-panel");
         await expect(labelsPanel).toBeVisible();
-        await page.getByTestId("wishlist-label-picker-open").click();
-        await page.getByTestId(`wishlist-label-${labelIds[0]}`).check();
-        await page.getByTestId("wishlist-label-picker-close").click();
+        await toggleDetailLabel(page, labelIds[0]);
         await expect(labelsPanel).toHaveAttribute("aria-busy", "false");
         await expect(labelsPanel.getByRole("alert")).toBeHidden();
         const badges = labelsPanel;
@@ -596,10 +644,7 @@ test.describe("Wishlist", () => {
           .locator(".wishlist-label-badge");
         await expect(persistedBadges).toContainText(labelNames[0]);
 
-        const clearLabelPicker = page.getByTestId("wishlist-label-picker-open");
-        await clearLabelPicker.click();
-        await page.getByTestId(`wishlist-label-${labelIds[0]}`).uncheck();
-        await page.getByTestId("wishlist-label-picker-close").click();
+        await toggleDetailLabel(page, labelIds[0]);
         await expect(labelsPanel).toHaveAttribute("aria-busy", "false");
         await expect(labelsPanel.getByRole("alert")).toBeHidden();
         await expect(badges.locator(".wishlist-category-badge")).toHaveCount(0);
@@ -611,11 +656,28 @@ test.describe("Wishlist", () => {
             .locator(".wishlist-label-badge"),
         ).toHaveCount(0);
 
-        await page
-          .getByTestId("wishlist-song-information-panel")
-          .getByTestId("wishlist-delete")
-          .click();
+        await page.getByTestId("wishlist-delete").click();
         await page.getByTestId("wishlist-confirm-delete").click();
+      });
+
+      test("wishlist shows all songs by default", async ({ page }) => {
+        await page.evaluate(() => {
+          for (const key of Object.keys(localStorage)) {
+            if (key.startsWith("bandman-wishlist-needs-feedback-")) {
+              localStorage.removeItem(key);
+            }
+          }
+        });
+        await page.reload({ waitUntil: "networkidle" });
+        await expect(page.getByTestId("filter-all-songs")).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+        await expect(getSongRow(page, heavyCrossTitle)).toBeVisible();
+        await expect(page.getByTestId("wishlist-add-song-open")).toHaveCount(0);
+        await expect(
+          page.locator(".wishlist-hero").getByRole("button"),
+        ).toHaveCount(0);
       });
 
       test("Wishlist item is well formatted", async ({ page }) => {
@@ -640,20 +702,22 @@ test.describe("Wishlist", () => {
           ),
         ).toBe(true);
         await expect(line.getByText("Gossip")).toBeVisible();
-        await expect(line.getByText("⁨120⁩ BPM")).toBeVisible();
+        await expect(line.getByText("⁨120⁩ BPM")).toHaveCount(0);
         await expect(
           line.locator("span").filter({ hasText: "C major" }),
-        ).toBeVisible();
+        ).toHaveCount(0);
         await expect(
           line.getByRole("link", { name: "Heavy Cross" }),
-        ).toBeVisible();
+        ).toHaveCount(0);
 
         await expect(line.getByTestId("wishlist-open-details")).toBeVisible();
         await expect(line.getByTestId("wishlist-open-details")).toHaveAttribute(
           "href",
           /\/wishlist\/song\//,
         );
-        await expect(line.getByTestId("wishliste-feedback-edit")).toBeVisible();
+        await expect(line.getByTestId("wishliste-feedback-edit")).toHaveCount(
+          0,
+        );
       });
 
       test("song details can create a categorized medley", async ({ page }) => {
@@ -675,7 +739,7 @@ test.describe("Wishlist", () => {
         if (!addedId) throw new Error("Created song has no data-song-id");
 
         await moveWishlistItemToCategory(page, source, categoryId);
-        await source.getByTestId("wishlist-open-details").click();
+        await openSongDetails(page, source);
         await page.getByTestId("wishlist-create-medley-from-song").click();
         const medleyName = `Details medley ${role} ${testRunId}`;
         await page.getByTestId("medley-name-input").fill(medleyName);
@@ -710,7 +774,9 @@ test.describe("Wishlist", () => {
             .getByTestId("wishlist-move-category-uncategorized")
             .click();
         } else {
-          await boardMedley.scrollIntoViewIfNeeded();
+          await boardMedley.evaluate((element) =>
+            element.scrollIntoView({ block: "center", inline: "nearest" }),
+          );
           const medleyStart = await boardMedley.boundingBox();
           const medleyLinkStart = await boardMedley
             .getByTestId("wishlist-open-medley-details")
@@ -722,13 +788,11 @@ test.describe("Wishlist", () => {
           const targetSongLink = uncategorized
             .getByTestId("wishlist-open-details")
             .first();
-          const targetSongLinkBox = await targetSongLink.boundingBox();
           const firstSongStart = await firstSong.boundingBox();
           const topbarBox = await page.getByTestId("topbar").boundingBox();
           if (
             !medleyStart ||
             !medleyLinkStart ||
-            !targetSongLinkBox ||
             !firstSongStart ||
             !topbarBox
           ) {
@@ -766,11 +830,8 @@ test.describe("Wishlist", () => {
           await expect(boardMedley).toHaveCSS("visibility", "visible");
           await expect(targetSongLink).toHaveCSS("pointer-events", "none");
 
-          await page.mouse.move(
-            targetSongLinkBox.x + targetSongLinkBox.width / 2,
-            targetSongLinkBox.y + targetSongLinkBox.height / 2,
-            { steps: 8 },
-          );
+          const dropPoint = await visibleColumnDropPoint(page, uncategorized);
+          await page.mouse.move(dropPoint.x, dropPoint.y, { steps: 8 });
           await expect(uncategorized).toHaveClass(/is-pointer-drop-target/);
           await page.mouse.up();
           await expect(categoryGroups).not.toHaveClass(/is-pointer-dragging/);
@@ -815,110 +876,167 @@ test.describe("Wishlist", () => {
 
       test("Adding feedback is possible", async ({ page }) => {
         const line = getSongRow(page, heavyCrossTitle);
-        await line.getByTestId("wishliste-feedback-edit").click();
+        await expect(line.getByTestId("wishliste-feedback-edit")).toHaveCount(
+          0,
+        );
+        await openSongDetails(page, line);
 
         const feedbackForm = page.getByTestId("wishlist-feedback-popup");
         const feedbackSelect = feedbackForm.getByTestId(
           "wishlist-feedback-select",
         );
-        const feedbackSubmit = feedbackForm.getByTestId(
-          "wishlist-feedback-save",
-        );
 
         await expect(feedbackForm).toBeVisible();
         await expect(feedbackSelect).toBeVisible();
-        await expect(feedbackSubmit).toBeVisible();
-        await expect(feedbackSubmit).toBeDisabled();
+        await expect(
+          feedbackForm.getByTestId("wishlist-feedback-save"),
+        ).toHaveCount(0);
 
-        await feedbackSelect.selectOption("song");
-        await expect(feedbackSubmit).toBeEnabled();
-        await feedbackSubmit.click();
+        await chooseFeedback(page, "song");
+        await expect(
+          page
+            .getByTestId("wishlist-review-item")
+            .filter({ hasText: feedbackMemberName(role) }),
+        ).toContainText(/song/i);
 
-        await page.getByTestId("filter-feedback-needed").click();
-        await expect(line).toBeHidden();
+        await page.goto("/wishlist", { waitUntil: "networkidle" });
+        await expect(async () => {
+          await page.getByTestId("filter-feedback-needed").click();
+          await expect(getSongRow(page, heavyCrossTitle)).toBeHidden();
+        }).toPass();
 
         await page.getByTestId("filter-all-songs").click();
-        await expect(line).toBeVisible();
-
-        await line.getByTestId("wishliste-feedback-edit").click();
-        await expect(feedbackSubmit).toBeEnabled();
+        await expect(getSongRow(page, heavyCrossTitle)).toBeVisible();
+        await expect(
+          getSongRow(page, heavyCrossTitle).getByTestId(
+            "wishlist-own-feedback",
+          ),
+        ).toBeVisible();
       });
 
-      test("Editing song is possible", async ({ page }) => {
-        const dummyTitle = `Dummy Title ${testRunId}`;
+      test("song detail hides empty fields and fake forms", async ({
+        page,
+      }) => {
+        const dummyTitle = `Dummy Title ${role} ${testRunId}`;
         await openAddSongDialog(page);
         await titleInput.fill(dummyTitle);
         await addSongButton.click();
 
-        const songLine = getSongRow(page, dummyTitle);
-        await songLine.getByTestId("wishlist-open-details").click();
-        await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
-        const editButton = page.getByTestId("wishlist-detail-edit");
-        await expect(editButton).toBeVisible();
-        const editForm = page.getByTestId("wishlist-song-edit-form");
-        await expect(editForm).toHaveCount(0);
+        await openSongDetails(page, getSongRow(page, dummyTitle));
+        await expect(page.getByTestId("wishlist-detail-edit")).toBeVisible();
+        await expect(page.getByTestId("wishlist-song-edit-form")).toHaveCount(
+          0,
+        );
+        await expect(page.getByTestId("wishlist-song-link")).toHaveCount(0);
+        await expect(page.getByTestId("wishlist-song-tempo")).toHaveCount(0);
+        await expect(page.getByTestId("wishlist-song-key")).toHaveCount(0);
         await expect(
-          page.getByTestId("wishlist-song-information-panel"),
+          page.getByTestId("wishlist-song-information-add"),
         ).toBeVisible();
-        await expect(page.getByTestId("wishliste-feedback-edit")).toBeVisible();
-        await expect(page.getByTestId("wishlist-metadata-edit")).toHaveCount(0);
         await expect(
           page.getByTestId("wishlist-song-labels-panel"),
         ).toBeVisible();
-        const reviews = page.getByTestId("wishlist-reviews-panel");
-        await expect(reviews).toBeVisible();
+        await expect(page.getByTestId("wishlist-reviews-panel")).toBeVisible();
         await expect(
-          reviews.getByTestId("wishliste-feedback-edit"),
+          page.getByTestId("wishlist-feedback-select"),
         ).toBeVisible();
-        await expect(page.getByTestId("wishlist-issue-open")).toBeVisible();
+        await expect(page.getByTestId("wishliste-feedback-edit")).toHaveCount(
+          0,
+        );
         await expect(
           page.getByTestId("wishlist-discussion-panel"),
         ).toBeVisible();
         await expect(
           page.getByTestId("wishlist-discussion-submit"),
-        ).toBeDisabled();
+        ).toHaveCount(0);
         await expect(page.getByTestId("wishlist-pdf-panel")).toBeVisible();
-        await expect(page.getByTestId("wishlist-pdf-add")).toBeDisabled();
+        await expect(page.getByTestId("wishlist-pdf-add")).toHaveCount(0);
 
-        await page.getByTestId("wishliste-feedback-edit").click();
-        const feedbackPopup = page.getByTestId("wishlist-feedback-popup");
-        await expect(feedbackPopup).toBeVisible();
-        await feedbackPopup
-          .getByTestId("wishlist-feedback-select")
-          .selectOption("song");
-        await feedbackPopup.getByTestId("wishlist-feedback-save").click();
-        await expect(feedbackPopup).toBeHidden();
-        await expect(page.getByTestId("wishlist-review-list")).toContainText(
-          /song/i,
-        );
+        await page.getByTestId("wishlist-delete").click();
+        await page.getByTestId("wishlist-confirm-delete").click();
+      });
 
-        await editButton.click();
+      test("title and artist can be edited inline", async ({ page }) => {
+        const dummyTitle = `Detail title ${role} ${testRunId}`;
+        await openAddSongDialog(page);
+        await titleInput.fill(dummyTitle);
+        await addSongButton.click();
+        await openSongDetails(page, getSongRow(page, dummyTitle));
+
+        await page.getByTestId("wishlist-detail-edit").click();
+        const editForm = page.getByTestId("wishlist-song-edit-form");
         await expect(editForm).toBeVisible();
-        const songArtistInputField = editForm.getByTestId("wishlist-artist");
-        const saveButton = editForm.getByTestId("wishlist-save-edit");
-        await expect(editForm.getByTestId("add-song-name")).toBeVisible();
-        await expect(songArtistInputField).toBeVisible();
-        await expect(editForm.getByTestId("wishlist-link")).toBeVisible();
-        await expect(editForm.getByTestId("wishlist-tempo")).toBeVisible();
-        await expect(editForm.getByTestId("wishlist-key")).toBeVisible();
-        await expect(saveButton).toBeVisible();
-
-        await songArtistInputField.fill("Dummy Artist");
-        await editForm
-          .getByTestId("wishlist-link")
-          .fill("https://example.com/song");
-        await editForm.getByTestId("wishlist-tempo").fill("128");
-        await editForm.getByTestId("wishlist-key").selectOption("C major");
-        await saveButton.click();
+        await expect(editForm.getByTestId("wishlist-link")).toHaveCount(0);
+        const titleInputBox = await editForm
+          .getByTestId("add-song-name")
+          .boundingBox();
+        const artistInputBox = await editForm
+          .getByTestId("wishlist-artist")
+          .boundingBox();
+        expect(titleInputBox).not.toBeNull();
+        expect(artistInputBox).not.toBeNull();
+        expect(artistInputBox!.y).toBeLessThan(
+          titleInputBox!.y + titleInputBox!.height,
+        );
+        await editForm.getByTestId("wishlist-artist").fill("Dummy Artist");
+        await editForm.getByTestId("wishlist-artist").press("Enter");
 
         await expect(editForm).toBeHidden();
-        await expect(page.locator("h1")).toHaveText(dummyTitle);
         await expect(page.getByTestId("wishlist-detail-artist")).toHaveText(
           "Dummy Artist",
         );
+        if ((page.viewportSize()?.width ?? 0) >= 700) {
+          const titleBox = await page.locator("h1").boundingBox();
+          const artistBox = await page
+            .getByTestId("wishlist-detail-artist")
+            .boundingBox();
+          expect(titleBox).not.toBeNull();
+          expect(artistBox).not.toBeNull();
+          expect(artistBox!.y).toBeLessThan(titleBox!.y + titleBox!.height);
+        }
+
+        await page.getByTestId("wishlist-detail-edit").click();
+        await editForm.getByTestId("wishlist-artist").fill("Dummy Interpret");
+        await editForm.getByTestId("wishlist-artist").press("Escape");
+        await expect(editForm).toBeHidden();
+        await expect(page.getByTestId("wishlist-detail-artist")).toHaveText(
+          "Dummy Artist",
+        );
+
+        await page.getByTestId("wishlist-detail-edit").click();
+        await editForm.getByTestId("wishlist-artist").fill("Blur Artist");
+        await page.getByTestId("wishlist-discussion-panel").click();
+        await expect(editForm).toBeHidden();
+        await expect(page.getByTestId("wishlist-detail-artist")).toHaveText(
+          "Blur Artist",
+        );
+
+        await page.getByTestId("wishlist-delete").click();
+        await page.getByTestId("wishlist-confirm-delete").click();
+      });
+
+      test("missing song information can be added", async ({ page }) => {
+        const dummyTitle = `Detail info ${role} ${testRunId}`;
+        await openAddSongDialog(page);
+        await titleInput.fill(dummyTitle);
+        await addSongButton.click();
+        await openSongDetails(page, getSongRow(page, dummyTitle));
+
         const songInformation = page.getByTestId(
           "wishlist-song-information-panel",
         );
+        await songInformation
+          .getByTestId("wishlist-song-information-add")
+          .click();
+        await songInformation
+          .getByTestId("wishlist-link")
+          .fill("https://example.com/song");
+        await songInformation.getByTestId("wishlist-tempo").fill("128");
+        await songInformation
+          .getByTestId("wishlist-key")
+          .selectOption("C major");
+        await songInformation.getByTestId("wishlist-tempo").press("Enter");
+
         await expect(
           songInformation.getByTestId("wishlist-song-link"),
         ).toHaveAttribute("href", "https://example.com/song");
@@ -928,38 +1046,142 @@ test.describe("Wishlist", () => {
         await expect(
           songInformation.getByTestId("wishlist-song-key"),
         ).toHaveText("C major");
+        const tempoBox = await songInformation
+          .getByTestId("wishlist-song-tempo")
+          .boundingBox();
+        const keyBox = await songInformation
+          .getByTestId("wishlist-song-key")
+          .boundingBox();
+        expect(tempoBox).not.toBeNull();
+        expect(keyBox).not.toBeNull();
+        expect(keyBox!.y).toBeLessThan(tempoBox!.y + tempoBox!.height);
+        await expect(
+          songInformation.getByTestId("wishlist-song-information-add"),
+        ).toHaveCount(0);
 
-        await editButton.click();
-        const reopenedArtistInput = editForm.getByTestId("wishlist-artist");
-        await reopenedArtistInput.fill("Dummy Interpret");
+        await page.getByTestId("wishlist-delete").click();
+        await page.getByTestId("wishlist-confirm-delete").click();
+      });
 
-        await editForm.getByTestId("wishlist-cancel-edit").click();
-        await expect(editForm).toBeHidden();
-        await expect(page.getByTestId("wishlist-detail-artist")).toHaveText(
-          "Dummy Artist",
+      test("song information fields can be edited one at a time", async ({
+        page,
+      }) => {
+        const dummyTitle = `Detail field ${role} ${testRunId}`;
+        await openAddSongDialog(page);
+        await titleInput.fill(dummyTitle);
+        await addSongButton.click();
+        await openSongDetails(page, getSongRow(page, dummyTitle));
+
+        const songInformation = page.getByTestId(
+          "wishlist-song-information-panel",
         );
+        await songInformation
+          .getByTestId("wishlist-song-information-add")
+          .click();
+        await expect(
+          page.getByTestId("wishlist-song-information-editor"),
+        ).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(
+          page.getByTestId("wishlist-song-information-editor"),
+        ).toHaveCount(0);
+        await songInformation
+          .getByTestId("wishlist-song-information-add")
+          .click();
+        await songInformation.getByTestId("wishlist-tempo").fill("120");
+        await songInformation.getByTestId("wishlist-tempo").press("Enter");
+        await expect(
+          songInformation.getByTestId("wishlist-song-tempo"),
+        ).toHaveText(/120.*BPM/);
 
-        await songInformation.getByTestId("wishlist-delete").click();
+        await songInformation
+          .getByTestId("wishlist-song-tempo")
+          .locator("xpath=ancestor::*[contains(@class,'editable-field-view')]")
+          .click();
+        await page.keyboard.press("Escape");
+        await expect(songInformation.getByTestId("wishlist-tempo")).toHaveCount(
+          0,
+        );
+        await songInformation
+          .getByTestId("wishlist-song-tempo")
+          .locator("xpath=ancestor::*[contains(@class,'editable-field-view')]")
+          .click();
+        await songInformation.getByTestId("wishlist-tempo").fill("132");
+        await songInformation.getByTestId("wishlist-tempo").press("Enter");
+        await expect(
+          songInformation.getByTestId("wishlist-song-tempo"),
+        ).toHaveText(/132.*BPM/);
+
+        await page.getByTestId("wishlist-delete").click();
+        await page.getByTestId("wishlist-confirm-delete").click();
+      });
+
+      test("feedback can be saved on the detail page", async ({ page }) => {
+        const dummyTitle = `Detail feedback ${role} ${testRunId}`;
+        await openAddSongDialog(page);
+        await titleInput.fill(dummyTitle);
+        await addSongButton.click();
+        await openSongDetails(page, getSongRow(page, dummyTitle));
+
+        await chooseFeedback(page, "try");
+        await expect(
+          page
+            .getByTestId("wishlist-review-item")
+            .filter({ hasText: feedbackMemberName(role) }),
+        ).toContainText(/try/i);
+
+        await page.getByTestId("wishlist-delete").click();
+        await page.getByTestId("wishlist-confirm-delete").click();
+      });
+
+      test("delete stays at the bottom and asks for confirmation", async ({
+        page,
+      }) => {
+        const dummyTitle = `Detail delete ${role} ${testRunId}`;
+        await openAddSongDialog(page);
+        await titleInput.fill(dummyTitle);
+        await addSongButton.click();
+        const songLine = getSongRow(page, dummyTitle);
+        await openSongDetails(page, songLine);
+
+        const deleteButton = page.getByTestId("wishlist-delete");
+        const pdfPanel = page.getByTestId("wishlist-pdf-panel");
+        const deleteBox = await deleteButton.boundingBox();
+        const pdfBox = await pdfPanel.boundingBox();
+        expect(deleteBox).not.toBeNull();
+        expect(pdfBox).not.toBeNull();
+        expect(deleteBox!.y).toBeGreaterThan(pdfBox!.y);
+
+        await deleteButton.click();
         const deletePopup = page.getByTestId("delete-confirmation-popup");
-
         await expect(deletePopup).toBeVisible();
         await expect(deletePopup).toContainText(dummyTitle);
-        const popupCancelButton = deletePopup.getByTestId(
-          "wishlist-cancel-delete",
-        );
-        const popupDeleteButton = deletePopup.getByTestId(
-          "wishlist-confirm-delete",
-        );
+        await deletePopup.getByTestId("wishlist-cancel-delete").click();
+        await expect(deletePopup).toBeHidden();
 
-        await expect(popupCancelButton).toBeVisible();
-        await expect(popupDeleteButton).toBeVisible();
-        await popupCancelButton.click();
-
-        await songInformation.getByTestId("wishlist-delete").click();
-        await popupDeleteButton.click();
-
+        await deleteButton.click();
+        await page.getByTestId("wishlist-confirm-delete").click();
         await page.waitForURL("**/wishlist");
         await expect(songLine).toBeHidden();
+      });
+
+      test("category can be changed on the song detail page", async ({
+        page,
+      }) => {
+        const dummyTitle = `Detail category ${role} ${testRunId}`;
+        await openAddSongDialog(page);
+        await titleInput.fill(dummyTitle);
+        await addSongButton.click();
+        await openSongDetails(page, getSongRow(page, dummyTitle));
+
+        await page.getByTestId("wishlist-detail-category").click();
+        await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+        await expect(page.getByTestId("wishlist-detail-category")).toHaveText(
+          categoryName,
+        );
+
+        await page.getByTestId("wishlist-delete").click();
+        await page.getByTestId("wishlist-confirm-delete").click();
       });
 
       test("only creators and admins can delete songs", async ({ page }) => {
@@ -968,12 +1190,10 @@ test.describe("Wishlist", () => {
 
           const songRow = getSongRow(page, song.title);
           await expect(songRow).toBeVisible();
-          await songRow.getByTestId("wishlist-open-details").click();
+          await openSongDetails(page, songRow);
           const editForm = page.getByTestId("wishlist-song-edit-form");
           const editButton = page.getByTestId("wishlist-detail-edit");
-          const deleteButton = page
-            .getByTestId("wishlist-song-information-panel")
-            .getByTestId("wishlist-delete");
+          const deleteButton = page.getByTestId("wishlist-delete");
           if (role === "Admin" || role === song.role) {
             await expect(editForm).toHaveCount(0);
             await expect(editButton).toBeVisible();
@@ -1342,7 +1562,7 @@ test.describe("Wishlist", () => {
       await page.locator("body > main").evaluate((main) => {
         main.style.minHeight = "500vh";
       });
-      await songRow.getByTestId("wishlist-open-details").click();
+      await openSongDetails(page, songRow);
       await page.getByTestId("wishlist-detail-edit").click();
 
       const form = page.getByTestId("wishlist-song-edit-form");
@@ -1354,8 +1574,27 @@ test.describe("Wishlist", () => {
       expect(bounds).not.toBeNull();
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewportWidth);
-      await expect(form).toHaveClass(/popup-modal-panel/);
-      await form.getByTestId("wishlist-cancel-edit").click();
+      await form.getByTestId("wishlist-artist").press("Escape");
+
+      const category = page.getByTestId("wishlist-song-category-panel");
+      const labels = page.getByTestId("wishlist-song-labels-panel");
+      const information = page.getByTestId("wishlist-song-information-panel");
+      const reviews = page.getByTestId("wishlist-reviews-panel");
+      const discussion = page.getByTestId("wishlist-discussion-panel");
+      const categoryBox = await category.boundingBox();
+      const labelsBox = await labels.boundingBox();
+      const informationBox = await information.boundingBox();
+      const reviewsBox = await reviews.boundingBox();
+      const discussionBox = await discussion.boundingBox();
+      expect(categoryBox).not.toBeNull();
+      expect(labelsBox).not.toBeNull();
+      expect(informationBox).not.toBeNull();
+      expect(reviewsBox).not.toBeNull();
+      expect(discussionBox).not.toBeNull();
+      expect(categoryBox!.y).toBeLessThan(labelsBox!.y);
+      expect(labelsBox!.y).toBeLessThan(informationBox!.y);
+      expect(informationBox!.y).toBeLessThan(reviewsBox!.y);
+      expect(reviewsBox!.y).toBeLessThan(discussionBox!.y);
     });
   });
 
@@ -1366,7 +1605,7 @@ test.describe("Wishlist", () => {
       await page.goto("/wishlist", { waitUntil: "networkidle" });
     });
 
-    test("category columns stay side by side and scroll on narrow screens", async ({
+    test("category columns stay side by side on desktop and stack on mobile", async ({
       page,
     }) => {
       const groups = page.getByTestId("wishlist-category-group");
@@ -1375,14 +1614,12 @@ test.describe("Wishlist", () => {
       const second = await groups.nth(1).boundingBox();
       expect(first).not.toBeNull();
       expect(second).not.toBeNull();
-      expect(Math.abs(first!.y - second!.y)).toBeLessThan(3);
-      expect(first!.x).toBeLessThan(second!.x);
       const isMobile = await page.evaluate(() => window.innerWidth < 700);
       if (isMobile) {
-        const scroll = await page
-          .locator(".wishlist-category-groups")
-          .evaluate((element) => element.scrollWidth > element.clientWidth);
-        expect(scroll).toBe(true);
+        expect(second!.y).toBeGreaterThan(first!.y + first!.height - 3);
+      } else {
+        expect(Math.abs(first!.y - second!.y)).toBeLessThan(3);
+        expect(first!.x).toBeLessThan(second!.x);
       }
     });
 
@@ -1407,6 +1644,26 @@ test.describe("Wishlist", () => {
       await expectInCategory(page, song, categoryId, categoryName);
     });
 
+    test("mobile drag does not move a song between columns", async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const title = `Mobile drag ${testRunId}`;
+      await openAddSongDialog(page);
+      await page.getByTestId("add-song-name").fill(title);
+      await page.getByTestId("create-song").click();
+      const song = getSongRow(page, title);
+      const id = await song
+        .getByTestId("wishlist-item")
+        .getAttribute("data-song-id");
+      if (!id) throw new Error("Created song has no data-song-id");
+      createdSongs.push({ id, title });
+      const card = song.getByTestId("wishlist-item");
+      await card.scrollIntoViewIfNeeded();
+      await card.dragTo(page.locator(`[data-category-id="${categoryId}"]`));
+      await expectInCategory(page, song, "", "Uncategorized");
+    });
+
     test("desktop drag and drop moves a song between columns", async ({
       page,
     }) => {
@@ -1429,15 +1686,16 @@ test.describe("Wishlist", () => {
       await expect(song.getByTestId("wishlist-drag-handle")).toHaveCount(0);
       await expect(song.getByTestId("wishlist-move-category")).toBeHidden();
       await expect(card).toHaveCSS("user-select", "none");
-      await card.scrollIntoViewIfNeeded();
+      await card.evaluate((element) =>
+        element.scrollIntoView({ block: "center", inline: "nearest" }),
+      );
       const songLink = card.getByTestId("wishlist-open-details");
       const songLinkBox = await songLink.boundingBox();
       const sourceBox = await card.boundingBox();
       const target = page.locator(`[data-category-id="${categoryId}"]`);
-      const targetBox = await target.boundingBox();
       const categoryGroups = page.locator(".wishlist-category-groups");
       const categoryGroupsBox = await categoryGroups.boundingBox();
-      if (!songLinkBox || !sourceBox || !targetBox || !categoryGroupsBox) {
+      if (!songLinkBox || !sourceBox || !categoryGroupsBox) {
         throw new Error("Could not measure wishlist drag source and target");
       }
 
@@ -1477,11 +1735,8 @@ test.describe("Wishlist", () => {
       await expect(categoryGroups).toHaveCSS("overflow-x", "visible");
       await expect(categoryGroups).toHaveCSS("overflow-y", "visible");
       await expect(card).toHaveCSS("visibility", "visible");
-      await page.mouse.move(
-        targetBox.x + targetBox.width / 2,
-        sourceBox.y + sourceBox.height / 2,
-        { steps: 8 },
-      );
+      const dropPoint = await visibleColumnDropPoint(page, target);
+      await page.mouse.move(dropPoint.x, dropPoint.y, { steps: 8 });
       await expect(target).toHaveClass(/is-pointer-drop-target/);
       await page.mouse.up();
       await expect(categoryGroups).not.toHaveClass(/is-pointer-dragging/);

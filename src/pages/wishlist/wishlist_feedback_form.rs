@@ -1,7 +1,12 @@
 use leptos::prelude::*;
 
-use crate::components::layout::PopupModal;
-use crate::models::{Member, WishlistCategory, WishlistFeedback, WishlistItem};
+use crate::{
+    components::{
+        layout::PopupModal,
+        option_picker::{OptionPicker, SelectOption},
+    },
+    models::{Member, WishlistCategory, WishlistFeedback, WishlistItem},
+};
 use leptos_fluent::tr;
 
 pub fn category_label(category: WishlistCategory) -> String {
@@ -15,17 +20,49 @@ pub fn category_label(category: WishlistCategory) -> String {
     }
 }
 
+fn feedback_options(is_medley: bool, has_own_feedback: bool) -> Vec<SelectOption> {
+    let mut options = Vec::new();
+    if has_own_feedback {
+        options.push(SelectOption {
+            id: String::new(),
+            label: tr!("wishlist-feedback-none").to_string(),
+            test_id: "wishlist-feedback-option-none".to_string(),
+        });
+    }
+    let mut categories = vec![WishlistCategory::Song];
+    if is_medley {
+        categories.extend([
+            WishlistCategory::OtherOrdering,
+            WishlistCategory::NotFitMedley,
+        ]);
+    } else {
+        categories.extend([WishlistCategory::Medley, WishlistCategory::Try]);
+    }
+    categories.push(WishlistCategory::Unplayable);
+    options.extend(categories.into_iter().map(|category| SelectOption {
+        id: category.to_string(),
+        label: category_label(category),
+        test_id: format!("wishlist-feedback-option-{category}"),
+    }));
+    options
+}
+
+fn member_initial(name: &str) -> String {
+    name.chars().next().unwrap_or('B').to_uppercase().to_string()
+}
+
 #[component]
 pub fn WishlistFeedbackControl(
     item: RwSignal<WishlistItem>,
     current_member: Member,
     on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
     #[prop(optional)] compact: bool,
+    #[prop(optional)] inline: bool,
 ) -> AnyView {
     let initial_item = item.get_untracked();
     let is_medley = initial_item.medley_id.is_some();
     let member_id = current_member.id;
-    let current_member = StoredValue::new(current_member);
+    let member_name = StoredValue::new(current_member.name.clone());
     let selected = RwSignal::new(
         initial_item
             .feedback
@@ -36,15 +73,17 @@ pub fn WishlistFeedbackControl(
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     let feedback_open = RwSignal::new(false);
-    let feedbacks = RwSignal::new(initial_item.feedback);
     let close_feedback = Callback::new(move |_: ()| {
         if !pending.get_untracked() {
             feedback_open.set(false);
         }
     });
-    let save_feedback = Callback::new(move |event: leptos::ev::SubmitEvent| {
-        event.prevent_default();
-        let category = selected.get_untracked();
+    let save_feedback = Callback::new(move |category_id: String| {
+        if pending.get_untracked() {
+            return;
+        }
+        let category = category_id.parse::<WishlistCategory>().ok();
+        selected.set(category);
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
@@ -62,7 +101,6 @@ pub fn WishlistFeedbackControl(
                             });
                         }
                     });
-                    feedbacks.set(item.get_untracked().feedback);
                     on_feedback_changed.run((item.get_untracked().id, feedback));
                     feedback_open.set(false);
                 }
@@ -71,6 +109,23 @@ pub fn WishlistFeedbackControl(
             pending.set(false);
         });
     });
+    if inline {
+        return view! {
+            <div class="wishlist-feedback-inline" data-testid="wishlist-feedback-popup">
+                <WishlistReviewList
+                    item
+                    member_id
+                    member_name=member_name.get_value()
+                    is_medley
+                    selected
+                    pending
+                    error
+                    on_select=save_feedback
+                />
+            </div>
+        }
+        .into_any();
+    }
 
     view! {
         <div class="wishlist-feedback-details" class:is-open=move || feedback_open.get()>
@@ -133,16 +188,15 @@ pub fn WishlistFeedbackControl(
                             }
                         }
                     >
-                        <WishlistFeedbackBadges feedbacks />
-                        <WishlistFeedbackForm
-                            feedbacks
-                            current_member=current_member.get_value()
+                        <WishlistReviewList
+                            item
+                            member_id
+                            member_name=member_name.get_value()
                             is_medley
                             selected
                             pending
                             error
-                            on_save=save_feedback
-                            on_cancel=close_feedback
+                            on_select=save_feedback
                         />
                     </div>
                 </PopupModal>
@@ -153,107 +207,65 @@ pub fn WishlistFeedbackControl(
 }
 
 #[component]
-fn WishlistFeedbackBadges(feedbacks: RwSignal<Vec<WishlistFeedback>>) -> AnyView {
-    view! {
-        <div class="wishlist-feedback-badges">
-            <For
-                each=move || feedbacks.get()
-                key=|feedback| feedback.member_id
-                children=move |feedback| {
-                    let label = category_label(feedback.category);
-                    let text = format!("{}: {}", feedback.member_name, label);
-                    view! { <span class="wishlist-badge">{text}</span> }
-                }
-            />
-            <Show when=move || feedbacks.get().is_empty()>
-                <span class="muted">{move || tr!("wishlist-feedback-empty")}</span>
-            </Show>
-        </div>
-    }
-    .into_any()
-}
-
-#[component]
-fn WishlistFeedbackForm(
-    feedbacks: RwSignal<Vec<WishlistFeedback>>,
-    current_member: Member,
+fn WishlistReviewList(
+    item: RwSignal<WishlistItem>,
+    member_id: uuid::Uuid,
+    member_name: String,
     is_medley: bool,
     selected: RwSignal<Option<WishlistCategory>>,
     pending: RwSignal<bool>,
     error: RwSignal<Option<String>>,
-    on_save: Callback<leptos::ev::SubmitEvent>,
-    on_cancel: Callback<()>,
-) -> AnyView {
-    let has_own_feedback = Memo::new(move |_| {
-        feedbacks
-            .get()
-            .iter()
-            .any(|feedback| feedback.member_id == current_member.id)
-    });
+    on_select: Callback<String>,
+) -> impl IntoView {
+    let own_name = member_name.clone();
     view! {
-        <div>
-            <form
-                class="wishlist-feedback-form"
-                on:submit=move |event| on_save.run(event)
-            >
-                <label class="field">
-                    <span class="field-label">{move || tr!("wishlist-feedback-label")}</span>
-                    <select
-                        class="select"
-                        data-testid="wishlist-feedback-select"
-                        prop:value=move || selected.get().map(|value| value.to_string()).unwrap_or_default()
-                        on:change=move |event| {
-                            let value = event_target_value(&event);
-                            selected.set(if value.is_empty() {
-                                None
-                            } else {
-                                value.parse::<WishlistCategory>().ok()
-                            });
-                        }
-                        disabled=move || pending.get()
-                    >
-                        <Show when=move || has_own_feedback.get()>
-                            <option value="">{move || tr!("wishlist-feedback-none")}</option>
-                        </Show>
-                        <option value="song">{move || tr!("wishlist-category-song")}</option>
-                        <Show when=move || !is_medley>
-                            <option value="medley">{move || tr!("wishlist-category-medley")}</option>
-                            <option value="try">{move || tr!("wishlist-category-try")}</option>
-                        </Show>
-                        <option value="unplayable">{move || tr!("wishlist-category-unplayable")}</option>
-                        <Show when=move || is_medley>
-                            <option value="other_ordering">{move || tr!("wishlist-category-other-ordering")}</option>
-                            <option value="not_fit_medley">{move || tr!("wishlist-category-not-fit-medley")}</option>
-                        </Show>
-                    </select>
-                </label>
-                <div class="form-actions">
-                    <button
-                        class="btn btn-primary btn-sm"
-                        type="submit"
-                        data-testid="wishlist-feedback-save"
-                        disabled=move || pending.get() || (selected.get().is_none() && !has_own_feedback.get())
-                    >
-                        {move || if pending.get() {
-                            tr!("wishlist-feedback-saving")
-                        } else {
-                            tr!("wishlist-feedback-save")
-                        }}
-                    </button>
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        on:click=move |_| on_cancel.run(())
-                        disabled=move || pending.get()
-                    >
-                        {move || tr!("admin-cancel")}
-                    </button>
-                </div>
-            </form>
-            <Show when=move || error.get().is_some()>
-                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-            </Show>
-        </div>
+        <ul class="wishlist-review-list" data-testid="wishlist-review-list">
+            <For
+                each=move || {
+                    item.get()
+                        .feedback
+                        .into_iter()
+                        .filter(|feedback| feedback.member_id != member_id)
+                        .collect::<Vec<_>>()
+                }
+                key=|feedback| feedback.member_id
+                children=move |feedback| {
+                    let initial = member_initial(&feedback.member_name);
+                    let label = category_label(feedback.category);
+                    view! {
+                        <li class="wishlist-review-item" data-testid="wishlist-review-item">
+                            <span class="wishlist-review-avatar" aria-hidden="true">{initial}</span>
+                            <span class="wishlist-review-member">{feedback.member_name}</span>
+                            <span class="wishlist-review-status">{label}</span>
+                        </li>
+                    }
+                }
+            />
+            <li class="wishlist-review-item is-own" data-testid="wishlist-review-item">
+                <span class="wishlist-review-avatar" aria-hidden="true">{member_initial(&own_name)}</span>
+                <span class="wishlist-review-member">{own_name.clone()}</span>
+                <OptionPicker
+                    options=Signal::derive(move || {
+                        feedback_options(is_medley, selected.get().is_some())
+                    })
+                    selected_id=Signal::derive(move || {
+                        selected.get().map(|category| category.to_string()).unwrap_or_default()
+                    })
+                    disabled=Signal::derive(move || pending.get())
+                    on_select
+                    trigger_label=Signal::derive(move || {
+                        selected
+                            .get()
+                            .map(category_label)
+                            .unwrap_or_else(|| tr!("wishlist-feedback-choose").to_string())
+                    })
+                    trigger_test_id="wishlist-feedback-select"
+                    quiet=true
+                />
+            </li>
+        </ul>
+        <Show when=move || error.get().is_some()>
+            <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
+        </Show>
     }
-    .into_any()
 }

@@ -5,7 +5,6 @@ use super::{
     },
     grouping::sort_wishlist_items,
     listing::WishlistListing,
-    modify_song::CreateSong,
 };
 use crate::models::{Member, WishlistData, WishlistItem};
 use leptos::prelude::*;
@@ -65,7 +64,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
     provide_context(editing_medley_id);
     let editing_medley_song_ids = RwSignal::new(Vec::<uuid::Uuid>::new());
     provide_context(editing_medley_song_ids);
-    let show_needs_feedback = RwSignal::new(true);
+    let show_needs_feedback = RwSignal::new(false);
     #[cfg(feature = "hydrate")]
     let filter_storage_key = format!("bandman-wishlist-needs-feedback-{0}", current_member.id);
     #[cfg(feature = "hydrate")]
@@ -345,12 +344,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
 
     view! {
         <section class="wishlist-hero">
-            <div class="wishlist-hero-copy">
-                <p class="eyebrow">{move || tr!("wishlist-eyebrow")}</p>
-                <h1>{move || tr!("nav-wishlist")}</h1>
-                <p class="lead">{move || tr!("wishlist-lead")}</p>
-            </div>
-            <CreateSong items on_created=on_song_created medley_pending />
+            <h1>{move || tr!("nav-wishlist")}</h1>
         </section>
         <WishlistListing
             items

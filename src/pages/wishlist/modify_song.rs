@@ -95,7 +95,7 @@ async fn wishlist_delete(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
 }
 
 #[server(WishlistUpdate, "/api")]
-async fn wishlist_update(
+pub(super) async fn wishlist_update(
     item_id: uuid::Uuid,
     title: String,
     artist: String,
@@ -271,120 +271,6 @@ pub fn WishlistSongFields(
             </label>
         </div>
     }
-}
-
-#[component]
-pub fn EditSongForm(
-    edit_pending: RwSignal<bool>,
-    editing: RwSignal<bool>,
-    item: RwSignal<WishlistItem>,
-    on_updated: Callback<WishlistItem>,
-    #[prop(optional)] label_selection: Option<RwSignal<Vec<uuid::Uuid>>>,
-) -> impl IntoView {
-    let item_id = item.get().id;
-    let title = RwSignal::new(item.get().title.clone());
-    let artist = RwSignal::new(item.get().artist.clone().unwrap_or_default());
-    let link = RwSignal::new(item.get().link.clone().unwrap_or_default());
-    let tempo = RwSignal::new(item.get().tempo.map(|i| i.to_string()).unwrap_or_default());
-    let musical_key = RwSignal::new(item.get().musical_key.clone().unwrap_or_default());
-    let category_id = RwSignal::new(
-        item.get()
-            .song_category
-            .as_ref()
-            .map(|category| category.id),
-    );
-    let label_ids = label_selection
-        .unwrap_or_else(|| RwSignal::new(item.get().labels.iter().map(|label| label.id).collect()));
-
-    let error = RwSignal::new(Option::<String>::None);
-
-    let update_song = move |event: leptos::ev::SubmitEvent| {
-        event.prevent_default();
-        edit_pending.set(true);
-        error.set(None);
-
-        leptos::task::spawn_local(async move {
-            match wishlist_update(
-                item_id,
-                title.get(),
-                artist.get(),
-                link.get(),
-                tempo.get(),
-                musical_key.get(),
-                Some(SongMetadataSelection {
-                    category_id: category_id.get(),
-                    label_ids: label_ids.get(),
-                }),
-            )
-            .await
-            {
-                Ok(mut updated) => {
-                    let existing = item.get_untracked();
-                    updated.medley_category = existing.medley_category;
-                    updated.medley_labels = existing.medley_labels;
-                    title.set(updated.title.clone());
-                    artist.set(updated.artist.clone().unwrap_or_default());
-                    link.set(updated.link.clone().unwrap_or_default());
-                    tempo.set(updated.tempo.map(|i| i.to_string()).unwrap_or_default());
-                    musical_key.set(updated.musical_key.clone().unwrap_or_default());
-                    item.set(updated.clone());
-                    on_updated.run(updated);
-                    edit_pending.set(false);
-                    editing.set(false);
-                }
-                Err(message) => error.set(Some(message.to_string())),
-            }
-            edit_pending.set(false);
-        });
-    };
-    let cancel_edit = Callback::new(move |_: ()| {
-        title.set(item.get().title.clone());
-        artist.set(item.get().artist.clone().unwrap_or_default());
-        link.set(item.get().link.clone().unwrap_or_default());
-        tempo.set(item.get().tempo.map(|i| i.to_string()).unwrap_or_default());
-        musical_key.set(item.get().musical_key.clone().unwrap_or_default());
-        category_id.set(
-            item.get()
-                .song_category
-                .as_ref()
-                .map(|category| category.id),
-        );
-        label_ids.set(item.get().labels.iter().map(|label| label.id).collect());
-        error.set(None);
-        editing.set(false);
-    });
-
-    view! {
-            <form
-                class="wishlist-edit-form popup-modal-panel"
-                role="dialog"
-                aria-modal="true"
-                aria-label=move || tr!("wishlist-edit-song-details")
-                data-testid="wishlist-song-edit-form"
-                on:submit=update_song
-                on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                    if event.key() == "Escape" && !edit_pending.get() {
-                        cancel_edit.run(());
-                    }
-                }
-            >
-                <div class="wishlist-song-editor-main">
-                    <h2>{move || tr!("wishlist-edit-song-details")}</h2>
-                    <WishlistSongFields title artist link tempo musical_key/>
-                    <div class="form-actions">
-                        <button class="btn btn-primary btn-sm" type="submit" data-testid="wishlist-save-edit" disabled=move || edit_pending.get()>
-                            {move || if edit_pending.get() { tr!("wishlist-edit-saving") } else { tr!("wishlist-save-edit") }}
-                        </button>
-                        <button class="btn btn-ghost btn-sm" type="button" data-testid="wishlist-cancel-edit" on:click=move |_| cancel_edit.run(()) disabled=move || edit_pending.get()>
-                            {move || tr!("admin-cancel")}
-                        </button>
-                    </div>
-                </div>
-                <Show when=move || error.get().is_some()>
-                    <p class="form-error" role="alert" data-testid="wishlist-edit-error">{move || error.get().unwrap_or_default()}</p>
-                </Show>
-            </form>
-        }.into_any()
 }
 
 #[component]
@@ -617,7 +503,7 @@ pub fn CreateSong(
 
     view! {
         <button
-            class="btn btn-primary btn-sm"
+            class="btn btn-ghost btn-sm wishlist-add-song-column"
             type="button"
             aria-haspopup="dialog"
             aria-expanded=move || open.get().to_string()
