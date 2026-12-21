@@ -1,9 +1,10 @@
 import { test } from "@playwright/test";
 import { ADMIN_FILE, MEMBER_USERNAME, PARTICIPANT_USERNAME } from "./helpers";
+import { cleanupWishlistTestData } from "./wishlist-fixtures";
 import { UUID } from "node:crypto";
 
 test("remove test users", async ({ browser }) => {
-  var context = await browser.newContext();
+  const context = await browser.newContext();
   const response = await context.request.post("/api/login_as_member", {
     form: { name: "admin" },
   });
@@ -14,6 +15,7 @@ test("remove test users", async ({ browser }) => {
   }
 
   await context.storageState({ path: ADMIN_FILE });
+  await cleanupWishlistTestData(context.request);
 
   const repsonseJson = await (
     await context.request.post("/api/admin_list_members")

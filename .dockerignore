@@ -1,0 +1,6 @@
+*
+!target/release/bandman
+!target/site
+!target/site/**
+!migrations
+!migrations/**

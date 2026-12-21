@@ -7,10 +7,13 @@ import {
 } from "@playwright/test";
 import {
   ADMIN_FILE,
+  gotoHydrated,
   MEMBER_FILE,
   MEMBER_USERNAME,
   PARTICIPANT_FILE,
   PARTICIPANT_USERNAME,
+  reloadHydrated,
+  waitForHydration,
 } from "./helpers";
 
 const WISHLIST_DUPLICATE_WARNING_ERROR = "wishlist-duplicate-warning";
@@ -60,8 +63,7 @@ async function deleteLeftoverTestSongs(
 
 test.describe("No user logged in", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/wishlist", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/wishlist");
   });
 
   test("page should not be accessible", async ({ page }) => {
@@ -74,6 +76,7 @@ test.describe("No user logged in", () => {
 });
 
 test.describe("Wishlist", () => {
+  test.describe.configure({ mode: "serial" });
   let titleInput: Locator;
   let artistInput: Locator;
   let linkInput: Locator;
@@ -144,7 +147,7 @@ test.describe("Wishlist", () => {
   async function openSongDetails(page: Page, item: Locator): Promise<void> {
     await item.getByTestId("wishlist-open-details").click();
     await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
-    await page.waitForLoadState("networkidle");
+    await waitForHydration(page);
   }
 
   async function visibleColumnDropPoint(
@@ -436,10 +439,7 @@ test.describe("Wishlist", () => {
             }
           }
         });
-        await page.goto("/wishlist", { waitUntil: "networkidle" });
-        await page
-          .locator("[data-testid='topbar']")
-          .waitFor({ state: "visible" });
+        await gotoHydrated(page, "/wishlist");
 
         titleInput = page.getByTestId("add-song-name");
         artistInput = page.getByTestId("wishlist-artist");
@@ -588,7 +588,7 @@ test.describe("Wishlist", () => {
           },
           role,
         );
-        await page.goto("/wishlist", { waitUntil: "networkidle" });
+        await gotoHydrated(page, "/wishlist");
         await page
           .getByTestId(`wishlist-add-song-category-${categoryId}`)
           .click();
@@ -652,7 +652,7 @@ test.describe("Wishlist", () => {
           "rgb(37, 99, 235)",
         );
 
-        await page.reload({ waitUntil: "networkidle" });
+        await reloadHydrated(page);
         const persistedBadges = page
           .getByTestId("wishlist-song-labels-panel")
           .locator(".wishlist-label-badge");
@@ -666,7 +666,7 @@ test.describe("Wishlist", () => {
         await expect(
           labelsPanel.getByTestId("wishlist-labels-none"),
         ).toBeVisible();
-        await page.reload({ waitUntil: "networkidle" });
+        await reloadHydrated(page);
         await expect(
           page
             .getByTestId("wishlist-song-labels-panel")
@@ -690,7 +690,7 @@ test.describe("Wishlist", () => {
             }
           }
         });
-        await page.reload({ waitUntil: "networkidle" });
+        await reloadHydrated(page);
         await expect(page.getByTestId("filter-all-songs")).toHaveAttribute(
           "aria-pressed",
           "true",
@@ -937,7 +937,7 @@ test.describe("Wishlist", () => {
             .filter({ hasText: feedbackMemberName(role) }),
         ).toContainText(/song/i);
 
-        await page.goto("/wishlist", { waitUntil: "networkidle" });
+        await gotoHydrated(page, "/wishlist");
         await expect(async () => {
           await page.getByTestId("filter-feedback-needed").click();
           await expect(getSongRow(page, heavyCrossTitle)).toBeHidden();
@@ -1256,7 +1256,7 @@ test.describe("Wishlist", () => {
               });
             expect(deniedDelete.ok()).toBe(false);
           }
-          await page.goto("/wishlist");
+          await gotoHydrated(page, "/wishlist");
         }
       });
 
@@ -1368,7 +1368,7 @@ test.describe("Wishlist", () => {
             .getByTestId("wishlist-song-labels-panel")
             .locator(".wishlist-label-badge"),
         ).toHaveText(labelNames[1]);
-        await page.reload({ waitUntil: "networkidle" });
+        await reloadHydrated(page);
         await expect(
           page
             .getByTestId("wishlist-song-labels-panel")
@@ -1394,7 +1394,7 @@ test.describe("Wishlist", () => {
             ),
           );
         }
-        await page.goto("/wishlist", { waitUntil: "networkidle" });
+        await gotoHydrated(page, "/wishlist");
         await page.getByTestId("filter-all-songs").click();
         await page.getByTestId("wishlist-create-medley").click();
         const createMedleyForm = page.getByTestId(
@@ -1659,7 +1659,7 @@ test.describe("Wishlist", () => {
     test.use({ storageState: MEMBER_FILE });
 
     test.beforeEach(async ({ page }) => {
-      await page.goto("/wishlist", { waitUntil: "networkidle" });
+      await gotoHydrated(page, "/wishlist");
     });
 
     test("add dialogs are responsive and the medley picker is searchable", async ({
@@ -1802,26 +1802,30 @@ test.describe("Wishlist", () => {
     test.use({ storageState: MEMBER_FILE });
 
     test.beforeEach(async ({ page }) => {
-      await page.goto("/wishlist", { waitUntil: "networkidle" });
+      await gotoHydrated(page, "/wishlist");
     });
 
-    test("category columns stay side by side on desktop and stack on mobile", async ({
-      page,
-    }) => {
-      const groups = page.getByTestId("wishlist-category-group");
-      expect(await groups.count()).toBeGreaterThan(1);
-      const first = await groups.nth(0).boundingBox();
-      const second = await groups.nth(1).boundingBox();
-      expect(first).not.toBeNull();
-      expect(second).not.toBeNull();
-      const isMobile = await page.evaluate(() => window.innerWidth < 700);
-      if (isMobile) {
-        expect(second!.y).toBeGreaterThan(first!.y + first!.height - 3);
-      } else {
-        expect(Math.abs(first!.y - second!.y)).toBeLessThan(3);
-        expect(first!.x).toBeLessThan(second!.x);
-      }
-    });
+    test(
+      "category columns stay side by side on desktop and stack on mobile",
+      {
+        tag: "@mobile",
+      },
+      async ({ page }) => {
+        const groups = page.getByTestId("wishlist-category-group");
+        expect(await groups.count()).toBeGreaterThan(1);
+        const first = await groups.nth(0).boundingBox();
+        const second = await groups.nth(1).boundingBox();
+        expect(first).not.toBeNull();
+        expect(second).not.toBeNull();
+        const isMobile = await page.evaluate(() => window.innerWidth < 700);
+        if (isMobile) {
+          expect(second!.y).toBeGreaterThan(first!.y + first!.height - 3);
+        } else {
+          expect(Math.abs(first!.y - second!.y)).toBeLessThan(3);
+          expect(first!.x).toBeLessThan(second!.x);
+        }
+      },
+    );
 
     test("mobile category changes happen on the song detail page", async ({
       page,

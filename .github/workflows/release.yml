@@ -11,13 +11,47 @@ permissions:
 jobs:
   publish:
     name: Build and publish
-    runs-on: ubuntu-latest
+    # Keep in sync with the Dockerfile base image and the e2e job (glibc, Rust cache).
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: e2e
+
+      - name: Install cargo-leptos
+        run: |
+          archive="cargo-leptos-x86_64-unknown-linux-gnu.tar.gz"
+          url="https://github.com/leptos-rs/cargo-leptos/releases/download/v0.3.10/$archive"
+          checksum="128dbbf9c5331c42013130c5a7b5a16957302a11a5d699e7982ba43ec5d7ab25"
+          tmp_dir="$(mktemp -d)"
+          curl --fail --location --silent --show-error "$url" --output "$tmp_dir/$archive"
+          echo "$checksum  $tmp_dir/$archive" | sha256sum --check
+          tar -xzf "$tmp_dir/$archive" -C "$tmp_dir"
+          mkdir -p "$HOME/.cargo/bin"
+          install "$tmp_dir/cargo-leptos-x86_64-unknown-linux-gnu/cargo-leptos" \
+            "$HOME/.cargo/bin/cargo-leptos"
+          cargo leptos --version
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24.21.0"
+
+      - name: Install Sass
+        run: npm install --global sass@1.105.0
+
+      - name: Build app
+        run: cargo leptos build --release --precompress
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -37,6 +71,22 @@ jobs:
           tags: |
             type=ref,event=tag
             type=raw,value=latest,enable=${{ !contains(github.ref, '-') }}
+
+      - name: Build Docker image for verification
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: bandman:verify
+          cache-from: type=gha
+
+      - name: Verify shared libraries in the image
+        run: |
+          libraries="$(docker run --rm bandman:verify ldd /app/bandman 2>&1)" || { echo "$libraries"; exit 1; }
+          echo "$libraries"
+          if grep -q "not found" <<< "$libraries"; then
+            exit 1
+          fi
 
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0

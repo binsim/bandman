@@ -7,9 +7,11 @@ import {
 } from "@playwright/test";
 import {
   ADMIN_FILE,
+  gotoHydrated,
   isArraySorted,
   MEMBER_FILE,
   PARTICIPANT_FILE,
+  reloadHydrated,
 } from "./helpers";
 import { randomUUID } from "node:crypto";
 
@@ -67,8 +69,7 @@ async function deleteAdminTestLabels(
 
 test.describe("No user logged in", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/admin", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/admin");
   });
 
   test("page should not be accessible", async ({ page }) => {
@@ -79,8 +80,7 @@ test.describe("No user logged in", () => {
 test.describe("Member user logged in", () => {
   test.use({ storageState: MEMBER_FILE });
   test.beforeEach(async ({ page }) => {
-    await page.goto("/admin", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/admin");
   });
 
   test("page should not be accessible", async ({ page }) => {
@@ -91,8 +91,7 @@ test.describe("Member user logged in", () => {
 test.describe("Participant user logged in", () => {
   test.use({ storageState: PARTICIPANT_FILE });
   test.beforeEach(async ({ page }) => {
-    await page.goto("/admin", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/admin");
   });
 
   test("page should not be accessible", async ({ page }) => {
@@ -106,7 +105,7 @@ test.describe("Admin settings layout", () => {
   test("settings sections are visible and linked from the sidebar", async ({
     page,
   }) => {
-    await page.goto("/admin", { waitUntil: "networkidle" });
+    await gotoHydrated(page, "/admin");
     const members = page.getByTestId("admin-members-section");
     const metadata = page.getByTestId("admin-song-metadata-section");
     const categories = page.getByTestId("admin-song-categories-section");
@@ -185,7 +184,7 @@ test.describe("Admin settings layout", () => {
   test("settings navigation stays put while the content panel scrolls", async ({
     page,
   }) => {
-    await page.goto("/admin", { waitUntil: "networkidle" });
+    await gotoHydrated(page, "/admin");
     const navigation = page.getByTestId("admin-settings-navigation");
     const content = page.locator(".admin-settings-content");
     const navigationTop = (await navigation.boundingBox())!.y;
@@ -208,7 +207,7 @@ test.describe("Admin settings layout", () => {
   });
 });
 
-test.describe("Admin user logged in", () => {
+test.describe("Admin user logged in", { lock: "admin-members" }, () => {
   let nameInput: Locator;
   let roleSelect: Locator;
   let createButton: Locator;
@@ -275,8 +274,7 @@ test.describe("Admin user logged in", () => {
 
   test.beforeEach(async ({ page }) => {
     cleanupTestLabelsAfterTest = false;
-    await page.goto("/admin", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/admin");
 
     nameInput = page.getByTestId(ADD_MEMBER_NAME_INPUT);
     roleSelect = page.getByTestId(ADD_MEMBER_ROLE_SELECT);
@@ -534,7 +532,7 @@ test.describe("Admin user logged in", () => {
 
     // TODO: remove waitForTimeout
     await page.waitForTimeout(20);
-    await page.reload({ waitUntil: "networkidle" });
+    await reloadHydrated(page);
 
     await expect(createdMember).toBeVisible();
     await expect(memberInput).toHaveValue(`${memberName} Edited`);

@@ -17,6 +17,7 @@ export async function loginAsMember(context: BrowserContext, username: string) {
     );
   }
 }
+
 async function createMember(
   context: BrowserContext,
   role: "member" | "participant",
@@ -38,43 +39,27 @@ async function createMember(
   }
 }
 
-setup("authenticate as admin", async ({ browser, page }) => {
-  var context = await browser.newContext();
+setup("authenticate as admin", async ({ browser }) => {
+  const context = await browser.newContext();
   await loginAsMember(context, "admin");
-
   await context.storageState({ path: ADMIN_FILE });
-  context.close();
-
-  await page.goto("/", { waitUntil: "networkidle" });
-  await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+  await context.close();
 });
 
-setup("authenticate as participant", async ({ browser, page }) => {
-  var context = await browser.newContext();
+setup("authenticate as participant", async ({ browser }) => {
+  const context = await browser.newContext();
   await loginAsMember(context, "admin");
-  await context.storageState({ path: PARTICIPANT_FILE });
   await createMember(context, "participant");
   await loginAsMember(context, PARTICIPANT_USERNAME);
-
   await context.storageState({ path: PARTICIPANT_FILE });
-  context.close();
-
-  await page.goto("/", { waitUntil: "networkidle" });
-  await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+  await context.close();
 });
 
-setup("authenticate as member", async ({ browser, page }) => {
-  var context = await browser.newContext();
+setup("authenticate as member", async ({ browser }) => {
+  const context = await browser.newContext();
   await loginAsMember(context, "admin");
-  await context.storageState({ path: MEMBER_FILE });
-
-  await page.goto("/", { waitUntil: "networkidle" });
-  await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
   await createMember(context, "member");
   await loginAsMember(context, MEMBER_USERNAME);
-
   await context.storageState({ path: MEMBER_FILE });
-  context.close();
-  await page.goto("/", { waitUntil: "networkidle" });
-  await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+  await context.close();
 });
