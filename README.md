@@ -45,13 +45,6 @@ remain interactive. Open [http://127.0.0.1:3000](http://127.0.0.1:3000) and log 
 
 ### Publish with Docker Compose
 
-Build the release artifacts first, then the runtime image:
-
-```bash
-cargo leptos build --release --precompress
-docker build -t bandman .
-```
-
 ```bash
 docker compose up -d
 ```

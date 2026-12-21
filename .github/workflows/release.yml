@@ -11,7 +11,8 @@ permissions:
 jobs:
   publish:
     name: Build and publish
-    runs-on: ubuntu-latest
+    # Keep in sync with the Dockerfile base image and the e2e job (glibc, Rust cache).
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
@@ -70,6 +71,22 @@ jobs:
           tags: |
             type=ref,event=tag
             type=raw,value=latest,enable=${{ !contains(github.ref, '-') }}
+
+      - name: Build Docker image for verification
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: bandman:verify
+          cache-from: type=gha
+
+      - name: Verify shared libraries in the image
+        run: |
+          libraries="$(docker run --rm bandman:verify ldd /app/bandman 2>&1)" || { echo "$libraries"; exit 1; }
+          echo "$libraries"
+          if grep -q "not found" <<< "$libraries"; then
+            exit 1
+          fi
 
       - name: Build and push Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
