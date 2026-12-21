@@ -185,6 +185,11 @@ test.describe("Admin settings layout", () => {
     page,
   }) => {
     await gotoHydrated(page, "/admin");
+    await page.locator("main").evaluate(async (element) => {
+      await Promise.all(
+        element.getAnimations().map((animation) => animation.finished),
+      );
+    });
     const navigation = page.getByTestId("admin-settings-navigation");
     const content = page.locator(".admin-settings-content");
     const navigationTop = (await navigation.boundingBox())!.y;
