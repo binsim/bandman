@@ -7,14 +7,19 @@ Browser tests for critical server-rendered and hydrated flows.
 - Server-rendered home page and member login
 - Theme and language controls
 - Admin access, member validation and CRUD, last-admin protections, sorting, and delete confirmation
+- Wishlist flows for member, participant, and admin roles
 
 ## Run locally
 
+For a full suite run, build a release binary first. Debug WASM hydrates more slowly.
+
 ```bash
-# Terminal 1 — Postgres + app
+# Terminal 1 — Postgres + release server
 docker compose up -d db
 cp -n .env.example .env
-cargo leptos watch
+cargo leptos build --release --precompress
+set -a && source .env && set +a
+LEPTOS_SITE_ROOT=target/site LEPTOS_SITE_ADDR=127.0.0.1:3000 ./target/release/bandman
 ```
 
 ```bash
@@ -25,17 +30,22 @@ npx playwright install chromium webkit
 npx playwright test
 ```
 
-Or let cargo-leptos build the app, start it, and run the tests:
+During development, `cargo leptos watch` is enough for focused runs.
+
+Useful partial runs:
 
 ```bash
-cd end2end && npm install && npx playwright install chromium webkit && cd ..
-DATABASE_URL=******127.0.0.1:5432/bandman \
-  SESSION_SECRET=dev \
-  cargo leptos end-to-end
+npm run test:changed
+npm run test:failed
 ```
+
+CI always runs the full suite.
 
 ## Adding tests
 
 1. Prefer `data-testid` hooks over brittle CSS/text-only selectors when possible.
-2. Use `gotoHydrated()` from `tests/helpers.ts`.
-3. Keep `workers: 1` to avoid shared-database test interference.
+2. Use `gotoHydrated()` and `reloadHydrated()` from `tests/helpers.ts`.
+3. Use the UI only for the behavior under test. Create and delete supporting songs through the API helpers in `tests/wishlist-fixtures.ts`.
+4. Tag layout, navigation, and viewport checks with `@mobile`. The mobile project runs only those tests.
+5. Keep wishlist data unique per role and process so tests can run in parallel.
+6. Admin tests that change the member list use the `admin-members` lock.

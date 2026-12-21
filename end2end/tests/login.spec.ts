@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { ADMIN_FILE, MEMBER_FILE, PARTICIPANT_FILE } from "./helpers";
+import {
+  ADMIN_FILE,
+  MEMBER_FILE,
+  PARTICIPANT_FILE,
+  gotoHydrated,
+} from "./helpers";
 import { exportBuffer } from "node:ffi";
 
 const USER_ICON = "user-icon";
@@ -8,8 +13,7 @@ const TOPBAR_NAVIGATION_CONTAINER = "topbar-navigation-container";
 
 test.describe("No user logged in", () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto("/login", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/login");
   });
 
   test("Titlebar shows reduced information", async ({ page }) => {
@@ -17,11 +21,15 @@ test.describe("No user logged in", () => {
     await expect(page.getByTestId(TOPBAR_NAVIGATION_CONTAINER)).toBeHidden();
   });
 
-  test("Login form gets displayed in the center", async ({ page }) => {
-    await expect(page.getByTestId("login-form")).toBeVisible();
-    const select = page.getByTestId("login-member-select");
-    await expect(select).toBeVisible();
-  });
+  test(
+    "Login form gets displayed in the center",
+    { tag: "@mobile" },
+    async ({ page }) => {
+      await expect(page.getByTestId("login-form")).toBeVisible();
+      const select = page.getByTestId("login-member-select");
+      await expect(select).toBeVisible();
+    },
+  );
 
   test("requires choosing a member", async ({ page }) => {
     await page.getByTestId("login-submit").click();
@@ -40,8 +48,7 @@ test.describe("No user logged in", () => {
 test.describe("Admin logged in", () => {
   test.use({ storageState: ADMIN_FILE });
   test.beforeEach(async ({ page }) => {
-    await page.goto("/login", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/login");
   });
 
   // TODO: Need to redirect
@@ -49,8 +56,7 @@ test.describe("Admin logged in", () => {
 test.describe("Participant logged in", () => {
   test.use({ storageState: PARTICIPANT_FILE });
   test.beforeEach(async ({ page }) => {
-    await page.goto("/login", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/login");
   });
 
   // TODO: Need to redirect
@@ -58,8 +64,7 @@ test.describe("Participant logged in", () => {
 test.describe("Member logged in", () => {
   test.use({ storageState: MEMBER_FILE });
   test.beforeEach(async ({ page }) => {
-    await page.goto("/login", { waitUntil: "networkidle" });
-    await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+    await gotoHydrated(page, "/login");
   });
 
   // TODO: Need to redirect
