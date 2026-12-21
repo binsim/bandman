@@ -1,7 +1,9 @@
 mod add_dialog;
 mod api;
 mod detail;
+mod detail_chrome;
 mod grouping;
+mod labels_panel;
 mod listing;
 mod medley;
 mod medley_detail;

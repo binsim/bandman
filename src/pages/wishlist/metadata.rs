@@ -1,5 +1,5 @@
 use crate::{
-    components::{dismissible::DismissibleLayer, edit_icon::EditIcon},
+    components::{dismissible::DismissibleLayer, icons::EditIcon},
     models::{SongMetadataAssignment, SongMetadataOptions},
 };
 use leptos::prelude::*;

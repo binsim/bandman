@@ -3,7 +3,9 @@ use super::{
         wishlist_disband_medley, wishlist_list, wishlist_rename_medley, wishlist_update_medley,
         wishlist_update_medley_labels,
     },
+    detail_chrome::{WishlistDiscussionPanel, WishlistPdfPanel},
     grouping::sort_wishlist_items,
+    labels_panel::WishlistLabelsPanel,
     medley::{MedleyNewSongForm, WishlistSongPicker},
     song_category::MedleyCategoryField,
     song_information::SongInformationPanel,
@@ -11,14 +13,10 @@ use super::{
 };
 use crate::{
     components::{
-        edit_icon::EditIcon,
-        inline_edit::{focus_first_field, pointer_outside},
-        label_picker::{LabelOption, LabelPicker},
+        dismissible::listen_dismiss, icons::EditIconButton, inline_edit::focus_first_field,
+        layout::PopupModal,
     },
-    models::{
-        Member, MemberRole, SongMetadataOptions, SongMetadataSelection, WishlistFeedback,
-        WishlistItem,
-    },
+    models::{Member, MemberRole, SongMetadataSelection, WishlistFeedback, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -461,17 +459,12 @@ pub(super) fn WishlistMedleyDetail(
                         <section class="wishlist-issue-comment wishlist-medley-songs-panel" data-testid="wishlist-medley">
                             <header class="wishlist-issue-comment-header">
                                 <strong>{move || tr!("wishlist-medley-songs-title")}</strong>
-                                <button
-                                    class="wishlist-icon-button"
-                                    type="button"
-                                    aria-label=move || tr!("wishlist-medley-edit")
-                                    title=move || tr!("wishlist-medley-edit")
-                                    data-testid="medley-edit-button"
-                                    on:click=move |_| editing_songs.set(true)
-                                    disabled=move || pending.get()
-                                >
-                                    <EditIcon />
-                                </button>
+                                <EditIconButton
+                                    label=Signal::derive(move || tr!("wishlist-medley-edit"))
+                                    test_id="medley-edit-button"
+                                    disabled=pending.into()
+                                    on_click=Callback::new(move |_| editing_songs.set(true))
+                                />
                             </header>
                             <div class="wishlist-issue-comment-body">
                                 <ol class="wishlist-medley-songs">
@@ -502,29 +495,12 @@ pub(super) fn WishlistMedleyDetail(
                         editing=editing_songs
                     />
                 </Show>
-                <div class="wishlist-issue-timeline-row">
-                    <span class="wishlist-issue-avatar wishlist-issue-timeline-avatar" aria-hidden="true">
-                        {discussion_initial.clone()}
-                    </span>
-                    <section class="wishlist-issue-comment wishlist-discussion-panel" data-testid="wishlist-discussion-panel">
-                        <header class="wishlist-issue-comment-header">
-                            <strong>{move || tr!("wishlist-discussion-title")}</strong>
-                        </header>
-                        <div class="wishlist-issue-comment-body">
-                            <p class="muted">{move || tr!("wishlist-discussion-unavailable")}</p>
-                        </div>
-                    </section>
-                </div>
+                <WishlistDiscussionPanel initial=discussion_initial.clone()/>
             </div>
             <aside class="wishlist-issue-sidebar">
                 <MedleyCategoryField items medley_id=id pending/>
                 <MedleyLabelsPanel items medley_id=id pending/>
-                <section class="wishlist-issue-sidebar-section wishlist-pdf-panel" data-testid="wishlist-pdf-panel">
-                    <header>
-                        <h2>{move || tr!("wishlist-pdf-title")}</h2>
-                    </header>
-                    <p class="muted">{move || tr!("wishlist-pdf-unavailable")}</p>
-                </section>
+                <WishlistPdfPanel />
                 <Show when=move || can_edit>
                     <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
                         <button
@@ -541,39 +517,41 @@ pub(super) fn WishlistMedleyDetail(
             </aside>
         </div>
         <Show when=move || confirm_disband.get()>
-            <div class="admin-delete-backdrop">
-                <section
-                    class="admin-delete-dialog"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label=move || tr!("wishlist-medley-disband-title")
-                >
-                    <div class="admin-delete-dialog-content">
-                        <h2>{move || tr!("wishlist-medley-disband-title")}</h2>
-                        <p>{move || tr!("wishlist-medley-disband-confirm", {"name" => medley_name.get()})}</p>
-                        <div class="admin-delete-dialog-actions">
-                            <button
-                                class="btn btn-ghost btn-danger btn-sm"
-                                type="button"
-                                on:click=move |_| disband.run(())
-                                disabled=move || pending.get()
-                                data-testid="medley-confirm-delete-button"
-                            >
-                                {move || tr!("wishlist-medley-disband")}
-                            </button>
-                            <button
-                                class="btn btn-ghost btn-sm"
-                                type="button"
-                                on:click=move |_| confirm_disband.set(false)
-                                disabled=move || pending.get()
-                                data-testid="medley-cancel-delete-button"
-                            >
-                                {move || tr!("admin-cancel")}
-                            </button>
+            <PopupModal data_testid="medley-delete-confirmation">
+                <div class="admin-delete-backdrop">
+                    <section
+                        class="admin-delete-dialog"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label=move || tr!("wishlist-medley-disband-title")
+                    >
+                        <div class="admin-delete-dialog-content">
+                            <h2>{move || tr!("wishlist-medley-disband-title")}</h2>
+                            <p>{move || tr!("wishlist-medley-disband-confirm", {"name" => medley_name.get()})}</p>
+                            <div class="admin-delete-dialog-actions">
+                                <button
+                                    class="btn btn-ghost btn-danger btn-sm"
+                                    type="button"
+                                    on:click=move |_| disband.run(())
+                                    disabled=move || pending.get()
+                                    data-testid="medley-confirm-delete-button"
+                                >
+                                    {move || tr!("wishlist-medley-disband")}
+                                </button>
+                                <button
+                                    class="btn btn-ghost btn-sm"
+                                    type="button"
+                                    on:click=move |_| confirm_disband.set(false)
+                                    disabled=move || pending.get()
+                                    data-testid="medley-cancel-delete-button"
+                                >
+                                    {move || tr!("admin-cancel")}
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                </section>
-            </div>
+                    </section>
+                </div>
+            </PopupModal>
         </Show>
     }
 }
@@ -634,12 +612,14 @@ fn MedleyTitleEditor(
             focus_first_field(&form);
         }
     });
-    let outside_listener = window_event_listener(leptos::ev::pointerdown, move |event| {
-        if editing.get() && !pending.get() && pointer_outside(&event, form_ref) {
-            save.run(());
-        }
-    });
-    on_cleanup(move || outside_listener.remove());
+    listen_dismiss(
+        editing.into(),
+        form_ref,
+        save,
+        Callback::new(move |_| reset()),
+        None,
+        pending.into(),
+    );
 
     view! {
         <Show
@@ -649,19 +629,14 @@ fn MedleyTitleEditor(
                     <div class="wishlist-issue-title">
                         <h1 data-testid="wishlist-open-medley-details">{move || name.get()}</h1>
                     </div>
-                    <button
-                        class="wishlist-icon-button"
-                        type="button"
-                        aria-label=move || tr!("wishlist-edit-medley-details")
-                        title=move || tr!("wishlist-edit-medley-details")
-                        data-testid="wishlist-detail-edit"
-                        on:click=move |_| {
+                    <EditIconButton
+                        label=Signal::derive(move || tr!("wishlist-edit-medley-details"))
+                        test_id="wishlist-detail-edit"
+                        on_click=Callback::new(move |_| {
                             reset();
                             editing.set(true);
-                        }
-                    >
-                        <EditIcon />
-                    </button>
+                        })
+                    />
                 </div>
             }
         >
@@ -770,28 +745,14 @@ fn MedleyLabelsPanel(
     medley_id: uuid::Uuid,
     pending: RwSignal<bool>,
 ) -> impl IntoView {
-    let metadata_options = expect_context::<RwSignal<SongMetadataOptions>>();
     let label_ids = RwSignal::new(
         medley_songs(&items.get_untracked(), medley_id)
             .first()
             .map(|item| item.medley_labels.iter().map(|label| label.id).collect())
             .unwrap_or_default(),
     );
-    let label_picker_open = RwSignal::new(false);
     let save_pending = RwSignal::new(false);
     let save_error = RwSignal::new(Option::<String>::None);
-    let label_options = Signal::derive(move || {
-        metadata_options
-            .get()
-            .labels
-            .into_iter()
-            .map(|label| LabelOption {
-                id: label.id,
-                name: label.name,
-                color: label.color,
-            })
-            .collect::<Vec<_>>()
-    });
     let save_labels = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
         if pending.get_untracked() {
             label_ids.set(
@@ -835,44 +796,13 @@ fn MedleyLabelsPanel(
     });
 
     view! {
-        <section
-            class="wishlist-issue-sidebar-section wishlist-song-labels-panel"
-            data-testid="wishlist-song-labels-panel"
-            aria-busy=move || save_pending.get().to_string()
-        >
-            <header>
-                <h2>{move || tr!("wishlist-labels")}</h2>
-                <button
-                    class="wishlist-icon-button label-picker-trigger"
-                    type="button"
-                    aria-haspopup="dialog"
-                    aria-expanded=move || label_picker_open.get().to_string()
-                    aria-label=move || tr!("wishlist-labels-edit")
-                    title=move || tr!("wishlist-labels-edit")
-                    disabled=move || pending.get() || label_options.get().is_empty()
-                    data-testid="wishlist-label-picker-open"
-                    on:click=move |_| label_picker_open.update(|open| *open = !*open)
-                >
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="3"/>
-                        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
-                    </svg>
-                </button>
-            </header>
-            <LabelPicker
-                labels=label_options
-                selected_ids=label_ids
-                disabled=Signal::derive(move || pending.get())
-                on_change=save_labels
-                open=label_picker_open
-            />
-            <Show when=move || save_pending.get()>
-                <p class="muted">{move || tr!("wishlist-labels-saving")}</p>
-            </Show>
-            <Show when=move || save_error.get().is_some()>
-                <p class="form-error" role="alert">{move || save_error.get().unwrap_or_default()}</p>
-            </Show>
-        </section>
+        <WishlistLabelsPanel
+            selected_ids=label_ids
+            pending
+            save_pending
+            save_error
+            on_change=save_labels
+        />
     }
 }
 
@@ -938,7 +868,8 @@ fn MedleySongsEditor(
         {
             let generation = song_drag_generation();
             queue_microtask(move || {
-                if song_drag_generation() == generation && drag_song_id.get_untracked() == Some(from)
+                if song_drag_generation() == generation
+                    && drag_song_id.get_untracked() == Some(from)
                 {
                     update_dragged_preview(from, pointer_y, grab_y);
                 }

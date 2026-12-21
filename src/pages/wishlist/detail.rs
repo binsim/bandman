@@ -1,5 +1,7 @@
 use super::{
     api::{wishlist_create_medley, wishlist_list},
+    detail_chrome::{WishlistDiscussionPanel, WishlistPdfPanel},
+    labels_panel::WishlistLabelsPanel,
     listing::PointerDragState,
     medley::WishlistSongPicker,
     medley_detail::{WishlistMedleyDetail, medley_error_message, medley_name_taken},
@@ -10,11 +12,8 @@ use super::{
     wishlist_feedback_form::WishlistFeedbackControl,
 };
 use crate::{
-    components::{
-        label_picker::{LabelOption, LabelPicker},
-        layout::PopupModal,
-    },
-    models::{Member, MemberRole, SongMetadataOptions, WishlistData, WishlistItem},
+    components::layout::PopupModal,
+    models::{Member, MemberRole, WishlistData, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -157,7 +156,6 @@ fn WishlistDetailLoaded(
         let edit_pending = RwSignal::new(false);
         let label_save_pending = RwSignal::new(false);
         let label_save_error = RwSignal::new(Option::<String>::None);
-        let label_picker_open = RwSignal::new(false);
         let confirm_delete = RwSignal::new(false);
         let start_medley = RwSignal::new(false);
         let medley_name = RwSignal::new(String::new());
@@ -198,19 +196,6 @@ fn WishlistDetailLoaded(
                 }
                 medley_pending.set(false);
             });
-        });
-        let metadata_options = expect_context::<RwSignal<SongMetadataOptions>>();
-        let label_options = Signal::derive(move || {
-            metadata_options
-                .get()
-                .labels
-                .into_iter()
-                .map(|label| LabelOption {
-                    id: label.id,
-                    name: label.name,
-                    color: label.color,
-                })
-                .collect::<Vec<_>>()
         });
         let on_labels_saved = on_updated;
         let save_labels = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
@@ -275,19 +260,7 @@ fn WishlistDetailLoaded(
             </header>
             <div class="wishlist-issue-layout" data-testid="wishlist-song-detail">
                 <div class="wishlist-issue-main">
-                    <div class="wishlist-issue-timeline-row">
-                        <span class="wishlist-issue-avatar wishlist-issue-timeline-avatar" aria-hidden="true">
-                            {move || discussion_initial.clone()}
-                        </span>
-                        <section class="wishlist-issue-comment wishlist-discussion-panel" data-testid="wishlist-discussion-panel">
-                            <header class="wishlist-issue-comment-header">
-                                <strong>{move || tr!("wishlist-discussion-title")}</strong>
-                            </header>
-                            <div class="wishlist-issue-comment-body">
-                                <p class="muted">{move || tr!("wishlist-discussion-unavailable")}</p>
-                            </div>
-                        </section>
-                    </div>
+                    <WishlistDiscussionPanel initial=discussion_initial.clone()/>
                     <Show when=move || item.get().medley_id.is_none()>
                         <section class="wishlist-create-medley-from-song">
                             <Show
@@ -366,50 +339,14 @@ fn WishlistDetailLoaded(
                             inline=true
                         />
                     </section>
-                    <section
-                        class="wishlist-issue-sidebar-section wishlist-song-labels-panel"
-                        data-testid="wishlist-song-labels-panel"
-                        aria-busy=move || label_save_pending.get().to_string()
-                    >
-                        <header>
-                            <h2>{move || tr!("wishlist-labels")}</h2>
-                            <button
-                                class="wishlist-icon-button label-picker-trigger"
-                                type="button"
-                                aria-haspopup="dialog"
-                                aria-expanded=move || label_picker_open.get().to_string()
-                                aria-label=move || tr!("wishlist-labels-edit")
-                                title=move || tr!("wishlist-labels-edit")
-                                disabled=move || edit_pending.get() || label_options.get().is_empty()
-                                data-testid="wishlist-label-picker-open"
-                                on:click=move |_| label_picker_open.update(|open| *open = !*open)
-                            >
-                                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                    <circle cx="12" cy="12" r="3"/>
-                                    <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>
-                                </svg>
-                            </button>
-                        </header>
-                        <LabelPicker
-                            labels=label_options
-                            selected_ids=label_ids
-                            disabled=Signal::derive(move || edit_pending.get())
-                            on_change=save_labels
-                            open=label_picker_open
-                        />
-                        <Show when=move || label_save_pending.get()>
-                            <p class="muted">{move || tr!("wishlist-labels-saving")}</p>
-                        </Show>
-                        <Show when=move || label_save_error.get().is_some()>
-                            <p class="form-error" role="alert">{move || label_save_error.get().unwrap_or_default()}</p>
-                        </Show>
-                    </section>
-                    <section class="wishlist-issue-sidebar-section wishlist-pdf-panel" data-testid="wishlist-pdf-panel">
-                        <header>
-                            <h2>{move || tr!("wishlist-pdf-title")}</h2>
-                        </header>
-                        <p class="muted">{move || tr!("wishlist-pdf-unavailable")}</p>
-                    </section>
+                    <WishlistLabelsPanel
+                        selected_ids=label_ids
+                        pending=edit_pending
+                        save_pending=label_save_pending
+                        save_error=label_save_error
+                        on_change=save_labels
+                    />
+                    <WishlistPdfPanel />
                     <Show when=move || can_edit>
                         <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
                             <button

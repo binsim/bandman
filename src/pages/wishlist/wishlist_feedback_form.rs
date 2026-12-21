@@ -2,7 +2,7 @@ use leptos::prelude::*;
 
 use crate::{
     components::{
-        edit_icon::EditIcon,
+        icons::EditIcon,
         layout::PopupModal,
         option_picker::{OptionPicker, SelectOption},
     },

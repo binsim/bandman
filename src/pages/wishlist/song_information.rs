@@ -1,7 +1,8 @@
 use super::song_save::{apply_saved_song, save_song_information};
 use crate::{
     components::{
-        edit_icon::EditIcon,
+        dismissible::listen_dismiss,
+        icons::EditIconButton,
         inline_edit::{EditableField, focus_first_field, focus_left_editor},
     },
     models::{WISHLIST_MUSICAL_KEYS, WishlistItem},
@@ -83,12 +84,14 @@ pub(super) fn SongInformationPanel(
             focus_first_field(&editor);
         }
     });
-    let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape" && adding.get() && !pending.get() {
-            close_editors();
-        }
-    });
-    on_cleanup(move || escape_listener.remove());
+    listen_dismiss(
+        adding.into(),
+        add_editor_ref,
+        save_fields,
+        cancel,
+        None,
+        pending.into(),
+    );
 
     let has_details = Memo::new(move |_| {
         let current = item.get();
@@ -96,19 +99,14 @@ pub(super) fn SongInformationPanel(
     });
     let add_button = move || {
         view! {
-            <button
-                class="wishlist-icon-button"
-                type="button"
-                aria-label=move || tr!("wishlist-song-information-add")
-                title=move || tr!("wishlist-song-information-add")
-                data-testid="wishlist-song-information-add"
-                on:click=move |_| {
+            <EditIconButton
+                label=Signal::derive(move || tr!("wishlist-song-information-add"))
+                test_id="wishlist-song-information-add"
+                on_click=Callback::new(move |_| {
                     fill_from_item();
                     adding.set(true);
-                }
-            >
-                <EditIcon />
-            </button>
+                })
+            />
         }
     };
 

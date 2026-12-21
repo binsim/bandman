@@ -1,8 +1,7 @@
 use super::song_save::{apply_saved_song, save_song_details};
 use crate::{
     components::{
-        edit_icon::EditIcon,
-        inline_edit::{focus_left_editor, pointer_outside},
+        dismissible::listen_dismiss, icons::EditIconButton, inline_edit::focus_left_editor,
     },
     models::WishlistItem,
 };
@@ -66,12 +65,14 @@ pub(super) fn SongTitleEditor(
             pending.set(false);
         });
     });
-    let outside_listener = window_event_listener(leptos::ev::pointerdown, move |event| {
-        if editing.get() && !pending.get() && pointer_outside(&event, form_ref) {
-            save.run(());
-        }
-    });
-    on_cleanup(move || outside_listener.remove());
+    listen_dismiss(
+        editing.into(),
+        form_ref,
+        save,
+        Callback::new(move |_| reset()),
+        None,
+        pending.into(),
+    );
 
     view! {
         <Show
@@ -85,19 +86,14 @@ pub(super) fn SongTitleEditor(
                         </Show>
                     </div>
                     <Show when=move || can_edit>
-                        <button
-                            class="wishlist-icon-button"
-                            type="button"
-                            aria-label=move || tr!("wishlist-edit-song-details")
-                            title=move || tr!("wishlist-edit-song-details")
-                            data-testid="wishlist-detail-edit"
-                            on:click=move |_| {
+                        <EditIconButton
+                            label=Signal::derive(move || tr!("wishlist-edit-song-details"))
+                            test_id="wishlist-detail-edit"
+                            on_click=Callback::new(move |_| {
                                 reset();
                                 editing.set(true);
-                            }
-                        >
-                            <EditIcon />
-                        </button>
+                            })
+                        />
                     </Show>
                 </div>
             }
