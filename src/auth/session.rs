@@ -108,7 +108,7 @@ pub async fn member_from_token(
     pool: &sqlx::PgPool,
     token: &str,
 ) -> Result<Option<crate::models::Member>, sqlx::Error> {
-    Ok(sqlx::query_as::<_, crate::models::Member>(
+    sqlx::query_as::<_, crate::models::Member>(
         r#"
         SELECT m.id, m.name, m.role, m.active, m.created_at, m.last_login
         FROM sessions s
@@ -120,7 +120,7 @@ pub async fn member_from_token(
     )
     .bind(sha256_hex(token))
     .fetch_optional(pool)
-    .await?)
+    .await
 }
 
 pub async fn member_from_session(
