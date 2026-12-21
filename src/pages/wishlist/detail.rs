@@ -1,8 +1,7 @@
 use super::{
     api::{wishlist_create_medley, wishlist_list},
-    detail_chrome::{WishlistDiscussionPanel, WishlistPdfPanel},
+    detail_chrome::{WishlistDiscussionPanel, WishlistPdfPanel, member_initial},
     labels_panel::WishlistLabelsPanel,
-    listing::PointerDragState,
     medley::WishlistSongPicker,
     medley_detail::{WishlistMedleyDetail, medley_error_message, medley_name_taken},
     modify_song::{DeleteConfirmationForm, wishlist_update_song_labels},
@@ -11,10 +10,7 @@ use super::{
     song_title_edit::SongTitleEditor,
     wishlist_feedback_form::WishlistFeedbackControl,
 };
-use crate::{
-    components::layout::PopupModal,
-    models::{Member, MemberRole, WishlistData, WishlistItem},
-};
+use crate::models::{Member, MemberRole, WishlistData, WishlistItem};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::{use_navigate, use_params_map};
@@ -44,7 +40,7 @@ fn WishlistDetailPage(is_medley: bool) -> impl IntoView {
     let wishlist = Resource::new(|| (), |_| async move { wishlist_list().await });
 
     view! {
-        <main class="wishlist-detail-page">
+        <div class="wishlist-detail-page">
             <Suspense fallback=|| view! {
                 <p class="muted">{move || tr!("wishlist-loading")}</p>
             }>
@@ -67,7 +63,7 @@ fn WishlistDetailPage(is_medley: bool) -> impl IntoView {
                     }.into_any(),
                 }}
             </Suspense>
-        </main>
+        </div>
     }
 }
 
@@ -81,12 +77,6 @@ fn WishlistDetailLoaded(
     let items = RwSignal::new(data.items);
     let metadata_options = RwSignal::new(data.metadata);
     provide_context(metadata_options);
-    let medley_management_active = RwSignal::new(false);
-    provide_context(medley_management_active);
-    provide_context(RwSignal::new(Option::<uuid::Uuid>::None));
-    provide_context(RwSignal::new(Vec::<uuid::Uuid>::new()));
-    provide_context(RwSignal::new(None::<uuid::Uuid>));
-    provide_context(RwSignal::new(None::<PointerDragState>));
     let navigate = use_navigate();
 
     let on_updated = Callback::new(move |updated: WishlistItem| {
@@ -136,9 +126,7 @@ fn WishlistDetailLoaded(
         let Some(initial_item) = items.get_untracked().into_iter().find(|item| item.id == id)
         else {
             return view! {
-                <main class="wishlist-detail-page">
-                    <p class="from-error" role="alert">{move || tr!("wishlist-detail-not-found")}</p>
-                </main>
+                <p class="from-error" role="alert">{move || tr!("wishlist-detail-not-found")}</p>
             }
             .into_any();
         };
@@ -238,13 +226,7 @@ fn WishlistDetailLoaded(
                 edit_pending.set(false);
             });
         });
-        let discussion_initial = member
-            .name
-            .chars()
-            .next()
-            .unwrap_or('B')
-            .to_uppercase()
-            .to_string();
+        let discussion_initial = member_initial(&member.name);
         let reviews_member = member.clone();
         view! {
             <a class="wishlist-detail-back" href="/wishlist">{move || tr!("wishlist-back-to-board")}</a>
@@ -336,7 +318,6 @@ fn WishlistDetailLoaded(
                             item
                             current_member=reviews_member.clone()
                             on_feedback_changed
-                            inline=true
                         />
                     </section>
                     <WishlistLabelsPanel
@@ -362,14 +343,12 @@ fn WishlistDetailLoaded(
                 </aside>
             </div>
             <Show when=move || confirm_delete.get()>
-                <PopupModal data_testid="edit-song-form">
-                    <DeleteConfirmationForm
-                        item_id=id
-                        item_name=item.get().title
-                        confirm_delete
-                        on_deleted
-                    />
-                </PopupModal>
+                <DeleteConfirmationForm
+                    item_id=id
+                    item_name=item.get().title
+                    confirm_delete
+                    on_deleted
+                />
             </Show>
         }
         .into_any()

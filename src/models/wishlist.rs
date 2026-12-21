@@ -1356,6 +1356,66 @@ impl WishlistItem {
         })
     }
 
+    pub async fn update_song_title(
+        pool: &PgPool,
+        item_id: Uuid,
+        member_id: Uuid,
+        is_admin: bool,
+        title: &str,
+        artist: Option<&str>,
+    ) -> Result<Self, WishlistError> {
+        let title = validate_title(title)?;
+        let artist = validate_artist(artist)?;
+        let allowed = sqlx::query_scalar::<_, bool>(
+            r#"
+            SELECT item.proposed_by = $2 OR $3 OR membership.medley_id IS NOT NULL
+            FROM wishlist_items AS item
+            LEFT JOIN wishlist_medley_items AS membership
+                ON membership.wishlist_item_id = item.id
+            WHERE item.id = $1
+            "#,
+        )
+        .bind(item_id)
+        .bind(member_id)
+        .bind(is_admin)
+        .fetch_optional(pool)
+        .await?;
+        let Some(allowed) = allowed else {
+            return Err(WishlistError::NotFound);
+        };
+        if !allowed {
+            return Err(WishlistError::EditForbidden);
+        }
+
+        let updated = sqlx::query_as::<_, Self>(
+            r#"
+            UPDATE wishlist_items
+            SET title = $1, artist = $2
+            WHERE id = $3
+            RETURNING id, proposed_by, title, artist, link, link_title, tempo, musical_key, targets,
+                category, proposed_by_name, created_at, song_category_id, NULL::TEXT AS song_category_name,
+                NULL::UUID AS medley_category_id, NULL::TEXT AS medley_category_name, NULL::UUID AS medley_id,
+                NULL::INTEGER AS medley_position, NULL::BIGINT AS medley_size,
+                NULL::UUID AS medley_created_by, NULL::TEXT AS medley_created_by_name, NULL::TEXT AS medley_name
+            "#,
+        )
+        .bind(&title)
+        .bind(&artist)
+        .bind(item_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(map_wishlist_unique_violation)?;
+        let Some(updated) = updated else {
+            return Err(WishlistError::NotFound);
+        };
+        let metadata = Self::song_metadata_assignment(pool, item_id).await?;
+        Ok(Self {
+            song_category: metadata.category,
+            labels: metadata.labels,
+            ..updated
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn create(
         pool: &PgPool,
@@ -2494,6 +2554,92 @@ mod tests {
         );
         assert_eq!(info_updated.tempo, Some(110));
         assert_eq!(info_updated.musical_key.as_deref(), Some("C major"));
+
+        assert!(matches!(
+            WishlistItem::update_song_title(
+                &pool,
+                item.id,
+                other_member.id,
+                false,
+                "Stolen title",
+                None,
+            )
+            .await,
+            Err(WishlistError::EditForbidden)
+        ));
+        let renamed = WishlistItem::update_song_title(
+            &pool,
+            item.id,
+            proposer.id,
+            false,
+            "Title only",
+            Some("Artist only"),
+        )
+        .await
+        .expect("proposer should be able to rename their song");
+        assert_eq!(renamed.title, "Title only");
+        assert_eq!(renamed.artist.as_deref(), Some("Artist only"));
+        assert_eq!(renamed.link.as_deref(), Some("https://example.com/info"));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn members_can_rename_songs_in_a_medley(pool: PgPool) {
+        let proposer = Member::create(
+            &pool,
+            &format!("Medley proposer {}", Uuid::new_v4()),
+            crate::models::MemberRole::Member,
+        )
+        .await
+        .expect("proposer should be created");
+        let other_member = Member::create(
+            &pool,
+            &format!("Medley editor {}", Uuid::new_v4()),
+            crate::models::MemberRole::Member,
+        )
+        .await
+        .expect("other member should be created");
+        let first = WishlistItem::create(
+            &pool,
+            "Medley title one",
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            proposer.id,
+            &proposer.name,
+        )
+        .await
+        .expect("first song should be created");
+        let second = WishlistItem::create(
+            &pool,
+            "Medley title two",
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            proposer.id,
+            &proposer.name,
+        )
+        .await
+        .expect("second song should be created");
+        WishlistItem::create_medley(&pool, &[first.id, second.id], "Rename medley", proposer.id)
+            .await
+            .expect("medley should be created");
+
+        let renamed = WishlistItem::update_song_title(
+            &pool,
+            first.id,
+            other_member.id,
+            false,
+            "Renamed medley song",
+            Some("New artist"),
+        )
+        .await
+        .expect("any member should be able to rename a song in a medley");
+        assert_eq!(renamed.title, "Renamed medley song");
+        assert_eq!(renamed.artist.as_deref(), Some("New artist"));
     }
 
     #[sqlx::test(migrations = "./migrations")]

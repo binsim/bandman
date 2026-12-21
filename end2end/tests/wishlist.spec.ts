@@ -1462,6 +1462,36 @@ test.describe("Wishlist", () => {
           "C major",
         );
 
+        const originalSongTitle = medleySongs[0].title;
+        const renamedSongTitle = `${originalSongTitle} renamed`;
+        await songInfo.getByTestId("wishlist-medley-song-edit").click();
+        const songEditForm = songInfo.getByTestId(
+          "wishlist-medley-song-edit-form",
+        );
+        await expect(songEditForm).toBeVisible();
+        await songEditForm.getByTestId("add-song-name").fill(renamedSongTitle);
+        await songEditForm.getByTestId("add-song-name").press("Escape");
+        await expect(songInfo.locator("h3")).toHaveText(originalSongTitle);
+        await songInfo.getByTestId("wishlist-medley-song-edit").click();
+        await songEditForm.getByTestId("add-song-name").fill(renamedSongTitle);
+        await page
+          .locator(".wishlist-medley-songs-panel header strong")
+          .click();
+        await expect(
+          medleyLine.locator(`[data-song-name="${renamedSongTitle}"] h3`),
+        ).toHaveText(renamedSongTitle);
+        const renamedSongInfo = medleyLine.locator(
+          `[data-song-name="${renamedSongTitle}"]`,
+        );
+        await renamedSongInfo.getByTestId("wishlist-medley-song-edit").click();
+        await renamedSongInfo
+          .getByTestId("add-song-name")
+          .fill(originalSongTitle);
+        await renamedSongInfo.getByTestId("add-song-name").press("Enter");
+        await expect(
+          medleyLine.locator(`[data-song-name="${originalSongTitle}"] h3`),
+        ).toHaveText(originalSongTitle);
+
         await medleyEditButton.click();
         await expect(medleySaveButton).toBeVisible();
         await expect(medleyCancelButton).toBeVisible();

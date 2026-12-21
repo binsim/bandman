@@ -1,13 +1,9 @@
-use leptos::prelude::*;
-
+use super::detail_chrome::member_initial;
 use crate::{
-    components::{
-        icons::EditIcon,
-        layout::PopupModal,
-        option_picker::{OptionPicker, SelectOption},
-    },
+    components::option_picker::{OptionPicker, SelectOption},
     models::{Member, WishlistCategory, WishlistFeedback, WishlistItem},
 };
+use leptos::prelude::*;
 use leptos_fluent::tr;
 
 pub fn category_label(category: WishlistCategory) -> String {
@@ -48,23 +44,13 @@ fn feedback_options(is_medley: bool, has_own_feedback: bool) -> Vec<SelectOption
     options
 }
 
-fn member_initial(name: &str) -> String {
-    name.chars()
-        .next()
-        .unwrap_or('B')
-        .to_uppercase()
-        .to_string()
-}
-
 #[component]
 pub fn WishlistFeedbackControl(
     item: RwSignal<WishlistItem>,
     current_member: Member,
     on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
-    #[prop(optional)] compact: bool,
-    #[prop(optional)] inline: bool,
     #[prop(optional)] expandable: bool,
-) -> AnyView {
+) -> impl IntoView {
     let initial_item = item.get_untracked();
     let is_medley = initial_item.medley_id.is_some();
     let member_id = current_member.id;
@@ -78,12 +64,6 @@ pub fn WishlistFeedbackControl(
     );
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
-    let feedback_open = RwSignal::new(false);
-    let close_feedback = Callback::new(move |_: ()| {
-        if !pending.get_untracked() {
-            feedback_open.set(false);
-        }
-    });
     let save_feedback = Callback::new(move |category_id: String| {
         if pending.get_untracked() {
             return;
@@ -108,98 +88,28 @@ pub fn WishlistFeedbackControl(
                         }
                     });
                     on_feedback_changed.run((item.get_untracked().id, feedback));
-                    feedback_open.set(false);
                 }
                 Err(message) => error.set(Some(message.to_string())),
             }
             pending.set(false);
         });
     });
-    if inline {
-        return view! {
-            <div class="wishlist-feedback-inline" data-testid="wishlist-feedback-popup">
-                <WishlistReviewList
-                    item
-                    member_id
-                    member_name=member_name.get_value()
-                    is_medley
-                    selected
-                    pending
-                    error
-                    on_select=save_feedback
-                    expandable=expandable
-                />
-            </div>
-        }
-        .into_any();
-    }
 
     view! {
-        <div class="wishlist-feedback-details" class:is-open=move || feedback_open.get()>
-            <button
-                class="wishlist-feedback-toggle"
-                class:is-compact=compact
-                type="button"
-                aria-label=move || {
-                    if compact {
-                        tr!("wishlist-feedback-edit")
-                    } else {
-                        tr!("wishlist-feedback-summary", {"count" => item.get().feedback.len().to_string()})
-                    }
-                }
-                title=move || if compact { tr!("wishlist-feedback-edit") } else { String::new() }
-                aria-expanded=move || feedback_open.get().to_string()
-                on:click=move |_| feedback_open.update(|open| *open = !*open)
-                data-testid="wishliste-feedback-edit"
-            >
-                {if compact {
-                    view! {
-                        <EditIcon />
-                    }
-                    .into_any()
-                } else {
-                    view! {
-                        {move || tr!("wishlist-feedback-summary", {"count" => item.get().feedback.len().to_string()})}
-                    }
-                    .into_any()
-                }}
-            </button>
-            <Show when=move || feedback_open.get()>
-                <PopupModal data_testid="wishlist-feedback-popup">
-                    <button
-                        class="wishlist-edit-backdrop"
-                        type="button"
-                        aria-label=move || tr!("wishlist-feedback-close")
-                        on:click=move |_| close_feedback.run(())
-                        disabled=move || pending.get()
-                    ></button>
-                    <div
-                        class="wishlist-feedback-content popup-modal-panel"
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label=move || tr!("wishlist-feedback-label")
-                        on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                            if event.key() == "Escape" {
-                                close_feedback.run(());
-                            }
-                        }
-                    >
-                        <WishlistReviewList
-                            item
-                            member_id
-                            member_name=member_name.get_value()
-                            is_medley
-                            selected
-                            pending
-                            error
-                            on_select=save_feedback
-                        />
-                    </div>
-                </PopupModal>
-            </Show>
+        <div class="wishlist-feedback-inline" data-testid="wishlist-feedback-popup">
+            <WishlistReviewList
+                item
+                member_id
+                member_name=member_name.get_value()
+                is_medley
+                selected
+                pending
+                error
+                on_select=save_feedback
+                expandable=expandable
+            />
         </div>
     }
-    .into_any()
 }
 
 #[component]

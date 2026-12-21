@@ -5,9 +5,7 @@ use super::{
     modify_song::CreateSong,
     wishlist_feedback_form::category_label,
 };
-use crate::models::{
-    Member, SongMetadataAssignment, SongMetadataOptions, WishlistFeedback, WishlistItem,
-};
+use crate::models::{Member, SongMetadataAssignment, SongMetadataOptions, WishlistItem};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
@@ -400,19 +398,6 @@ fn WishlistItemList(
     on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
     on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
 ) -> AnyView {
-    let on_feedback_changed = Callback::new(
-        move |(item_id, feedback): (uuid::Uuid, Option<WishlistFeedback>)| {
-            items.update(|items| {
-                if let Some(item) = items.iter_mut().find(|item| item.id == item_id) {
-                    item.feedback
-                        .retain(|existing| existing.member_id != current_member.id);
-                    if let Some(feedback) = feedback {
-                        item.feedback.push(feedback);
-                    }
-                }
-            });
-        },
-    );
     view! {
         <For
             each=move || entries.get()
@@ -427,7 +412,6 @@ fn WishlistItemList(
                         medley_pending
                         on_remove_medley_item
                         on_move_medley_item
-                        on_feedback_changed
                     />
                 }.into_any()
             }
@@ -445,7 +429,6 @@ fn WishlistListEntry(
     medley_pending: RwSignal<bool>,
     on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
     on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
-    on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
 ) -> AnyView {
     match entry {
         WishlistDisplayEntry::Song(item) => view! {
@@ -454,7 +437,6 @@ fn WishlistListEntry(
                 current_member
                 selecting_medley
                 medley_pending
-                on_feedback_changed
                 on_remove_medley_item
                 on_move_medley_item
                 can_manage_medley=false
@@ -478,7 +460,6 @@ pub(super) fn WishlistListItem(
     current_member: Member,
     selecting_medley: RwSignal<bool>,
     medley_pending: RwSignal<bool>,
-    on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
     on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
     on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
     can_manage_medley: bool,
@@ -512,7 +493,6 @@ pub(super) fn WishlistListItem(
             <WishlistRow
                 item
                 current_member
-                on_feedback_changed
             />
             <Show when=move || grouped && can_manage_medley>
                 <div class="wishlist-medley-order-controls">
@@ -566,12 +546,7 @@ pub(super) fn WishlistListItem(
 }
 
 #[component]
-pub(super) fn WishlistRow(
-    item: WishlistItem,
-    current_member: Member,
-    on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
-) -> AnyView {
-    let _ = on_feedback_changed;
+pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView {
     let item = RwSignal::new(item);
     let item_id = item.get_untracked().id;
 

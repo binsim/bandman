@@ -39,6 +39,45 @@ fn category_name(category: &Option<SongCategory>) -> String {
 }
 
 #[component]
+fn WishlistCategoryPanel(
+    selected_id: Signal<String>,
+    trigger_label: Signal<String>,
+    pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    on_select: Callback<String>,
+) -> impl IntoView {
+    let options = expect_context::<RwSignal<SongMetadataOptions>>();
+    let select_options = Signal::derive(move || category_options(&options.get()));
+    let select = Callback::new(move |category_id: String| {
+        if pending.get() {
+            return;
+        }
+        error.set(None);
+        on_select.run(category_id);
+    });
+
+    view! {
+        <section class="wishlist-issue-sidebar-section wishlist-song-category-panel" data-testid="wishlist-song-category-panel">
+            <header>
+                <h2>{move || tr!("wishlist-song-category")}</h2>
+            </header>
+            <OptionPicker
+                options=select_options
+                selected_id
+                disabled=Signal::derive(move || pending.get())
+                on_select=select
+                trigger_label
+                trigger_test_id="wishlist-detail-category"
+                quiet=true
+            />
+            <Show when=move || error.get().is_some()>
+                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
+            </Show>
+        </section>
+    }
+}
+
+#[component]
 pub(super) fn SongCategoryField(
     item: RwSignal<WishlistItem>,
     pending: RwSignal<bool>,
@@ -46,7 +85,6 @@ pub(super) fn SongCategoryField(
 ) -> impl IntoView {
     let options = expect_context::<RwSignal<SongMetadataOptions>>();
     let error = RwSignal::new(Option::<String>::None);
-    let select_options = Signal::derive(move || category_options(&options.get()));
     let selected_id = Signal::derive(move || {
         item.get()
             .song_category
@@ -55,11 +93,7 @@ pub(super) fn SongCategoryField(
     });
     let trigger_label = Signal::derive(move || category_name(&item.get().song_category));
     let on_select = Callback::new(move |category_id: String| {
-        if pending.get() {
-            return;
-        }
         pending.set(true);
-        error.set(None);
         let parsed = uuid::Uuid::parse_str(&category_id).ok();
         let item_id = item.get_untracked().id;
         leptos::task::spawn_local(async move {
@@ -76,23 +110,7 @@ pub(super) fn SongCategoryField(
     });
 
     view! {
-        <section class="wishlist-issue-sidebar-section wishlist-song-category-panel" data-testid="wishlist-song-category-panel">
-            <header>
-                <h2>{move || tr!("wishlist-song-category")}</h2>
-            </header>
-            <OptionPicker
-                options=select_options
-                selected_id
-                disabled=Signal::derive(move || pending.get())
-                on_select
-                trigger_label
-                trigger_test_id="wishlist-detail-category"
-                quiet=true
-            />
-            <Show when=move || error.get().is_some()>
-                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-            </Show>
-        </section>
+        <WishlistCategoryPanel selected_id trigger_label pending error on_select/>
     }
 }
 
@@ -113,7 +131,6 @@ pub(super) fn MedleyCategoryField(
         songs.sort_by_key(|item| item.medley_position);
         songs
     });
-    let select_options = Signal::derive(move || category_options(&options.get()));
     let selected_id = Signal::derive(move || {
         songs
             .get()
@@ -134,14 +151,10 @@ pub(super) fn MedleyCategoryField(
         )
     });
     let on_select = Callback::new(move |category_id: String| {
-        if pending.get() {
-            return;
-        }
         let Some(item_id) = songs.get_untracked().first().map(|item| item.id) else {
             return;
         };
         pending.set(true);
-        error.set(None);
         let parsed = uuid::Uuid::parse_str(&category_id).ok();
         leptos::task::spawn_local(async move {
             match wishlist_move_category(item_id, parsed).await {
@@ -164,22 +177,6 @@ pub(super) fn MedleyCategoryField(
     });
 
     view! {
-        <section class="wishlist-issue-sidebar-section wishlist-song-category-panel" data-testid="wishlist-song-category-panel">
-            <header>
-                <h2>{move || tr!("wishlist-song-category")}</h2>
-            </header>
-            <OptionPicker
-                options=select_options
-                selected_id
-                disabled=Signal::derive(move || pending.get())
-                on_select
-                trigger_label
-                trigger_test_id="wishlist-detail-category"
-                quiet=true
-            />
-            <Show when=move || error.get().is_some()>
-                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-            </Show>
-        </section>
+        <WishlistCategoryPanel selected_id trigger_label pending error on_select/>
     }
 }

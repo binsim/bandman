@@ -1,53 +1,35 @@
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+use super::medley_song_drag::{queue_microtask, song_drag_generation};
 use super::{
     api::{
         wishlist_disband_medley, wishlist_list, wishlist_rename_medley, wishlist_update_medley,
         wishlist_update_medley_labels,
     },
-    detail_chrome::{WishlistDiscussionPanel, WishlistPdfPanel},
+    detail_chrome::{
+        ConfirmDeleteDialog, WishlistDiscussionPanel, WishlistPdfPanel, member_initial,
+    },
     grouping::sort_wishlist_items,
     labels_panel::WishlistLabelsPanel,
     medley::{MedleyNewSongForm, WishlistSongPicker},
+    medley_song_drag::{
+        animate_song_reorder, bump_song_drag_generation, clear_song_row_shifts,
+        dragged_song_insert_index, move_song, move_song_to_index, song_row_origin, song_row_tops,
+        update_dragged_preview,
+    },
     song_category::MedleyCategoryField,
     song_information::SongInformationPanel,
+    song_title_edit::SongTitleEditor,
     wishlist_feedback_form::WishlistFeedbackControl,
 };
 use crate::{
     components::{
         dismissible::listen_dismiss, icons::EditIconButton, inline_edit::focus_first_field,
-        layout::PopupModal,
     },
     models::{Member, MemberRole, SongMetadataSelection, WishlistFeedback, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-use std::cell::Cell;
-
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-thread_local! {
-    static SONG_DRAG_GENERATION: Cell<u32> = const { Cell::new(0) };
-}
-
-fn bump_song_drag_generation() -> u32 {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        SONG_DRAG_GENERATION.with(|generation| {
-            let next = generation.get().wrapping_add(1);
-            generation.set(next);
-            next
-        })
-    }
-    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-    {
-        0
-    }
-}
-
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn song_drag_generation() -> u32 {
-    SONG_DRAG_GENERATION.with(Cell::get)
-}
 
 fn medley_songs(items: &[WishlistItem], medley_id: uuid::Uuid) -> Vec<WishlistItem> {
     let mut songs: Vec<_> = items
@@ -57,302 +39,6 @@ fn medley_songs(items: &[WishlistItem], medley_id: uuid::Uuid) -> Vec<WishlistIt
         .collect();
     songs.sort_by_key(|item| item.medley_position);
     songs
-}
-
-fn move_song(ids: &mut [uuid::Uuid], song_id: uuid::Uuid, delta: isize) {
-    let Some(index) = ids.iter().position(|id| *id == song_id) else {
-        return;
-    };
-    let target = index as isize + delta;
-    if target < 0 || target >= ids.len() as isize {
-        return;
-    }
-    ids.swap(index, target as usize);
-}
-
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn layout_origin(element: &web_sys::HtmlElement) -> (i32, i32) {
-    use wasm_bindgen::JsCast;
-
-    let mut x = 0;
-    let mut y = 0;
-    let mut current = Some(element.clone());
-    while let Some(node) = current {
-        x += node.offset_left();
-        y += node.offset_top();
-        current = node
-            .offset_parent()
-            .and_then(|parent| parent.dyn_into::<web_sys::HtmlElement>().ok());
-    }
-    if let Some(window) = web_sys::window() {
-        x -= window.scroll_x().unwrap_or(0.0) as i32;
-        y -= window.scroll_y().unwrap_or(0.0) as i32;
-    }
-    (x, y)
-}
-
-fn song_row_origin(song_id: uuid::Uuid) -> Option<(i32, i32)> {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        use wasm_bindgen::JsCast;
-
-        let document = web_sys::window()?.document()?;
-        let row = document
-            .query_selector(&format!("[data-medley-edit-song-id=\"{song_id}\"]"))
-            .ok()
-            .flatten()?
-            .dyn_into::<web_sys::HtmlElement>()
-            .ok()?;
-        Some(layout_origin(&row))
-    }
-    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-    {
-        let _ = song_id;
-        None
-    }
-}
-
-fn dragged_song_insert_index(y: i32, dragging: uuid::Uuid) -> Option<usize> {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        let document = web_sys::window()?.document()?;
-        let list = document
-            .query_selector(".wishlist-medley-edit-list")
-            .ok()
-            .flatten()?;
-        let mut insert_index = 0;
-        let mut child = list.first_element_child();
-        let pointer_y = f64::from(y);
-        use wasm_bindgen::JsCast;
-        while let Some(row) = child {
-            child = row.next_element_sibling();
-            let Some(song_id) = row
-                .get_attribute("data-medley-edit-song-id")
-                .and_then(|value| uuid::Uuid::parse_str(&value).ok())
-            else {
-                continue;
-            };
-            if song_id == dragging {
-                continue;
-            }
-            let row = row.dyn_into::<web_sys::HtmlElement>().ok()?;
-            let (_, top) = layout_origin(&row);
-            if pointer_y > f64::from(top) + f64::from(row.offset_height()) / 2.0 {
-                insert_index += 1;
-            }
-        }
-        Some(insert_index)
-    }
-    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-    {
-        let _ = (y, dragging);
-        None
-    }
-}
-
-fn move_song_to_index(ids: &mut Vec<uuid::Uuid>, song_id: uuid::Uuid, to_index: usize) {
-    let Some(from_index) = ids.iter().position(|id| *id == song_id) else {
-        return;
-    };
-    if from_index == to_index {
-        return;
-    }
-    let song_id = ids.remove(from_index);
-    ids.insert(to_index.min(ids.len()), song_id);
-}
-
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn song_row_layout_top(song_id: uuid::Uuid) -> Option<f64> {
-    song_row_origin(song_id).map(|(_, top)| f64::from(top))
-}
-
-fn song_row_tops() -> Vec<(uuid::Uuid, f64)> {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-            return Vec::new();
-        };
-        let Some(list) = document
-            .query_selector(".wishlist-medley-edit-list")
-            .ok()
-            .flatten()
-        else {
-            return Vec::new();
-        };
-        let mut tops = Vec::new();
-        let mut child = list.first_element_child();
-        while let Some(row) = child {
-            child = row.next_element_sibling();
-            let Some(song_id) = row
-                .get_attribute("data-medley-edit-song-id")
-                .and_then(|value| uuid::Uuid::parse_str(&value).ok())
-            else {
-                continue;
-            };
-            tops.push((song_id, row.get_bounding_client_rect().top()));
-        }
-        tops
-    }
-    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-    {
-        Vec::new()
-    }
-}
-
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn prefers_reduced_motion() -> bool {
-    web_sys::window()
-        .and_then(|window| {
-            window
-                .match_media("(prefers-reduced-motion: reduce)")
-                .ok()
-                .flatten()
-        })
-        .is_some_and(|media| media.matches())
-}
-
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn set_song_row_shift(song_id: uuid::Uuid, shift: f64, animate: bool) {
-    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-        return;
-    };
-    let Some(row) = document
-        .query_selector(&format!("[data-medley-edit-song-id=\"{song_id}\"]"))
-        .ok()
-        .flatten()
-    else {
-        return;
-    };
-    if row.class_list().contains("is-pointer-dragging") {
-        return;
-    }
-    if animate {
-        let _ = row.set_attribute(
-            "style",
-            &format!(
-                "transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1); transform: translate3d(0, {shift}px, 0);"
-            ),
-        );
-    } else {
-        let _ = row.set_attribute(
-            "style",
-            &format!("transition: none; transform: translate3d(0, {shift}px, 0);"),
-        );
-    }
-}
-
-fn clear_song_row_shifts() {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-            return;
-        };
-        let Some(list) = document
-            .query_selector(".wishlist-medley-edit-list")
-            .ok()
-            .flatten()
-        else {
-            return;
-        };
-        let mut child = list.first_element_child();
-        while let Some(row) = child {
-            child = row.next_element_sibling();
-            let _ = row.remove_attribute("style");
-        }
-    }
-}
-
-fn update_dragged_preview(song_id: uuid::Uuid, pointer_y: i32, grab_y: i32) {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        let Some(document) = web_sys::window().and_then(|window| window.document()) else {
-            return;
-        };
-        let Some(row) = document
-            .query_selector(&format!("[data-medley-edit-song-id=\"{song_id}\"]"))
-            .ok()
-            .flatten()
-        else {
-            return;
-        };
-        let Some((_, origin_y)) = song_row_origin(song_id) else {
-            return;
-        };
-        let _ = row.set_attribute(
-            "style",
-            &format!(
-                "transform: translate3d(0, {}px, 0);",
-                pointer_y - grab_y - origin_y
-            ),
-        );
-    }
-    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-    {
-        let _ = (song_id, pointer_y, grab_y);
-    }
-}
-
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn queue_microtask(callback: impl FnOnce() + 'static) {
-    use wasm_bindgen::JsCast;
-
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    let callback = wasm_bindgen::closure::Closure::once_into_js(callback);
-    window.queue_microtask(callback.unchecked_ref());
-}
-
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn request_animation_frame(callback: impl FnOnce() + 'static) {
-    use wasm_bindgen::JsCast;
-
-    let Some(window) = web_sys::window() else {
-        return;
-    };
-    let callback = wasm_bindgen::closure::Closure::once_into_js(callback);
-    let _ = window.request_animation_frame(callback.unchecked_ref());
-}
-
-fn animate_song_reorder(previous: Vec<(uuid::Uuid, f64)>, dragging: Option<uuid::Uuid>) {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        if previous.is_empty() || prefers_reduced_motion() {
-            return;
-        }
-        let generation = song_drag_generation();
-        queue_microtask(move || {
-            if song_drag_generation() != generation {
-                return;
-            }
-            let mut moved = Vec::new();
-            for (song_id, old_top) in previous {
-                if dragging == Some(song_id) {
-                    continue;
-                }
-                let Some(new_top) = song_row_layout_top(song_id) else {
-                    continue;
-                };
-                let delta = old_top - new_top;
-                if delta.abs() > 0.5 {
-                    set_song_row_shift(song_id, delta, false);
-                    moved.push(song_id);
-                }
-            }
-            request_animation_frame(move || {
-                if song_drag_generation() != generation {
-                    return;
-                }
-                for song_id in moved {
-                    set_song_row_shift(song_id, 0.0, true);
-                }
-            });
-        });
-    }
-    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-    {
-        let _ = (previous, dragging);
-    }
 }
 
 #[component]
@@ -388,13 +74,7 @@ pub(super) fn WishlistMedleyDetail(
     let confirm_disband = RwSignal::new(false);
     let navigate = use_navigate();
     let member_store = StoredValue::new(member.clone());
-    let discussion_initial = member
-        .name
-        .chars()
-        .next()
-        .unwrap_or('B')
-        .to_uppercase()
-        .to_string();
+    let discussion_initial = member_initial(&member.name);
     let feedback_member_id = member.id;
     let on_feedback_changed = Callback::new(
         move |(item_id, feedback): (uuid::Uuid, Option<WishlistFeedback>)| {
@@ -517,41 +197,21 @@ pub(super) fn WishlistMedleyDetail(
             </aside>
         </div>
         <Show when=move || confirm_disband.get()>
-            <PopupModal data_testid="medley-delete-confirmation">
-                <div class="admin-delete-backdrop">
-                    <section
-                        class="admin-delete-dialog"
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label=move || tr!("wishlist-medley-disband-title")
-                    >
-                        <div class="admin-delete-dialog-content">
-                            <h2>{move || tr!("wishlist-medley-disband-title")}</h2>
-                            <p>{move || tr!("wishlist-medley-disband-confirm", {"name" => medley_name.get()})}</p>
-                            <div class="admin-delete-dialog-actions">
-                                <button
-                                    class="btn btn-ghost btn-danger btn-sm"
-                                    type="button"
-                                    on:click=move |_| disband.run(())
-                                    disabled=move || pending.get()
-                                    data-testid="medley-confirm-delete-button"
-                                >
-                                    {move || tr!("wishlist-medley-disband")}
-                                </button>
-                                <button
-                                    class="btn btn-ghost btn-sm"
-                                    type="button"
-                                    on:click=move |_| confirm_disband.set(false)
-                                    disabled=move || pending.get()
-                                    data-testid="medley-cancel-delete-button"
-                                >
-                                    {move || tr!("admin-cancel")}
-                                </button>
-                            </div>
-                        </div>
-                    </section>
-                </div>
-            </PopupModal>
+            <ConfirmDeleteDialog
+                popup_test_id="medley-delete-confirmation"
+                dialog_test_id="medley-delete-confirmation-dialog"
+                title=Signal::derive(move || tr!("wishlist-medley-disband-title").to_string())
+                message=Signal::derive(move || {
+                    tr!("wishlist-medley-disband-confirm", {"name" => medley_name.get()}).to_string()
+                })
+                confirm_label=Signal::derive(move || tr!("wishlist-medley-disband").to_string())
+                confirm_test_id="medley-confirm-delete-button"
+                cancel_test_id="medley-cancel-delete-button"
+                pending=pending.into()
+                error=error.into()
+                on_confirm=disband
+                on_cancel=Callback::new(move |_| confirm_disband.set(false))
+            />
         </Show>
     }
 }
@@ -684,9 +344,6 @@ fn MedleySongEntry(
     on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
 ) -> impl IntoView {
     let song_id = item.id;
-    let title = item.title.clone();
-    let artist = item.artist.clone();
-    let show_artist = artist.clone();
     let song = RwSignal::new(item);
     Effect::new(move |_| {
         if let Some(updated) = items.get().into_iter().find(|entry| entry.id == song_id) {
@@ -694,32 +351,31 @@ fn MedleySongEntry(
         }
     });
     let info_pending = RwSignal::new(false);
-    let on_info_updated = Callback::new(move |mut updated: WishlistItem| {
+    let title_editing = RwSignal::new(false);
+    let on_info_updated = Callback::new(move |updated: WishlistItem| {
         items.update(|items| {
             if let Some(item) = items.iter_mut().find(|item| item.id == updated.id) {
-                updated.medley_id = item.medley_id;
-                updated.medley_position = item.medley_position;
-                updated.medley_size = item.medley_size;
-                updated.medley_created_by_id = item.medley_created_by_id;
-                updated.medley_created_by = item.medley_created_by.clone();
-                updated.medley_name = item.medley_name.clone();
-                updated.medley_category = item.medley_category.clone();
-                updated.medley_labels = item.medley_labels.clone();
-                updated.feedback = item.feedback.clone();
                 *item = updated;
             }
         });
     });
     view! {
-        <li class="wishlist-medley-detail-song" data-song-name=title.clone()>
+        <li
+            class="wishlist-medley-detail-song"
+            data-song-name=move || song.get().title
+        >
             <div class="wishlist-medley-detail-song-heading">
                 <span class="wishlist-medley-song-number">
                     {move || song.get().medley_position.unwrap_or_default() + 1}
                 </span>
-                <h3>{title.clone()}</h3>
-                <Show when=move || show_artist.is_some()>
-                    <span class="wishlist-artist">{artist.clone()}</span>
-                </Show>
+                <SongTitleEditor
+                    item=song
+                    can_edit=true
+                    editing=title_editing
+                    pending=info_pending
+                    on_updated=on_info_updated
+                    compact=true
+                />
             </div>
             <SongInformationPanel
                 item=song
@@ -732,7 +388,6 @@ fn MedleySongEntry(
                 item=song
                 current_member
                 on_feedback_changed
-                inline=true
                 expandable=true
             />
         </li>
@@ -1195,26 +850,4 @@ pub(super) fn medley_name_taken(
                 .as_deref()
                 .is_some_and(|existing| existing.trim().eq_ignore_ascii_case(name))
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::move_song_to_index;
-
-    #[test]
-    fn move_song_to_index_can_return_to_the_middle() {
-        let first = uuid::Uuid::from_u128(1);
-        let second = uuid::Uuid::from_u128(2);
-        let third = uuid::Uuid::from_u128(3);
-        let mut ids = vec![first, second, third];
-
-        move_song_to_index(&mut ids, first, 1);
-        assert_eq!(ids, vec![second, first, third]);
-
-        move_song_to_index(&mut ids, first, 2);
-        assert_eq!(ids, vec![second, third, first]);
-
-        move_song_to_index(&mut ids, first, 1);
-        assert_eq!(ids, vec![second, first, third]);
-    }
 }

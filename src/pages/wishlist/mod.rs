@@ -7,6 +7,7 @@ mod labels_panel;
 mod listing;
 mod medley;
 mod medley_detail;
+mod medley_song_drag;
 mod metadata;
 mod modify_song;
 mod page;

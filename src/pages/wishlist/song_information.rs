@@ -61,8 +61,8 @@ pub(super) fn SongInformationPanel(
             match save_song_information(&current, link.get(), tempo.get(), musical_key.get()).await
             {
                 Ok(updated) => {
-                    apply_saved_song(item, updated.clone());
-                    on_updated.run(updated);
+                    apply_saved_song(item, updated);
+                    on_updated.run(item.get_untracked());
                     close_editors();
                 }
                 Err(message) => error.set(Some(message.to_string())),

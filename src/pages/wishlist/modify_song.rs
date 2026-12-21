@@ -7,7 +7,7 @@ use crate::models::WISHLIST_MUSICAL_KEYS;
 use crate::models::{WishlistCategory, WishlistSongDetails};
 use crate::{
     components::layout::PopupModal,
-    models::{SongMetadataAssignment, SongMetadataOptions, SongMetadataSelection, WishlistItem},
+    models::{SongMetadataAssignment, SongMetadataOptions, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -117,34 +117,21 @@ pub(super) async fn wishlist_update_song_information(
     .map_err(|error| ServerFnError::new(error.to_string()))
 }
 
-#[server(WishlistUpdate, "/api")]
-pub(super) async fn wishlist_update(
+#[server(WishlistUpdateSongTitle, "/api")]
+pub(super) async fn wishlist_update_song_title(
     item_id: uuid::Uuid,
     title: String,
     artist: String,
-    link: String,
-    tempo: String,
-    musical_key: String,
-    metadata: Option<SongMetadataSelection>,
 ) -> Result<WishlistItem, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
-    let link_title = resolve_link_title(&link).await;
-    let tempo = parse_wishlist_tempo(&tempo)?;
-    WishlistItem::update_details_with_song_metadata(
+    WishlistItem::update_song_title(
         &pool,
         item_id,
         member.id,
         member.role == crate::models::MemberRole::Admin,
-        WishlistSongDetails {
-            title: &title,
-            artist: Some(&artist),
-            link: Some(&link),
-            link_title: link_title.as_deref(),
-            tempo,
-            musical_key: Some(&musical_key),
-        },
-        metadata.unwrap_or_default(),
+        &title,
+        Some(&artist),
     )
     .await
     .map_err(|error| ServerFnError::new(error.to_string()))
@@ -314,51 +301,28 @@ pub fn DeleteConfirmationForm(
     };
 
     view! {
-        <div class="admin-delete-backdrop" data-testid="delete-confirmation-popup">
-            <section
-                class="admin-delete-dialog"
-                role="dialog"
-                aria-modal="true"
-                aria-label=move || tr!("wishlist-delete-title")
-                on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                    if event.key() == "Escape" && !pending.get() {
-                        confirm_delete.set(false);
-                    }
+        <super::detail_chrome::ConfirmDeleteDialog
+            popup_test_id="edit-song-form"
+            dialog_test_id="delete-confirmation-popup"
+            title=Signal::derive(move || tr!("wishlist-delete-title").to_string())
+            message=Signal::derive({
+                let item_name = item_name.clone();
+                move || tr!("wishlist-confirm-delete", {"name" => item_name.clone()}).to_string()
+            })
+            confirm_label=Signal::derive(move || {
+                if pending.get() {
+                    tr!("wishlist-deleting").to_string()
+                } else {
+                    tr!("wishlist-delete").to_string()
                 }
-            >
-                <div class="admin-delete-dialog-content">
-                    <h2>{move || tr!("wishlist-delete-title")}</h2>
-                    <p>{move || tr!("wishlist-confirm-delete", {"name" => item_name.clone()})}</p>
-                    <Show when=move || error.get().is_some()>
-                        <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-                    </Show>
-                    <div class="admin-delete-dialog-actions">
-                        <button
-                            class="btn btn-ghost btn-danger btn-sm"
-                            type="button"
-                            data-testid="wishlist-confirm-delete"
-                            on:click=delete_item
-                            disabled=move || pending.get()
-                        >
-                            {move || if pending.get() {
-                                tr!("wishlist-deleting")
-                            } else {
-                                tr!("wishlist-delete")
-                            }}
-                        </button>
-                        <button
-                            class="btn btn-ghost btn-sm"
-                            type="button"
-                            data-testid="wishlist-cancel-delete"
-                            on:click=move |_| confirm_delete.set(false)
-                            disabled=move || pending.get()
-                        >
-                            {move || tr!("admin-cancel")}
-                        </button>
-                    </div>
-                </div>
-            </section>
-        </div>
+            })
+            confirm_test_id="wishlist-confirm-delete"
+            cancel_test_id="wishlist-cancel-delete"
+            pending=pending.into()
+            error=error.into()
+            on_confirm=Callback::new(move |_| delete_item(()))
+            on_cancel=Callback::new(move |_| confirm_delete.set(false))
+        />
     }
 }
 
