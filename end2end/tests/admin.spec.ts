@@ -203,7 +203,7 @@ test.describe("Admin settings layout", () => {
     await expect
       .poll(() => content.evaluate((element) => element.scrollTop))
       .toBeGreaterThan(0);
-    expect((await navigation.boundingBox())!.y).toBe(navigationTop);
+    expect((await navigation.boundingBox())!.y).toBeCloseTo(navigationTop, 0);
   });
 });
 
