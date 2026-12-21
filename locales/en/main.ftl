@@ -21,17 +21,40 @@ home-lead = Manage wishes, rehearsal plans, and the live program — together.
 
 ## Login
 login-eyebrow = Bandman
-login-title = Who are you?
-login-lead = Pick your name to join the session. No password needed.
-login-name-label = Member
-login-placeholder = Select your name…
-login-submit = Continue
+login-title = Sign in
+login-lead = Sign in with your name and password.
+login-name-label = Name
+login-password-label = Password
+login-submit = Sign in
 login-submitting = Signing in…
-login-loading = Loading members…
-login-load-error = Could not load members. Is the database running?
-login-empty = No active members yet. Ask an admin to add someone.
-login-error-empty = Please choose your name.
-login-error-generic = Login failed. Try again.
+login-error-empty = Enter your name and password.
+login-error-generic = Name or password is incorrect.
+
+## Setup link
+setup-title = Choose a password
+setup-loading = Checking link…
+setup-greeting = Hello { $name }, please choose a password.
+setup-password-label = New password
+setup-confirm-label = Repeat password
+setup-submit = Save password
+setup-submitting = Saving…
+setup-invalid = This setup link is invalid or has expired.
+setup-mismatch = The passwords do not match.
+setup-too-short = Use 10 to 128 characters.
+setup-error-generic = The password could not be saved. Try again.
+
+## Account
+account-menu = Change password
+account-password-title = Change password
+account-password-lead = Your other sessions will be signed out.
+account-current-label = Current password
+account-new-label = New password
+account-confirm-label = Repeat new password
+account-password-submit = Change password
+account-password-submitting = Saving…
+account-password-success = Password changed. Other sessions were signed out.
+account-error-current = The current password is incorrect.
+account-error-generic = The password could not be changed. Try again.
 
 ## Stubs
 stub-coming-soon = This page is not built yet.
@@ -71,6 +94,10 @@ admin-delete-title = Delete member?
 admin-confirm-delete = Permanently delete { $name }?
 admin-cancel = Cancel
 admin-error-role = Select a valid role.
+admin-setup-link = Setup link
+admin-setup-link-hint = Send this link to the member personally. It works once and expires after 48 hours. Existing sessions are signed out.
+admin-setup-link-copy = Copy
+admin-setup-link-copied = Copied
 
 ## Wishlist
 wishlist-eyebrow = For the next set

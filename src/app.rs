@@ -1,14 +1,14 @@
 use crate::components::layout::AppShell;
 use crate::components::theme::{ThemeRoot, provide_theme};
 use crate::pages::{
-    admin::AdminPage, finance::FinancePage, login::LoginPage, plan::PlanPage, program::ProgramPage,
-    wishlist::WishlistPage,
+    account::ChangePasswordPage, admin::AdminPage, finance::FinancePage, login::LoginPage,
+    plan::PlanPage, program::ProgramPage, setup::SetupPage, wishlist::WishlistPage,
 };
 use leptos::prelude::*;
 use leptos_fluent::{I18n, leptos_fluent};
 use leptos_meta::{MetaTags, Title, provide_meta_context};
 use leptos_router::{
-    StaticSegment,
+    ParamSegment, StaticSegment,
     components::{Route, Router, Routes},
 };
 
@@ -86,6 +86,9 @@ pub fn App() -> impl IntoView {
                         }>
                             <Route path=StaticSegment("") view=ProgramPage/>
                             <Route path=StaticSegment("login") view=LoginPage/>
+                            <Route path=StaticSegment("setup") view=SetupPage/>
+                            <Route path=(StaticSegment("setup"), ParamSegment("token")) view=SetupPage/>
+                            <Route path=(StaticSegment("account"), StaticSegment("password")) view=ChangePasswordPage/>
                             <Route path=StaticSegment("wishlist") view=WishlistPage/>
                             <Route path=StaticSegment("plan") view=PlanPage/>
                             <Route path=StaticSegment("finance") view=FinancePage/>

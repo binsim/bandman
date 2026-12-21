@@ -24,6 +24,12 @@ async fn main() {
     let pool = connect_and_migrate()
         .await
         .expect("failed to connect to database or run migrations");
+    tokio::task::spawn_blocking(bandman::auth::warm_password_hasher)
+        .await
+        .expect("password hasher failed to start");
+    if let Err(error) = bandman::auth::bootstrap_admin(&pool).await {
+        panic!("Admin bootstrap failed: {error}");
+    }
 
     let state = AppState {
         leptos_options: leptos_options.clone(),
@@ -38,6 +44,23 @@ async fn main() {
             move || shell(leptos_options.clone())
         })
         .fallback(leptos_axum::file_and_error_handler::<AppState, _>(shell))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::X_FRAME_OPTIONS,
+            axum::http::HeaderValue::from_static("DENY"),
+        ))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::CONTENT_SECURITY_POLICY,
+            axum::http::HeaderValue::from_static("frame-ancestors 'none'"),
+        ))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::X_CONTENT_TYPE_OPTIONS,
+            axum::http::HeaderValue::from_static("nosniff"),
+        ))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::REFERRER_POLICY,
+            axum::http::HeaderValue::from_static("strict-origin-when-cross-origin"),
+        ))
+        .layer(axum::middleware::from_fn(security_headers))
         .with_state(state);
 
     log!("listening on http://{}", &addr);
@@ -45,6 +68,29 @@ async fn main() {
     axum::serve(listener, app.into_make_service())
         .await
         .unwrap();
+}
+
+#[cfg(feature = "ssr")]
+async fn security_headers(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let setup = request.uri().path().starts_with("/setup");
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    if setup {
+        headers.insert(
+            axum::http::header::REFERRER_POLICY,
+            axum::http::HeaderValue::from_static("no-referrer"),
+        );
+    }
+    if bandman::auth::cookie_is_secure() {
+        headers.insert(
+            axum::http::header::STRICT_TRANSPORT_SECURITY,
+            axum::http::HeaderValue::from_static("max-age=31536000"),
+        );
+    }
+    response
 }
 
 #[cfg(not(feature = "ssr"))]

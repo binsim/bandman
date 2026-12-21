@@ -1,57 +1,131 @@
-//! Authentication: name-based login and session cookies.
+//! Password login and database-backed sessions.
 
+#[cfg(feature = "ssr")]
+pub(crate) mod login;
+#[cfg(feature = "ssr")]
+pub(crate) mod password;
 #[cfg(feature = "ssr")]
 pub(crate) mod session;
 
 use crate::models::Member;
 use leptos::prelude::*;
 
-/// Lists active members for the login picker.
-#[server(ListMembers, "/api")]
-pub async fn list_members() -> Result<Vec<Member>, ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    crate::models::Member::list_active(&pool)
-        .await
-        .map_err(|e| ServerFnError::new(e.to_string()))
+#[cfg(feature = "ssr")]
+pub use crate::models::{BootstrapError, BootstrapStatus};
+
+/// The session cookie is Secure unless `COOKIE_SECURE=false`.
+#[cfg(feature = "ssr")]
+pub fn cookie_is_secure() -> bool {
+    session::cookie_is_secure()
 }
 
-/// Logs in as the member with the given display name.
-#[server(LoginAsMember, "/api")]
-pub async fn login_as_member(name: String) -> Result<Member, ServerFnError> {
-    use axum_extra::extract::cookie::{Cookie, SameSite};
-    use leptos_axum::ResponseOptions;
+/// Builds the dummy Argon2 hash so the first rejected login is not slower.
+#[cfg(feature = "ssr")]
+pub fn warm_password_hasher() {
+    password::warm_dummy_hash();
+}
 
-    let name = name.trim().to_string();
-    if name.is_empty() {
-        return Err(ServerFnError::new("Name is required"));
+/// Creates the first admin from `ADMIN_NAME` and `ADMIN_PASSWORD` when no admin has a password yet.
+#[cfg(feature = "ssr")]
+pub async fn bootstrap_admin(pool: &sqlx::PgPool) -> Result<Option<BootstrapStatus>, BootstrapError> {
+    let name = nonempty_env("ADMIN_NAME");
+    let password = nonempty_env("ADMIN_PASSWORD");
+    match (name, password) {
+        (None, None) => {
+            if !Member::active_admin_has_password(pool).await.map_err(|error| {
+                BootstrapError::Database(error.to_string())
+            })? {
+                tracing::warn!(
+                    "No admin has a password. Set ADMIN_NAME and ADMIN_PASSWORD to create the first admin."
+                );
+            }
+            Ok(None)
+        }
+        (Some(name), Some(password)) => {
+            let status = Member::bootstrap_admin(pool, &name, &password).await?;
+            match status {
+                BootstrapStatus::Applied => {
+                    tracing::info!("Created the admin account from ADMIN_NAME");
+                }
+                BootstrapStatus::AlreadyConfigured => {
+                    tracing::warn!(
+                        "An admin already has a password. Remove ADMIN_PASSWORD from the environment."
+                    );
+                }
+            }
+            Ok(Some(status))
+        }
+        _ => Err(BootstrapError::IncompleteEnvironment),
     }
+}
+
+#[cfg(feature = "ssr")]
+fn nonempty_env(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+/// Logs in with a member name and password.
+#[server(Login, "/api")]
+pub async fn login(name: String, password: String) -> Result<Member, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = login::authenticate(&pool, &name, &password)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))?;
+    let token = session::create_session(&pool, member.id)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))?;
+    set_session_cookie(session::session_cookie(token))?;
+    Ok(member)
+}
+
+/// Returns the member name for a one-time setup link.
+#[server(SetupLinkMember, "/api")]
+pub async fn setup_link_member(token: String) -> Result<String, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    login::member_name_for_setup_link(&pool, &token)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+/// Sets a password from a one-time setup link and signs that member in.
+#[server(SetPasswordWithSetupLink, "/api")]
+pub async fn set_password_with_setup_link(
+    token: String,
+    password: String,
+) -> Result<Member, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = login::consume_setup_link(&pool, &token, &password)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))?;
+    let session = session::create_session(&pool, member.id)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))?;
+    set_session_cookie(session::session_cookie(session))?;
+    Ok(member)
+}
+
+/// Changes the signed-in member's password and signs out their other sessions.
+#[server(ChangePassword, "/api")]
+pub async fn change_password(
+    current_password: String,
+    new_password: String,
+) -> Result<(), ServerFnError> {
+    use axum_extra::extract::CookieJar;
+    use leptos_axum::extract;
 
     let pool = expect_context::<crate::state::AppState>().pool;
-    let member = crate::models::Member::find_active_by_name(&pool, &name)
+    let member = session::require_member().await?;
+    let jar: CookieJar = extract().await?;
+    let token = jar
+        .get(session::cookie_name())
+        .map(|cookie| cookie.value().to_string())
+        .unwrap_or_default();
+    login::change_password(&pool, member.id, &token, &current_password, &new_password)
         .await
-        .map_err(|e| ServerFnError::new(e.to_string()))?
-        .ok_or_else(|| ServerFnError::new("Member not found"))?;
-
-    let member = member
-        .update_last_login(&pool)
-        .await
-        .map_err(|e| ServerFnError::new(e.to_string()))?;
-
-    let signed = session::sign_member_id(member.id);
-    let mut cookie = Cookie::new(session::cookie_name(), signed);
-    cookie.set_http_only(true);
-    cookie.set_path("/");
-    cookie.set_same_site(SameSite::Lax);
-    cookie.set_secure(std::env::var("COOKIE_SECURE").ok().as_deref() == Some("true"));
-
-    let response = expect_context::<ResponseOptions>();
-    response.insert_header(
-        axum::http::header::SET_COOKIE,
-        axum::http::HeaderValue::from_str(&cookie.to_string())
-            .map_err(|e| ServerFnError::new(e.to_string()))?,
-    );
-
-    Ok(member)
+        .map_err(|error| ServerFnError::new(error.to_string()))
 }
 
 /// Returns the currently logged-in member, if any.
@@ -65,23 +139,31 @@ pub async fn current_member() -> Result<Option<Member>, ServerFnError> {
     session::member_from_session(&pool, &jar).await
 }
 
-/// Clears the session cookie.
+/// Deletes the current session and clears the cookie.
 #[server(Logout, "/api")]
 pub async fn logout() -> Result<(), ServerFnError> {
-    use axum_extra::extract::cookie::{Cookie, SameSite};
-    use leptos_axum::ResponseOptions;
+    use axum_extra::extract::CookieJar;
+    use leptos_axum::extract;
 
-    let mut cookie = Cookie::new(session::cookie_name(), "");
-    cookie.set_http_only(true);
-    cookie.set_path("/");
-    cookie.set_same_site(SameSite::Lax);
-    cookie.make_removal();
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let jar: CookieJar = extract().await?;
+    if let Some(cookie) = jar.get(session::cookie_name()) {
+        session::delete_session(&pool, cookie.value())
+            .await
+            .map_err(|error| ServerFnError::new(error.to_string()))?;
+    }
+    set_session_cookie(session::removal_cookie())
+}
+
+#[cfg(feature = "ssr")]
+fn set_session_cookie(cookie: axum_extra::extract::cookie::Cookie<'static>) -> Result<(), ServerFnError> {
+    use leptos_axum::ResponseOptions;
 
     let response = expect_context::<ResponseOptions>();
     response.insert_header(
         axum::http::header::SET_COOKIE,
         axum::http::HeaderValue::from_str(&cookie.to_string())
-            .map_err(|e| ServerFnError::new(e.to_string()))?,
+            .map_err(|error| ServerFnError::new(error.to_string()))?,
     );
     Ok(())
 }

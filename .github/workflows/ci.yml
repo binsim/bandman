@@ -68,7 +68,9 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://bandman:bandman@localhost:5432/bandman
-      SESSION_SECRET: ci-test-session-secret
+      ADMIN_NAME: Admin
+      ADMIN_PASSWORD: ci-admin-password
+      COOKIE_SECURE: "false"
       CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,7 +102,9 @@ jobs:
           --health-retries 10
     env:
       DATABASE_URL: postgres://bandman:bandman@localhost:5432/bandman
-      SESSION_SECRET: ci-test-session-secret
+      ADMIN_NAME: Admin
+      ADMIN_PASSWORD: ci-admin-password
+      COOKIE_SECURE: "false"
       LEPTOS_SITE_ADDR: 127.0.0.1:3000
       LEPTOS_SITE_ROOT: target/site
       PLAYWRIGHT_BASE_URL: http://127.0.0.1:3000

@@ -40,7 +40,9 @@ services:
       - "3000:3000"
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-bandman}:${POSTGRES_PASSWORD:-bandman}@db:5432/${POSTGRES_DB:-bandman}
-      SESSION_SECRET: ${SESSION_SECRET:?Set SESSION_SECRET before publishing}
+      ADMIN_NAME: ${ADMIN_NAME:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
       LEPTOS_SITE_ADDR: 0.0.0.0:3000
       LEPTOS_SITE_ROOT: site
       RUST_LOG: info

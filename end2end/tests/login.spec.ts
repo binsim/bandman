@@ -1,14 +1,16 @@
 import { expect, test } from "@playwright/test";
 import {
   ADMIN_FILE,
+  ADMIN_PASSWORD,
+  ADMIN_USERNAME,
   MEMBER_FILE,
+  MEMBER_USERNAME,
   PARTICIPANT_FILE,
   gotoHydrated,
+  setPassword,
 } from "./helpers";
-import { exportBuffer } from "node:ffi";
 
 const USER_ICON = "user-icon";
-const LOGIN_BUTTON = "login-btn";
 const TOPBAR_NAVIGATION_CONTAINER = "topbar-navigation-container";
 
 test.describe("No user logged in", () => {
@@ -26,22 +28,143 @@ test.describe("No user logged in", () => {
     { tag: "@mobile" },
     async ({ page }) => {
       await expect(page.getByTestId("login-form")).toBeVisible();
-      const select = page.getByTestId("login-member-select");
-      await expect(select).toBeVisible();
+      await expect(page.getByTestId("login-name")).toBeVisible();
+      await expect(page.getByTestId("login-password")).toBeVisible();
     },
   );
 
-  test("requires choosing a member", async ({ page }) => {
+  test("requires a name and password", async ({ page }) => {
     await page.getByTestId("login-submit").click();
     await expect(page.getByTestId("login-error")).toBeVisible();
   });
 
-  test("Logging in changes page", async ({ page }) => {
-    const select = page.getByTestId("login-member-select");
-    await select.selectOption({ label: "Admin" });
+  test("a wrong password shows a generic error", async ({ page }) => {
+    await page.getByTestId("login-name").fill(MEMBER_USERNAME);
+    await page.getByTestId("login-password").fill("not-the-password");
     await page.getByTestId("login-submit").click();
+    await expect(page.getByTestId("login-error")).toHaveText(
+      /incorrect|falsch/i,
+    );
+    await expect(page).toHaveURL(/\/login$/);
+  });
 
+  test("logging in opens the home page", async ({ page }) => {
+    await page.getByTestId("login-name").fill(ADMIN_USERNAME);
+    await page.getByTestId("login-password").fill(ADMIN_PASSWORD);
+    await page.getByTestId("login-submit").click();
     await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByTestId(USER_ICON)).toBeVisible();
+  });
+
+  test("sends security headers", async ({ request }) => {
+    const response = await request.get("/login");
+    expect(response.headers()["x-frame-options"]).toBe("DENY");
+    expect(response.headers()["x-content-type-options"]).toBe("nosniff");
+    expect(response.headers()["content-security-policy"]).toContain(
+      "frame-ancestors 'none'",
+    );
+    expect(response.headers()["referrer-policy"]).toBe(
+      "strict-origin-when-cross-origin",
+    );
+    expect(response.headers()["strict-transport-security"]).toBeUndefined();
+  });
+});
+
+test.describe("setup link", () => {
+  test("can be used once and leaves the token out of the address bar", async ({
+    browser,
+    page,
+  }) => {
+    const context = await browser.newContext();
+    await context.request.post("/api/login", {
+      form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+    });
+    const name = `Setup ${Date.now()}`;
+    const created = await context.request.post("/api/admin_create_member", {
+      form: { name, role: "member" },
+    });
+    expect(created.ok()).toBeTruthy();
+    const member = await created.json();
+    const link = await context.request.post("/api/admin_create_setup_link", {
+      form: { member_id: member.id },
+    });
+    expect(link.ok()).toBeTruthy();
+    const path = (await link.json()) as string;
+    await context.close();
+
+    await gotoHydrated(page, path);
+    await expect(page).toHaveURL(/\/setup$/);
+    await expect(page.getByTestId("setup-greeting")).toContainText(name);
+    const headers = await page.request.get(path);
+    expect(headers.headers()["referrer-policy"]).toBe("no-referrer");
+
+    await page.getByTestId("setup-password").fill("setup-password-1");
+    await page.getByTestId("setup-confirm").fill("setup-password-1");
+    await page.getByTestId("setup-submit").click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByTestId(USER_ICON)).toBeVisible();
+
+    await gotoHydrated(page, path);
+    await expect(page.getByTestId("setup-error")).toBeVisible();
+
+    const admin = await browser.newContext();
+    await admin.request.post("/api/login", {
+      form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+    });
+    await admin.request.post("/api/admin_delete_member", {
+      form: { member_id: member.id },
+    });
+    await admin.close();
+  });
+
+  test("a member can change their password without being signed out", async ({
+    page,
+    browser,
+  }) => {
+    const name = `Password ${Date.now()}`;
+    const admin = await browser.newContext();
+    await admin.request.post("/api/login", {
+      form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+    });
+    const created = await admin.request.post("/api/admin_create_member", {
+      form: { name, role: "member" },
+    });
+    expect(created.ok()).toBeTruthy();
+    const member = await created.json();
+    await setPassword(admin, name, "first-password-1");
+    await admin.close();
+
+    await gotoHydrated(page, "/login");
+    await page.getByTestId("login-name").fill(name);
+    await page.getByTestId("login-password").fill("first-password-1");
+    await page.getByTestId("login-submit").click();
+    await expect(page.getByTestId("user-icon")).toBeVisible();
+
+    await page.getByTestId("user-icon").click();
+    await page.getByTestId("change-password-link").click();
+    await page.getByTestId("account-current").fill("first-password-1");
+    await page.getByTestId("account-new").fill("second-password-1");
+    await page.getByTestId("account-confirm").fill("second-password-1");
+    await page.getByTestId("account-password-submit").click();
+    await expect(page.getByTestId("account-password-success")).toBeVisible();
+    await expect(page.getByTestId("user-icon")).toBeVisible();
+
+    const cleanup = await browser.newContext();
+    const newPassword = await cleanup.request.post("/api/login", {
+      form: { name, password: "second-password-1" },
+    });
+    expect(newPassword.ok()).toBeTruthy();
+    const oldPassword = await cleanup.request.post("/api/login", {
+      form: { name, password: "first-password-1" },
+    });
+    expect(oldPassword.ok()).toBeFalsy();
+    await cleanup.request.post("/api/login", {
+      form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+    });
+    await cleanup.request.post("/api/admin_delete_member", {
+      form: { member_id: member.id },
+    });
+    await cleanup.close();
   });
 });
 
@@ -51,21 +174,29 @@ test.describe("Admin logged in", () => {
     await gotoHydrated(page, "/login");
   });
 
-  // TODO: Need to redirect
+  test("redirects signed-in users home", async ({ page }) => {
+    await expect(page).toHaveURL(/\/$/);
+  });
 });
+
 test.describe("Participant logged in", () => {
   test.use({ storageState: PARTICIPANT_FILE });
   test.beforeEach(async ({ page }) => {
     await gotoHydrated(page, "/login");
   });
 
-  // TODO: Need to redirect
+  test("redirects signed-in users home", async ({ page }) => {
+    await expect(page).toHaveURL(/\/$/);
+  });
 });
+
 test.describe("Member logged in", () => {
   test.use({ storageState: MEMBER_FILE });
   test.beforeEach(async ({ page }) => {
     await gotoHydrated(page, "/login");
   });
 
-  // TODO: Need to redirect
+  test("redirects signed-in users home", async ({ page }) => {
+    await expect(page).toHaveURL(/\/$/);
+  });
 });

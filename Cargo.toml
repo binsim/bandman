@@ -18,7 +18,7 @@ chrono = { version = "0.4", features = ["serde", "clock"] }
 thiserror = "2"
 axum = { version = "0.8", optional = true, features = ["macros"] }
 axum-extra = { version = "0.12", optional = true, features = ["cookie"] }
-tower-http = { version = "0.7", optional = true, features = ["fs"] }
+tower-http = { version = "0.7", optional = true, features = ["fs", "set-header"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"], optional = true }
 leptos_axum = { version = "0.8", optional = true }
 sqlx = { version = "0.9", optional = true, default-features = false, features = [
@@ -31,7 +31,9 @@ sqlx = { version = "0.9", optional = true, default-features = false, features = 
     "macros",
 ] }
 dotenvy = { version = "0.15", optional = true }
-hmac = { version = "0.13", optional = true }
+argon2 = { version = "0.5", optional = true }
+rand = { version = "0.8", optional = true }
+cookie = { version = "0.18", optional = true }
 sha2 = { version = "0.11", optional = true }
 hex = { version = "0.4", optional = true }
 tracing = { version = "0.1", optional = true }
@@ -53,7 +55,9 @@ ssr = [
     "dep:leptos_axum",
     "dep:sqlx",
     "dep:dotenvy",
-    "dep:hmac",
+    "dep:argon2",
+    "dep:rand",
+    "dep:cookie",
     "dep:sha2",
     "dep:hex",
     "dep:tracing",
@@ -75,6 +79,10 @@ web-sys = { version = "0.3", optional = true, features = [
     "Element",
     "Storage",
     "MediaQueryList",
+    "History",
+    "Location",
+    "Navigator",
+    "Clipboard",
 ] }
 
 [profile.wasm-release]

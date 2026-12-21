@@ -1,24 +1,34 @@
-//! Login page — name-based member picker.
+//! Login page.
 
-use crate::auth::{list_members, login_as_member};
-use crate::models::Member;
+use crate::auth::{current_member, login};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
 
 #[component]
 pub fn LoginPage() -> impl IntoView {
-    let members = Resource::new(|| (), |_| async move { list_members().await });
-    let selected = RwSignal::new(String::new());
+    let name = RwSignal::new(String::new());
+    let password = RwSignal::new(String::new());
     let error = RwSignal::new(Option::<String>::None);
     let pending = RwSignal::new(false);
     let navigate = use_navigate();
     let auth_revision = expect_context::<RwSignal<u64>>();
+    let signed_in = Resource::new(|| (), |_| async move {
+        current_member().await.ok().flatten().is_some()
+    });
+
+    let navigate_home = navigate.clone();
+    Effect::new(move |_| {
+        if signed_in.get().unwrap_or(false) {
+            navigate_home("/", Default::default());
+        }
+    });
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
-        let name = selected.get();
-        if name.trim().is_empty() {
+        let name_value = name.get();
+        let password_value = password.get();
+        if name_value.trim().is_empty() || password_value.is_empty() {
             error.set(Some("empty".into()));
             return;
         }
@@ -26,15 +36,15 @@ pub fn LoginPage() -> impl IntoView {
         error.set(None);
         let navigate = navigate.clone();
         leptos::task::spawn_local(async move {
-            match login_as_member(name).await {
+            match login(name_value, password_value).await {
                 Ok(_) => {
                     pending.set(false);
                     auth_revision.update(|revision| *revision += 1);
                     navigate("/", Default::default());
                 }
-                Err(e) => {
+                Err(_) => {
                     pending.set(false);
-                    error.set(Some(e.to_string()));
+                    error.set(Some("invalid".into()));
                 }
             }
         });
@@ -50,25 +60,29 @@ pub fn LoginPage() -> impl IntoView {
                 <form class="login-form" data-testid="login-form" on:submit=on_submit>
                     <label class="field">
                         <span class="field-label">{move || tr!("login-name-label")}</span>
-                        <Suspense fallback=move || {
-                            view! { <p class="muted">{move || tr!("login-loading")}</p> }
-                        }>
-                            {move || match members.get() {
-                                None => view! { <p class="muted">{move || tr!("login-loading")}</p> }.into_any(),
-                                Some(Err(_)) => view! {
-                                    <p class="form-error" data-testid="login-error">{move || tr!("login-load-error")}</p>
-                                }
-                                .into_any(),
-                                Some(Ok(list)) if list.is_empty() => view! {
-                                    <p class="form-error" data-testid="login-error">{move || tr!("login-empty")}</p>
-                                }
-                                .into_any(),
-                                Some(Ok(list)) => view! {
-                                    <MemberSelect members=list selected=selected />
-                                }
-                                .into_any(),
-                            }}
-                        </Suspense>
+                        <input
+                            class="input"
+                            data-testid="login-name"
+                            type="text"
+                            autocomplete="username"
+                            maxlength="80"
+                            prop:value=move || name.get()
+                            on:input=move |ev| name.set(event_target_value(&ev))
+                            disabled=move || pending.get()
+                        />
+                    </label>
+                    <label class="field">
+                        <span class="field-label">{move || tr!("login-password-label")}</span>
+                        <input
+                            class="input"
+                            data-testid="login-password"
+                            type="password"
+                            autocomplete="current-password"
+                            maxlength="128"
+                            prop:value=move || password.get()
+                            on:input=move |ev| password.set(event_target_value(&ev))
+                            disabled=move || pending.get()
+                        />
                     </label>
 
                     <Show when=move || error.get().is_some()>
@@ -98,35 +112,5 @@ pub fn LoginPage() -> impl IntoView {
                 </form>
             </div>
         </section>
-    }
-}
-
-#[component]
-fn MemberSelect(members: Vec<Member>, selected: RwSignal<String>) -> impl IntoView {
-    let options = members
-        .into_iter()
-        .map(|m| {
-            let name = m.name.clone();
-            let value = m.name.clone();
-            view! {
-                <option value=value>{name}</option>
-            }
-        })
-        .collect_view();
-
-    view! {
-        <select
-            class="select"
-            data-testid="login-member-select"
-            prop:value=move || selected.get()
-            on:change=move |ev| {
-                selected.set(event_target_value(&ev));
-            }
-        >
-            <option value="">
-                {move || tr!("login-placeholder")}
-            </option>
-            {options}
-        </select>
     }
 }

@@ -131,6 +131,9 @@ fn UserIcon(member: Member, menu_open: RwSignal<bool>, nav_open: RwSignal<bool>)
             </section>
             <hr/>
             <section>
+            <A href="/account/password" attr:class="btn btn-ghost btn-sm" attr:data-testid="change-password-link">
+                {move || tr!("account-menu")}
+            </A>
             <button
                 type="button"
                 class="btn btn-ghost btn-sm"

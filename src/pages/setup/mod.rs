@@ -1,0 +1,155 @@
+//! One-time setup link: the member chooses a password and is signed in.
+
+use crate::auth::{set_password_with_setup_link, setup_link_member};
+use leptos::prelude::*;
+use leptos_fluent::tr;
+use leptos_meta::Meta;
+use leptos_router::hooks::{use_navigate, use_params_map};
+
+#[component]
+pub fn SetupPage() -> impl IntoView {
+    let params = use_params_map();
+    let token = RwSignal::new(params.with_untracked(|params| params.get("token").unwrap_or_default()));
+    let password = RwSignal::new(String::new());
+    let confirm = RwSignal::new(String::new());
+    let error = RwSignal::new(Option::<String>::None);
+    let pending = RwSignal::new(false);
+    let member_name = Resource::new(
+        move || token.get(),
+        |token| async move {
+            if token.is_empty() {
+                return Err("setup_invalid".to_string());
+            }
+            setup_link_member(token)
+                .await
+                .map_err(|error| error.to_string())
+        },
+    );
+
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        if token.get().is_empty() {
+            return;
+        }
+        if let Some(window) = web_sys::window()
+            && let Ok(history) = window.history()
+        {
+            let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some("/setup"));
+        }
+    });
+
+    view! {
+        <Meta name="referrer" content="no-referrer"/>
+        <section class="login-page">
+            <div class="login-card">
+                <p class="eyebrow">{move || tr!("login-eyebrow")}</p>
+                <h1 class="login-title" data-testid="setup-title">{move || tr!("setup-title")}</h1>
+                <Suspense fallback=move || view! { <p class="muted">{move || tr!("setup-loading")}</p> }>
+                    {move || match member_name.get() {
+                        Some(Ok(name)) => view! {
+                            <SetupForm name token password confirm error pending />
+                        }.into_any(),
+                        Some(Err(_)) => view! {
+                            <p class="form-error" data-testid="setup-error">{move || tr!("setup-invalid")}</p>
+                        }.into_any(),
+                        None => view! { <p class="muted">{move || tr!("setup-loading")}</p> }.into_any(),
+                    }}
+                </Suspense>
+            </div>
+        </section>
+    }
+}
+
+#[component]
+fn SetupForm(
+    name: String,
+    token: RwSignal<String>,
+    password: RwSignal<String>,
+    confirm: RwSignal<String>,
+    error: RwSignal<Option<String>>,
+    pending: RwSignal<bool>,
+) -> impl IntoView {
+    let navigate = use_navigate();
+    let auth_revision = expect_context::<RwSignal<u64>>();
+    let on_submit = move |ev: leptos::ev::SubmitEvent| {
+        ev.prevent_default();
+        let password_value = password.get();
+        if password_value != confirm.get() {
+            error.set(Some("mismatch".into()));
+            return;
+        }
+        let token_value = token.get_untracked();
+        pending.set(true);
+        error.set(None);
+        let navigate = navigate.clone();
+        leptos::task::spawn_local(async move {
+            match set_password_with_setup_link(token_value, password_value).await {
+                Ok(_) => {
+                    auth_revision.update(|revision| *revision += 1);
+                    navigate("/", Default::default());
+                }
+                Err(error_value) => {
+                    pending.set(false);
+                    error.set(Some(error_value.to_string()));
+                }
+            }
+        });
+    };
+
+    view! {
+        <p class="login-lead" data-testid="setup-greeting">
+            {move || tr!("setup-greeting", { "name" => name.clone() })}
+        </p>
+        <form class="login-form" data-testid="setup-form" on:submit=on_submit>
+            <label class="field">
+                <span class="field-label">{move || tr!("setup-password-label")}</span>
+                <input
+                    class="input"
+                    data-testid="setup-password"
+                    type="password"
+                    autocomplete="new-password"
+                    maxlength="128"
+                    prop:value=move || password.get()
+                    on:input=move |ev| password.set(event_target_value(&ev))
+                    disabled=move || pending.get()
+                />
+            </label>
+            <label class="field">
+                <span class="field-label">{move || tr!("setup-confirm-label")}</span>
+                <input
+                    class="input"
+                    data-testid="setup-confirm"
+                    type="password"
+                    autocomplete="new-password"
+                    maxlength="128"
+                    prop:value=move || confirm.get()
+                    on:input=move |ev| confirm.set(event_target_value(&ev))
+                    disabled=move || pending.get()
+                />
+            </label>
+            <Show when=move || error.get().is_some()>
+                <p class="form-error" data-testid="setup-error">
+                    {move || setup_error_message(error.get().as_deref())}
+                </p>
+            </Show>
+            <button
+                type="submit"
+                class="btn btn-primary btn-block"
+                data-testid="setup-submit"
+                disabled=move || pending.get()
+            >
+                {move || if pending.get() { tr!("setup-submitting") } else { tr!("setup-submit") }}
+            </button>
+        </form>
+    }
+}
+
+fn setup_error_message(error: Option<&str>) -> String {
+    match error {
+        Some("mismatch") => tr!("setup-mismatch"),
+        Some(message) if message.contains("password_length") => tr!("setup-too-short"),
+        Some(message) if message.contains("setup_invalid") => tr!("setup-invalid"),
+        Some(_) => tr!("setup-error-generic"),
+        None => String::new(),
+    }
+}

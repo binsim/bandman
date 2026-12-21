@@ -241,6 +241,13 @@ impl Member {
             });
         };
 
+        if !member.active {
+            sqlx::query("DELETE FROM sessions WHERE member_id = $1")
+                .bind(member.id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+
         transaction.commit().await?;
         *self = member;
         Ok(())
@@ -290,7 +297,7 @@ impl Member {
         .await?)
     }
 
-    async fn begin_member_mutation(
+    pub(crate) async fn begin_member_mutation(
         pool: &PgPool,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, MemberError> {
         let mut transaction = pool.begin().await?;
@@ -315,7 +322,7 @@ impl Member {
 }
 
 #[cfg(feature = "ssr")]
-fn validate_member_name(name: &str) -> Result<String, MemberError> {
+pub(crate) fn validate_member_name(name: &str) -> Result<String, MemberError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
         return Err(MemberError::InvalidName);

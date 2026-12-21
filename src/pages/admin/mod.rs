@@ -1,8 +1,10 @@
 mod create_member;
+mod setup_link;
 
 use crate::{
     models::{Member, MemberRole},
     pages::admin::create_member::CreateMemberForm,
+    pages::admin::setup_link::SetupLinkButton,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -332,6 +334,7 @@ fn MemberRow(
                     on_reset=reset_details
                     on_delete=delete_member
                 />
+                <SetupLinkButton member_id pending active />
                 <MemberRowError member_id feedback />
             </td>
         </tr>

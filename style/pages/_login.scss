@@ -23,3 +23,20 @@
   color: var(--color-text-muted);
   margin-bottom: var(--space-5);
 }
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+
+  .field-label {
+    display: block;
+    margin-bottom: var(--space-2);
+    font-weight: 500;
+  }
+}
+
+.form-success {
+  color: var(--color-accent);
+  font-size: 0.9rem;
+}
