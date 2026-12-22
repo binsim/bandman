@@ -1,6 +1,6 @@
 //! Signed-in members change their own password here.
 
-use crate::auth::{change_password, login_href, password_length_ok};
+use crate::auth::{change_password, login_href, password_length_ok, server_wait_seconds};
 use crate::components::password_strength::PasswordStrengthMeter;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -158,11 +158,18 @@ pub fn ChangePasswordPage() -> impl IntoView {
 }
 
 fn account_error_message(error: Option<&str>) -> String {
-    match error {
-        Some("mismatch") => tr!("setup-mismatch"),
-        Some(message) if message.contains("password_length") => tr!("setup-too-short"),
-        Some(message) if message.contains("invalid_credentials") => tr!("account-error-current"),
-        Some(_) => tr!("account-error-generic"),
-        None => String::new(),
+    let Some(message) = error else {
+        return String::new();
+    };
+    if message == "mismatch" {
+        tr!("setup-mismatch")
+    } else if message.contains("password_length") {
+        tr!("setup-too-short")
+    } else if let Some(seconds) = server_wait_seconds(message) {
+        tr!("account-error-locked", { "seconds" => seconds.to_string() })
+    } else if message.contains("invalid_credentials") {
+        tr!("account-error-current")
+    } else {
+        tr!("account-error-generic")
     }
 }

@@ -31,6 +31,8 @@ login-error-empty = Enter your name and password.
 login-error-generic = Name or password is incorrect. After several failed attempts, wait a moment.
 login-error-unavailable = Sign-in is not available right now. Try again later.
 login-wait = Try again in { $seconds } s
+login-show-password = Show password
+login-help = No password yet, or forgot it? Ask an admin for a setup link.
 
 ## Setup link
 setup-title = Choose a password
@@ -62,6 +64,7 @@ account-password-submit = Change password
 account-password-submitting = Saving…
 account-password-success = Password changed. Other sessions were signed out.
 account-error-current = The current password is incorrect.
+account-error-locked = The current password is incorrect, or there were too many attempts. Try again in { $seconds } s.
 account-error-generic = The password could not be changed. Try again.
 
 ## Stubs
@@ -113,7 +116,6 @@ admin-error-role = Select a valid role.
 admin-setup-link = Setup link
 admin-setup-link-hint = This signs the member out everywhere and makes the current password invalid. Create the link only if you will send it to that member personally. It works once and expires after 48 hours.
 admin-setup-link-confirm = Create link
-admin-setup-link-ready = Send this link to the member personally. It works once and expires after 48 hours.
 admin-setup-link-copy = Copy
 admin-setup-link-copied = Copied
 admin-song-options-loading = Loading song categories and labels…

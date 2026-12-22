@@ -38,15 +38,48 @@ test.describe("No user logged in", () => {
     await expect(page.getByTestId("login-error")).toBeVisible();
   });
 
+  test("explains how to get a password", async ({ page }) => {
+    await expect(page.getByTestId("login-help")).toHaveText(
+      /admin.*link|link.*admin/i,
+    );
+  });
+
+  test("the eye button shows and hides the password", async ({ page }) => {
+    const password = page.getByTestId("login-password");
+    const toggle = page.getByTestId("login-show-password");
+    await password.fill("not-the-password");
+    await expect(password).toHaveAttribute("type", "password");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await expect(toggle).toHaveAttribute(
+      "aria-label",
+      /show password|passwort anzeigen/i,
+    );
+
+    await toggle.click();
+    await expect(password).toHaveAttribute("type", "text");
+    await expect(password).toHaveValue("not-the-password");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(/\/login$/);
+
+    await toggle.click();
+    await expect(password).toHaveAttribute("type", "password");
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  });
+
   test("a wrong password shows a generic error", async ({ page }) => {
     await page.getByTestId("login-name").fill(MEMBER_USERNAME);
     await page.getByTestId("login-password").fill("not-the-password");
+    await page.getByTestId("login-show-password").click();
+    await expect(page.getByTestId("login-password")).toHaveAttribute(
+      "type",
+      "text",
+    );
     const response = page.waitForResponse(
       (result) =>
         result.url().includes("/api/login") &&
         result.request().method() === "POST",
     );
-    await page.getByTestId("login-submit").click();
+    await page.getByTestId("login-password").press("Enter");
     expect((await response).status()).toBe(401);
     await expect(page.getByTestId("login-error")).toHaveText(
       /incorrect|falsch/i,
@@ -56,6 +89,13 @@ test.describe("No user logged in", () => {
       "alert",
     );
     await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByTestId("login-password")).toHaveAttribute(
+      "type",
+      "password",
+    );
+    await expect(page.getByTestId("login-password")).toBeFocused();
+    await expect(page.getByTestId("login-name")).toBeEnabled();
+    await expect(page.getByTestId("login-password")).toBeEnabled();
   });
 
   test("a server error does not look like a wrong password", async ({
@@ -83,6 +123,8 @@ test.describe("No user logged in", () => {
     await expect(page.getByTestId("login-submit")).toHaveText(
       /try again|erneut versuchen/i,
     );
+    await expect(page.getByTestId("login-name")).toBeEnabled();
+    await expect(page.getByTestId("login-password")).toBeEnabled();
     await page.reload();
     await page.locator("body[data-hydrated='true']").waitFor();
     await expect(page.getByTestId("login-submit")).toBeDisabled();
@@ -227,8 +269,22 @@ test.describe("setup link", () => {
     await page.getByTestId("account-current").fill("wrong-password");
     await page.getByTestId("account-new").fill("second-password-1");
     await page.getByTestId("account-confirm").fill("second-password-1");
+    for (let attempt = 0; attempt < 4; attempt++) {
+      await page.getByTestId("account-password-submit").click();
+      await expect(page.getByTestId("account-password-error")).toHaveText(
+        /current password is incorrect|aktuelle Passwort ist falsch/i,
+      );
+    }
     await page.getByTestId("account-password-submit").click();
-    await expect(page.getByTestId("account-password-error")).toBeVisible();
+    await expect(page.getByTestId("account-password-error")).toHaveText(
+      /too many attempts|zu viele Versuche/i,
+    );
+    await page.getByTestId("account-current").fill("first-password-1");
+    await page.getByTestId("account-password-submit").click();
+    await expect(page.getByTestId("account-password-error")).toHaveText(
+      /too many attempts|zu viele Versuche/i,
+    );
+    await expect(page.getByTestId("account-password-success")).toHaveCount(0);
     await page.getByTestId("account-current").fill("first-password-1");
     await page.getByTestId("account-new").fill("second-password-1");
     await page.getByTestId("account-confirm").fill("second-password-2");
@@ -237,8 +293,14 @@ test.describe("setup link", () => {
       /do not match|stimmen nicht/i,
     );
     await page.getByTestId("account-confirm").fill("second-password-1");
-    await page.getByTestId("account-password-submit").click();
-    await expect(page.getByTestId("account-password-success")).toBeVisible();
+    await expect(async () => {
+      if ((await page.getByTestId("account-password-success").count()) === 0) {
+        await page.getByTestId("account-password-submit").click();
+      }
+      await expect(page.getByTestId("account-password-success")).toBeVisible({
+        timeout: 1_000,
+      });
+    }).toPass({ timeout: 10_000 });
     await expect(page.getByTestId("user-icon")).toBeVisible();
     await gotoHydrated(otherPage, "/");
     await expect(otherPage.getByTestId("login-btn")).toBeVisible();
@@ -261,6 +323,31 @@ test.describe("setup link", () => {
     });
     await cleanup.close();
   });
+});
+
+test("a failed logout keeps the session", async ({ page }) => {
+  await gotoHydrated(page, "/login");
+  await page.getByTestId("login-name").fill(ADMIN_USERNAME);
+  await page.getByTestId("login-password").fill(ADMIN_PASSWORD);
+  await page.getByTestId("login-submit").click();
+  await expect(page.getByTestId(USER_ICON)).toBeVisible();
+
+  await page.route("**/api/logout**", (route) =>
+    route.fulfill({ status: 500, body: "unavailable" }),
+  );
+  await page.getByTestId("user-icon").click();
+  const failed = page.waitForResponse((result) =>
+    result.url().includes("/api/logout"),
+  );
+  await page.getByTestId("logout-button").click();
+  expect((await failed).status()).toBe(500);
+  await expect(page.getByTestId(USER_ICON)).toBeVisible();
+  await expect(page).not.toHaveURL(/\/login/);
+
+  await page.unroute("**/api/logout**");
+  await page.getByTestId("logout-button").click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByTestId("login-form")).toBeVisible();
 });
 
 test("logout ends the session", async ({ page }) => {
@@ -477,9 +564,64 @@ test.describe("Admin logged in", () => {
       `[data-testid="admin-member-row"][data-member-name="${name}"]`,
     );
     await row.getByTestId("admin-setup-link").click();
+    await expect(page.getByTestId("admin-setup-hint")).toBeVisible();
     await expect(page.getByTestId("admin-setup-url")).toHaveCount(0);
+    await expect(page.getByTestId("admin-setup-close")).toHaveText(
+      /cancel|abbrechen/i,
+    );
+    await page.getByTestId("admin-setup-confirm").click();
+    await expect(page.getByTestId("admin-setup-hint")).toBeVisible();
+    await expect(page.getByTestId("admin-setup-url")).toBeVisible();
+    await expect(page.getByTestId("admin-setup-confirm")).toHaveCount(0);
+    await expect(page.getByTestId("admin-setup-copy")).toBeVisible();
+    await expect(page.getByTestId("admin-setup-close")).toHaveText(
+      /close|schließen/i,
+    );
+
+    const cleanup = await browser.newContext();
+    await cleanup.request.post("/api/login", {
+      form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+    });
+    await cleanup.request.post("/api/admin_delete_member", {
+      form: { member_id: member.id },
+    });
+    await cleanup.close();
+  });
+
+  test("a failed setup link can be created again in the same dialog", async ({
+    page,
+    browser,
+  }) => {
+    const name = `Retry ${Date.now()}`;
+    const admin = await browser.newContext();
+    await admin.request.post("/api/login", {
+      form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+    });
+    const created = await admin.request.post("/api/admin_create_member", {
+      form: { name, role: "member" },
+    });
+    expect(created.ok()).toBeTruthy();
+    const member = await created.json();
+    await admin.close();
+
+    await gotoHydrated(page, "/admin");
+    const row = page.locator(
+      `[data-testid="admin-member-row"][data-member-name="${name}"]`,
+    );
+    await row.getByTestId("admin-setup-link").click();
+    await page.route("**/api/admin_create_setup_link**", (route) =>
+      route.fulfill({ status: 500, body: "unavailable" }),
+    );
+    await page.getByTestId("admin-setup-confirm").click();
+    await expect(page.getByTestId("admin-setup-error")).toBeVisible();
+    await expect(page.getByTestId("admin-setup-hint")).toBeVisible();
+    await expect(page.getByTestId("admin-setup-confirm")).toBeEnabled();
+    await expect(page.getByTestId("admin-setup-url")).toHaveCount(0);
+
+    await page.unroute("**/api/admin_create_setup_link**");
     await page.getByTestId("admin-setup-confirm").click();
     await expect(page.getByTestId("admin-setup-url")).toBeVisible();
+    await expect(page.getByTestId("admin-setup-error")).toHaveCount(0);
 
     const cleanup = await browser.newContext();
     await cleanup.request.post("/api/login", {

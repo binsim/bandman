@@ -1,6 +1,6 @@
 //! Login page.
 
-use crate::auth::{current_member, login, login_wait_seconds, safe_next_path};
+use crate::auth::{current_member, login, login_wait_seconds, safe_next_path, server_wait_seconds};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::{use_navigate, use_query_map};
@@ -11,6 +11,7 @@ pub fn LoginPage() -> impl IntoView {
     let password_input = NodeRef::<leptos::html::Input>::new();
     let error = RwSignal::new(Option::<String>::None);
     let pending = RwSignal::new(false);
+    let show_password = RwSignal::new(false);
     let failures = RwSignal::new(0);
     let wait_left = RwSignal::new(0);
     let locked = Memo::new(move |_| pending.get() || wait_left.get() > 0);
@@ -70,6 +71,7 @@ pub fn LoginPage() -> impl IntoView {
         }
         pending.set(true);
         error.set(None);
+        show_password.set(false);
         let navigate = navigate.clone();
         let next = destination();
         leptos::task::spawn_local(async move {
@@ -116,21 +118,34 @@ pub fn LoginPage() -> impl IntoView {
                             autocomplete="username"
                             maxlength="80"
                             node_ref=name_input
-                            disabled=locked
                         />
                     </label>
-                    <label class="field">
-                        <span class="field-label">{move || tr!("login-password-label")}</span>
-                        <input
-                            class="input"
-                            data-testid="login-password"
-                            type="password"
-                            autocomplete="current-password"
-                            maxlength="128"
-                            node_ref=password_input
-                            disabled=locked
-                        />
-                    </label>
+                    <div class="field">
+                        <label class="field-label" for="login-password">
+                            {move || tr!("login-password-label")}
+                        </label>
+                        <div class="login-password-field">
+                            <input
+                                id="login-password"
+                                class="input"
+                                data-testid="login-password"
+                                type=move || if show_password.get() { "text" } else { "password" }
+                                autocomplete="current-password"
+                                maxlength="128"
+                                node_ref=password_input
+                            />
+                            <button
+                                type="button"
+                                class="login-password-toggle"
+                                data-testid="login-show-password"
+                                aria-label=move || tr!("login-show-password")
+                                aria-pressed=move || show_password.get().to_string()
+                                on:click=move |_| show_password.update(|shown| *shown = !*shown)
+                            >
+                                <crate::components::icons::EyeIcon off=show_password />
+                            </button>
+                        </div>
+                    </div>
 
                     <Show when=move || error.get().is_some()>
                         <p class="form-error" data-testid="login-error" role="alert">
@@ -160,6 +175,7 @@ pub fn LoginPage() -> impl IntoView {
                         }}
                     </button>
                 </form>
+                <p class="login-help" data-testid="login-help">{move || tr!("login-help")}</p>
             </div>
         </section>
     }
@@ -185,22 +201,6 @@ fn tick_wait(failures: RwSignal<i32>, wait_left: RwSignal<i32>) {
         },
         std::time::Duration::from_secs(1),
     );
-}
-
-fn server_wait_seconds(message: &str) -> Option<i32> {
-    message
-        .rsplit("invalid_credentials:")
-        .next()
-        .filter(|value| *value != message)
-        .and_then(|value| {
-            value
-                .chars()
-                .take_while(|ch| ch.is_ascii_digit())
-                .collect::<String>()
-                .parse()
-                .ok()
-        })
-        .filter(|seconds| *seconds > 0)
 }
 
 #[cfg(feature = "hydrate")]

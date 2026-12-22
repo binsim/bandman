@@ -71,6 +71,23 @@ pub fn safe_next_path(next: &str) -> Option<&str> {
     }
 }
 
+/// Remaining lock seconds from a server error such as `invalid_credentials:12`.
+pub fn server_wait_seconds(message: &str) -> Option<i32> {
+    message
+        .rsplit("invalid_credentials:")
+        .next()
+        .filter(|value| *value != message)
+        .and_then(|value| {
+            value
+                .chars()
+                .take_while(|ch| ch.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .ok()
+        })
+        .filter(|seconds| *seconds > 0)
+}
+
 pub fn login_href(path: &str) -> String {
     match safe_next_path(path) {
         Some(path) => format!("/login?next={}", encode_query(path)),
@@ -313,6 +330,18 @@ mod tests {
         assert_eq!(login_wait_seconds(13), 256);
         assert_eq!(login_wait_seconds(14), 300);
         assert_eq!(login_wait_seconds(40), 300);
+    }
+
+    #[test]
+    fn server_wait_seconds_reads_the_lock_suffix() {
+        assert_eq!(server_wait_seconds("invalid_credentials:12"), Some(12));
+        assert_eq!(
+            server_wait_seconds("error running server function: invalid_credentials:3"),
+            Some(3)
+        );
+        assert_eq!(server_wait_seconds("invalid_credentials"), None);
+        assert_eq!(server_wait_seconds("invalid_credentials:0"), None);
+        assert_eq!(server_wait_seconds("unavailable"), None);
     }
 
     #[test]

@@ -115,14 +115,16 @@ fn UserIcon(member: Member, menu_open: RwSignal<bool>, nav_open: RwSignal<bool>)
     let logout_action = Action::new(move |_| {
         let auth_revision = auth_revision;
         async move {
-            if logout().await.is_ok() {
+            let signed_out = logout().await.is_ok();
+            if signed_out {
                 auth_revision.update(|revision| *revision += 1);
             }
+            signed_out
         }
     });
 
     Effect::new(move |_| {
-        if logout_action.version().get() > 0 {
+        if logout_action.value().get() == Some(true) {
             leptos_router::hooks::use_navigate()("/login", Default::default());
         }
     });

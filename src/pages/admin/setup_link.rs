@@ -23,7 +23,7 @@ pub fn SetupLinkButton(
     let url = RwSignal::new(String::new());
     let copied = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
-    let confirming = RwSignal::new(false);
+    let created = Memo::new(move |_| !url.get().is_empty());
 
     let create_link = move |_| {
         pending.set(true);
@@ -31,14 +31,8 @@ pub fn SetupLinkButton(
         copied.set(false);
         leptos::task::spawn_local(async move {
             match admin_create_setup_link(member_id).await {
-                Ok(path) => {
-                    url.set(absolute_url(&path));
-                    confirming.set(false);
-                }
-                Err(message) => {
-                    error.set(Some(message.to_string()));
-                    confirming.set(false);
-                }
+                Ok(path) => url.set(absolute_url(&path)),
+                Err(message) => error.set(Some(message.to_string())),
             }
             pending.set(false);
         });
@@ -53,7 +47,6 @@ pub fn SetupLinkButton(
                 url.set(String::new());
                 error.set(None);
                 copied.set(false);
-                confirming.set(true);
                 open.set(true);
             }
             disabled=move || pending.get() || !active.get() || is_current_member
@@ -75,45 +68,24 @@ pub fn SetupLinkButton(
                 >
                     <div class="admin-delete-dialog-content">
                         <h2>{move || tr!("admin-setup-link")}</h2>
-                        {move || {
-                            if let Some(message) = error.get() {
-                                view! {
-                                    <p class="form-error" data-testid="admin-setup-error" role="alert">{message}</p>
-                                }.into_any()
-                            } else if confirming.get() {
-                                view! {
-                                    <p>{tr!("admin-setup-link-hint")}</p>
-                                }.into_any()
-                            } else if !url.get().is_empty() {
-                                view! {
-                                    <p>{tr!("admin-setup-link-ready")}</p>
-                                    <input
-                                        class="input"
-                                        data-testid="admin-setup-url"
-                                        type="text"
-                                        readonly
-                                        prop:value=url.get()
-                                    />
-                                }.into_any()
-                            } else {
-                                ().into_any()
-                            }
-                        }}
+                        <p data-testid="admin-setup-hint">{tr!("admin-setup-link-hint")}</p>
+                        <Show when=move || error.get().is_some()>
+                            <p class="form-error" data-testid="admin-setup-error" role="alert">
+                                {move || error.get().unwrap_or_default()}
+                            </p>
+                        </Show>
+                        <Show when=move || created.get()>
+                            <input
+                                class="input"
+                                data-testid="admin-setup-url"
+                                type="text"
+                                readonly
+                                prop:value=move || url.get()
+                            />
+                        </Show>
                         <div class="admin-delete-dialog-actions">
                             {move || {
-                                if confirming.get() && error.get().is_none() {
-                                    view! {
-                                        <button
-                                            class="btn btn-primary btn-sm"
-                                            type="button"
-                                            data-testid="admin-setup-confirm"
-                                            on:click=create_link
-                                            disabled=move || pending.get()
-                                        >
-                                            {tr!("admin-setup-link-confirm")}
-                                        </button>
-                                    }.into_any()
-                                } else if !url.get().is_empty() {
+                                if created.get() {
                                     view! {
                                         <button
                                             class="btn btn-primary btn-sm"
@@ -129,7 +101,17 @@ pub fn SetupLinkButton(
                                         </button>
                                     }.into_any()
                                 } else {
-                                    ().into_any()
+                                    view! {
+                                        <button
+                                            class="btn btn-primary btn-sm"
+                                            type="button"
+                                            data-testid="admin-setup-confirm"
+                                            on:click=create_link
+                                            disabled=move || pending.get()
+                                        >
+                                            {tr!("admin-setup-link-confirm")}
+                                        </button>
+                                    }.into_any()
                                 }
                             }}
                             <button
@@ -138,7 +120,11 @@ pub fn SetupLinkButton(
                                 data-testid="admin-setup-close"
                                 on:click=move |_| open.set(false)
                             >
-                                {move || tr!("admin-cancel")}
+                                {move || if created.get() {
+                                    tr!("wishlist-close-edit")
+                                } else {
+                                    tr!("admin-cancel")
+                                }}
                             </button>
                         </div>
                     </div>
