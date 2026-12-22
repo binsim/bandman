@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import type { BrowserContext, Page } from "@playwright/test";
 
 export const ADMIN_FILE = "playwright/.auth/admin.json";
@@ -63,6 +64,39 @@ export async function setPassword(
       `Setting password failed: ${saved.status()} ${await saved.text()}`,
     );
   }
+}
+
+export function expireSetupLink(memberId: string): void {
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      memberId,
+    )
+  ) {
+    throw new Error(`Invalid member id: ${memberId}`);
+  }
+  const container = execFileSync(
+    "docker",
+    ["ps", "-q", "--filter", "publish=5432"],
+    { encoding: "utf8" },
+  )
+    .trim()
+    .split("\n")[0];
+  if (!container) {
+    throw new Error("No Postgres container is published on port 5432");
+  }
+  execFileSync("docker", [
+    "exec",
+    container,
+    "psql",
+    "-U",
+    process.env.POSTGRES_USER ?? "bandman",
+    "-d",
+    process.env.POSTGRES_DB ?? "bandman",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    `UPDATE members SET setup_expires_at = NOW() - INTERVAL '1 hour' WHERE id = '${memberId}'`,
+  ]);
 }
 
 export async function reloadHydrated(page: Page): Promise<void> {

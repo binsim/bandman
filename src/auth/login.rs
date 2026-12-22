@@ -296,6 +296,10 @@ mod tests {
             consume_setup_link(&pool, "expired-token", "another-password").await,
             Err(LoginError::SetupInvalid)
         ));
+        assert!(matches!(
+            member_name_for_setup_link(&pool, "expired-token").await,
+            Err(LoginError::SetupInvalid)
+        ));
 
         let current = session::create_session(&pool, member.id).await.unwrap();
         let other = session::create_session(&pool, member.id).await.unwrap();
