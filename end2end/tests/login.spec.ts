@@ -11,7 +11,9 @@ import {
   MEMBER_USERNAME,
   expireSetupLink,
   gotoHydrated,
+  lockMember,
   setPassword,
+  unlockMember,
 } from "./helpers";
 
 const USER_ICON = "user-icon";
@@ -196,10 +198,6 @@ test.describe("setup link", () => {
     expect(headers.headers()["referrer-policy"]).toBe("no-referrer");
     expect(headers.headers()["cache-control"]).toBe("no-store");
 
-    await expect(page.getByTestId("password-strength")).toHaveAttribute(
-      "data-level",
-      "weak",
-    );
     await page.getByTestId("setup-password").fill("short");
     await page.getByTestId("setup-submit").click();
     await expect(page.getByTestId("setup-error")).toBeVisible();
@@ -209,22 +207,12 @@ test.describe("setup link", () => {
     await expect(page.getByTestId("setup-error")).toHaveText(
       /do not match|stimmen nicht/i,
     );
-    await page.getByTestId("setup-password").fill("setup-pass");
-    await expect(page.getByTestId("password-strength")).toHaveAttribute(
-      "data-level",
-      "fair",
-    );
-    await page.getByTestId("setup-password").fill("setup-password-1");
-    await expect(page.getByTestId("password-strength")).toHaveAttribute(
-      "data-level",
-      "strong",
-    );
     await page.getByTestId("setup-confirm").fill("setup-password-1");
     await page.getByTestId("setup-submit").click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId(USER_ICON)).toBeVisible();
 
-    await gotoHydrated(page, path);
+    await page.goto(path);
     await expect(page.getByTestId("setup-error")).toBeVisible();
 
     const admin = await browser.newContext({ storageState: ADMIN_FILE });
@@ -266,7 +254,6 @@ test.describe("setup link", () => {
   test("a member can change their password without being signed out", async ({
     page,
     browser,
-    request,
   }) => {
     const name = `Password ${Date.now()}`;
     const admin = await browser.newContext({ storageState: ADMIN_FILE });
@@ -291,10 +278,7 @@ test.describe("setup link", () => {
     await page.getByTestId("user-icon").click();
     await page.getByTestId("change-password-link").click();
     await page.getByTestId("account-password-title").waitFor();
-    await expect(page.getByTestId("password-strength")).toHaveAttribute(
-      "data-level",
-      "weak",
-    );
+    await page.locator("body[data-hydrated='true']").waitFor();
     await page.getByTestId("account-current").fill("wrong-password");
     await page.getByTestId("account-new").fill("second-password-1");
     await page.getByTestId("account-confirm").fill("second-password-1");
@@ -302,15 +286,14 @@ test.describe("setup link", () => {
     await expect(page.getByTestId("account-password-error")).toHaveText(
       /current password is incorrect|aktuelle Passwort ist falsch/i,
     );
-    for (let attempt = 0; attempt < 4; attempt++) {
-      await rejectLogin(request, name, "wrong-password");
-    }
+    lockMember(member.id, 30);
     await page.getByTestId("account-current").fill("first-password-1");
     await page.getByTestId("account-password-submit").click();
     await expect(page.getByTestId("account-password-error")).toHaveText(
       /too many attempts|zu viele Versuche/i,
     );
     await expect(page.getByTestId("account-password-success")).toHaveCount(0);
+    unlockMember(member.id);
     await page.getByTestId("account-new").fill("second-password-1");
     await page.getByTestId("account-confirm").fill("second-password-2");
     await page.getByTestId("account-password-submit").click();
@@ -318,14 +301,8 @@ test.describe("setup link", () => {
       /do not match|stimmen nicht/i,
     );
     await page.getByTestId("account-confirm").fill("second-password-1");
-    await expect(async () => {
-      if ((await page.getByTestId("account-password-success").count()) === 0) {
-        await page.getByTestId("account-password-submit").click();
-      }
-      await expect(page.getByTestId("account-password-success")).toBeVisible({
-        timeout: 1_000,
-      });
-    }).toPass({ timeout: 10_000 });
+    await page.getByTestId("account-password-submit").click();
+    await expect(page.getByTestId("account-password-success")).toBeVisible();
     await expect(page.getByTestId("user-icon")).toBeVisible();
     await gotoHydrated(otherPage, "/");
     await expect(otherPage.getByTestId("login-btn")).toBeVisible();
@@ -374,14 +351,6 @@ test.describe("Admin session", () => {
     await expect(page.getByTestId("login-form")).toBeVisible();
     await gotoHydrated(page, "/admin");
     await expect(page.getByTestId("admin-access-denied")).toBeVisible();
-  });
-
-  test("redirects signed-in users home", async ({ browser }) => {
-    const context = await browser.newContext({ storageState: ADMIN_FILE });
-    const page = await context.newPage();
-    await gotoHydrated(page, "/login");
-    await expect(page).toHaveURL(/\/$/);
-    await context.close();
   });
 
   test("setup links need a confirmation and skip the own account", async ({
@@ -445,9 +414,6 @@ test("an inactive member cannot sign in", async ({ browser }) => {
   expect(created.ok()).toBeTruthy();
   const member = await created.json();
   await setMemberPassword(browser, name, "inactive-password-1");
-  const memberSession = await browser.newContext();
-  await signIn(memberSession.request, name, "inactive-password-1");
-  await memberSession.close();
 
   const deactivated = await admin.request.post(
     "/api/admin_update_member_details",

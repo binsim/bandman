@@ -66,7 +66,7 @@ export async function setPassword(
   }
 }
 
-export function expireSetupLink(memberId: string): void {
+function assertMemberId(memberId: string): void {
   if (
     !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
       memberId,
@@ -74,6 +74,9 @@ export function expireSetupLink(memberId: string): void {
   ) {
     throw new Error(`Invalid member id: ${memberId}`);
   }
+}
+
+function runSql(sql: string): void {
   const container = execFileSync(
     "docker",
     ["ps", "-q", "--filter", "publish=5432"],
@@ -95,8 +98,30 @@ export function expireSetupLink(memberId: string): void {
     "-v",
     "ON_ERROR_STOP=1",
     "-c",
-    `UPDATE members SET setup_expires_at = NOW() - INTERVAL '1 hour' WHERE id = '${memberId}'`,
+    sql,
   ]);
+}
+
+export function expireSetupLink(memberId: string): void {
+  assertMemberId(memberId);
+  runSql(
+    `UPDATE members SET setup_expires_at = NOW() - INTERVAL '1 hour' WHERE id = '${memberId}'`,
+  );
+}
+
+export function lockMember(memberId: string, seconds: number): void {
+  assertMemberId(memberId);
+  if (!Number.isInteger(seconds) || seconds < 1) {
+    throw new Error(`Invalid lock duration: ${seconds}`);
+  }
+  runSql(
+    `UPDATE members SET locked_until = NOW() + INTERVAL '${seconds} seconds' WHERE id = '${memberId}'`,
+  );
+}
+
+export function unlockMember(memberId: string): void {
+  assertMemberId(memberId);
+  runSql(`UPDATE members SET locked_until = NULL WHERE id = '${memberId}'`);
 }
 
 export async function reloadHydrated(page: Page): Promise<void> {
