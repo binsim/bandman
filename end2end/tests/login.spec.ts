@@ -83,6 +83,12 @@ test.describe("No user logged in", () => {
     await expect(page.getByTestId("login-submit")).toHaveText(
       /try again|erneut versuchen/i,
     );
+    await page.reload();
+    await page.locator("body[data-hydrated='true']").waitFor();
+    await expect(page.getByTestId("login-submit")).toBeDisabled();
+    await expect(page.getByTestId("login-submit")).toHaveText(
+      /try again|erneut versuchen/i,
+    );
     await expect(page.getByTestId("login-submit")).toBeEnabled({
       timeout: 5_000,
     });
@@ -146,6 +152,12 @@ test.describe("setup link", () => {
     await page.getByTestId("setup-password").fill("short");
     await page.getByTestId("setup-submit").click();
     await expect(page.getByTestId("setup-error")).toBeVisible();
+    await page.getByTestId("setup-password").fill("setup-password-1");
+    await page.getByTestId("setup-confirm").fill("setup-password-2");
+    await page.getByTestId("setup-submit").click();
+    await expect(page.getByTestId("setup-error")).toHaveText(
+      /do not match|stimmen nicht/i,
+    );
     await page.getByTestId("setup-password").fill("setup-pass");
     await expect(page.getByTestId("password-strength")).toHaveAttribute(
       "data-level",
@@ -197,15 +209,40 @@ test.describe("setup link", () => {
     await page.getByTestId("login-submit").click();
     await expect(page.getByTestId("user-icon")).toBeVisible();
 
+    const other = await browser.newContext();
+    const otherPage = await other.newPage();
+    await gotoHydrated(otherPage, "/login");
+    await otherPage.getByTestId("login-name").fill(name);
+    await otherPage.getByTestId("login-password").fill("first-password-1");
+    await otherPage.getByTestId("login-submit").click();
+    await expect(otherPage.getByTestId("user-icon")).toBeVisible();
+
     await page.getByTestId("user-icon").click();
     await page.getByTestId("change-password-link").click();
     await page.getByTestId("account-password-title").waitFor();
+    await expect(page.getByTestId("password-strength")).toHaveAttribute(
+      "data-level",
+      "weak",
+    );
+    await page.getByTestId("account-current").fill("wrong-password");
+    await page.getByTestId("account-new").fill("second-password-1");
+    await page.getByTestId("account-confirm").fill("second-password-1");
+    await page.getByTestId("account-password-submit").click();
+    await expect(page.getByTestId("account-password-error")).toBeVisible();
     await page.getByTestId("account-current").fill("first-password-1");
     await page.getByTestId("account-new").fill("second-password-1");
+    await page.getByTestId("account-confirm").fill("second-password-2");
+    await page.getByTestId("account-password-submit").click();
+    await expect(page.getByTestId("account-password-error")).toHaveText(
+      /do not match|stimmen nicht/i,
+    );
     await page.getByTestId("account-confirm").fill("second-password-1");
     await page.getByTestId("account-password-submit").click();
     await expect(page.getByTestId("account-password-success")).toBeVisible();
     await expect(page.getByTestId("user-icon")).toBeVisible();
+    await gotoHydrated(otherPage, "/");
+    await expect(otherPage.getByTestId("login-btn")).toBeVisible();
+    await other.close();
 
     const cleanup = await browser.newContext();
     const newPassword = await cleanup.request.post("/api/login", {
@@ -226,6 +263,150 @@ test.describe("setup link", () => {
   });
 });
 
+test("logout ends the session", async ({ page }) => {
+  await gotoHydrated(page, "/login");
+  await page.getByTestId("login-name").fill(ADMIN_USERNAME);
+  await page.getByTestId("login-password").fill(ADMIN_PASSWORD);
+  await page.getByTestId("login-submit").click();
+  await expect(page.getByTestId(USER_ICON)).toBeVisible();
+  await page.getByTestId("user-icon").click();
+  await page.getByTestId("logout-button").click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByTestId("login-form")).toBeVisible();
+  await gotoHydrated(page, "/admin");
+  await expect(page.getByTestId("admin-access-denied")).toBeVisible();
+});
+
+test("an inactive member cannot sign in", async ({ browser }) => {
+  const name = `Inactive ${Date.now()}`;
+  const admin = await browser.newContext();
+  await admin.request.post("/api/login", {
+    form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+  });
+  const created = await admin.request.post("/api/admin_create_member", {
+    form: { name, role: "member" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const member = await created.json();
+  await setPassword(admin, name, "inactive-password-1");
+  const activeLogin = await admin.request.post("/api/login", {
+    form: { name, password: "inactive-password-1" },
+  });
+  expect(activeLogin.ok()).toBeTruthy();
+
+  await admin.request.post("/api/login", {
+    form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+  });
+  const deactivated = await admin.request.post(
+    "/api/admin_update_member_details",
+    {
+      form: { member_id: member.id, name, role: "member", active: false },
+    },
+  );
+  expect(deactivated.ok()).toBeTruthy();
+  const inactiveLogin = await admin.request.post("/api/login", {
+    form: { name, password: "inactive-password-1" },
+  });
+  expect(inactiveLogin.ok()).toBeFalsy();
+
+  await admin.request.post("/api/login", {
+    form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+  });
+  await admin.request.post("/api/admin_delete_member", {
+    form: { member_id: member.id },
+  });
+  await admin.close();
+});
+
+test("a new setup link replaces the old password", async ({ browser }) => {
+  const name = `Reset ${Date.now()}`;
+  const admin = await browser.newContext();
+  await admin.request.post("/api/login", {
+    form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+  });
+  const created = await admin.request.post("/api/admin_create_member", {
+    form: { name, role: "member" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const member = await created.json();
+  await setPassword(admin, name, "first-password-1");
+  const oldLogin = await admin.request.post("/api/login", {
+    form: { name, password: "first-password-1" },
+  });
+  expect(oldLogin.ok()).toBeTruthy();
+
+  await admin.request.post("/api/login", {
+    form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+  });
+  await setPassword(admin, name, "second-password-1");
+  const staleLogin = await admin.request.post("/api/login", {
+    form: { name, password: "first-password-1" },
+  });
+  expect(staleLogin.ok()).toBeFalsy();
+  const newLogin = await admin.request.post("/api/login", {
+    form: { name, password: "second-password-1" },
+  });
+  expect(newLogin.ok()).toBeTruthy();
+
+  await admin.request.post("/api/login", {
+    form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+  });
+  await admin.request.post("/api/admin_delete_member", {
+    form: { member_id: member.id },
+  });
+  await admin.close();
+});
+
+test("a locked account shows the remaining wait after reload", async ({
+  browser,
+  page,
+}) => {
+  const name = `Lock ${Date.now()}`;
+  const admin = await browser.newContext();
+  await admin.request.post("/api/login", {
+    form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+  });
+  const created = await admin.request.post("/api/admin_create_member", {
+    form: { name, role: "member" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const member = await created.json();
+  await setPassword(admin, name, "lock-password-1");
+  await admin.close();
+
+  await gotoHydrated(page, "/login");
+  await page.getByTestId("login-name").fill(name);
+  await page.getByTestId("login-password").fill("not-the-password");
+  for (let attempt = 0; attempt < 8; attempt++) {
+    await expect(page.getByTestId("login-submit")).toBeEnabled({
+      timeout: 20_000,
+    });
+    await page.getByTestId("login-submit").click();
+    await expect(page.getByTestId("login-error")).toBeVisible();
+  }
+  await expect(page.getByTestId("login-submit")).toBeDisabled();
+  await page.evaluate(() => localStorage.removeItem("bandman-login-wait"));
+  await page.reload();
+  await page.locator("body[data-hydrated='true']").waitFor();
+  await page.getByTestId("login-name").fill(name);
+  await page.getByTestId("login-password").fill("not-the-password");
+  await page.getByTestId("login-submit").click();
+  await expect(page.getByTestId("login-error")).toBeVisible();
+  await expect(page.getByTestId("login-submit")).toBeDisabled();
+  await expect(page.getByTestId("login-submit")).toHaveText(
+    /try again|erneut versuchen/i,
+  );
+
+  const cleanup = await browser.newContext();
+  await cleanup.request.post("/api/login", {
+    form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+  });
+  await cleanup.request.post("/api/admin_delete_member", {
+    form: { member_id: member.id },
+  });
+  await cleanup.close();
+});
+
 test.describe("return after login", () => {
   test("opens the page that asked for a login", async ({ page }) => {
     await gotoHydrated(page, "/wishlist");
@@ -236,6 +417,14 @@ test.describe("return after login", () => {
     await page.getByTestId("login-submit").click();
     await expect(page).toHaveURL(/\/wishlist$/);
     await expect(page.getByTestId(USER_ICON)).toBeVisible();
+    await page.getByTestId("user-icon").click();
+    await page.getByTestId("logout-button").click();
+    await expect(page).toHaveURL(/\/login$/);
+    await gotoHydrated(page, "/login?next=https://evil.example");
+    await page.getByTestId("login-name").fill(ADMIN_USERNAME);
+    await page.getByTestId("login-password").fill(ADMIN_PASSWORD);
+    await page.getByTestId("login-submit").click();
+    await expect(page).toHaveURL(/\/$/);
   });
 });
 

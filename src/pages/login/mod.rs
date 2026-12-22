@@ -38,6 +38,18 @@ pub fn LoginPage() -> impl IntoView {
             navigate_after(&destination(), Default::default());
         }
     });
+    let restored_wait = RwSignal::new(false);
+    Effect::new(move |_| {
+        if restored_wait.get_untracked() {
+            return;
+        }
+        restored_wait.set(true);
+        if let Some((saved_failures, remaining)) = load_wait() {
+            failures.set(saved_failures);
+            error.set(Some("invalid".into()));
+            start_wait(failures, wait_left, remaining);
+        }
+    });
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -64,17 +76,20 @@ pub fn LoginPage() -> impl IntoView {
             match login(name_value, password_value).await {
                 Ok(_) => {
                     pending.set(false);
+                    clear_wait();
                     auth_revision.update(|revision| *revision += 1);
                     navigate(&next, Default::default());
                 }
                 Err(login_error) => {
                     pending.set(false);
-                    if login_error.to_string().contains("invalid_credentials") {
+                    let message = login_error.to_string();
+                    if message.contains("invalid_credentials") {
                         error.set(Some("invalid".into()));
                         failures.update(|count| *count += 1);
-                        let wait = login_wait_seconds(failures.get_untracked());
+                        let wait = server_wait_seconds(&message)
+                            .unwrap_or_else(|| login_wait_seconds(failures.get_untracked()));
                         if wait > 0 {
-                            start_wait(wait_left, wait);
+                            start_wait(failures, wait_left, wait);
                         }
                     } else {
                         error.set(Some("unavailable".into()));
@@ -150,20 +165,82 @@ pub fn LoginPage() -> impl IntoView {
     }
 }
 
-fn start_wait(wait_left: RwSignal<i32>, seconds: i32) {
+fn start_wait(failures: RwSignal<i32>, wait_left: RwSignal<i32>, seconds: i32) {
     wait_left.set(seconds);
-    tick_wait(wait_left);
+    save_wait(failures.get_untracked(), seconds);
+    tick_wait(failures, wait_left);
 }
 
-fn tick_wait(wait_left: RwSignal<i32>) {
+fn tick_wait(failures: RwSignal<i32>, wait_left: RwSignal<i32>) {
     set_timeout(
         move || {
             let left = wait_left.get_untracked() - 1;
             wait_left.set(left.max(0));
             if left > 0 {
-                tick_wait(wait_left);
+                save_wait(failures.get_untracked(), left);
+                tick_wait(failures, wait_left);
+            } else {
+                clear_wait();
             }
         },
         std::time::Duration::from_secs(1),
     );
+}
+
+fn server_wait_seconds(message: &str) -> Option<i32> {
+    message
+        .rsplit("invalid_credentials:")
+        .next()
+        .filter(|value| *value != message)
+        .and_then(|value| {
+            value
+                .chars()
+                .take_while(|ch| ch.is_ascii_digit())
+                .collect::<String>()
+                .parse()
+                .ok()
+        })
+        .filter(|seconds| *seconds > 0)
+}
+
+#[cfg(feature = "hydrate")]
+const WAIT_KEY: &str = "bandman-login-wait";
+
+fn save_wait(failures: i32, seconds: i32) {
+    #[cfg(feature = "hydrate")]
+    if let Some(storage) = login_storage() {
+        let until = js_sys::Date::now() as i64 + i64::from(seconds) * 1000;
+        let _ = storage.set_item(WAIT_KEY, &format!("{failures}:{until}"));
+    }
+    #[cfg(not(feature = "hydrate"))]
+    let _ = (failures, seconds);
+}
+
+fn load_wait() -> Option<(i32, i32)> {
+    #[cfg(feature = "hydrate")]
+    {
+        let value = login_storage()?.get_item(WAIT_KEY).ok()??;
+        let (failures, until) = value.split_once(':')?;
+        let remaining_ms = until.parse::<i64>().ok()? - js_sys::Date::now() as i64;
+        if remaining_ms <= 0 {
+            clear_wait();
+            return None;
+        }
+        let remaining = ((remaining_ms + 999) / 1000) as i32;
+        Some((failures.parse().ok()?, remaining.max(1)))
+    }
+    #[cfg(not(feature = "hydrate"))]
+    None
+}
+
+fn clear_wait() {
+    #[cfg(feature = "hydrate")]
+    if let Some(storage) = login_storage() {
+        let _ = storage.remove_item(WAIT_KEY);
+    }
+}
+
+#[cfg(feature = "hydrate")]
+fn login_storage() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok()?
 }

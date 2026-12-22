@@ -11,6 +11,8 @@ use crate::models::Member;
 pub enum LoginError {
     #[error("invalid_credentials")]
     InvalidCredentials,
+    #[error("invalid_credentials:{0}")]
+    Locked(i32),
     #[error("password_length")]
     PasswordLength,
     #[error("setup_invalid")]
@@ -26,6 +28,22 @@ pub enum LoginError {
 fn database(error: impl std::fmt::Display) -> LoginError {
     tracing::error!(%error, "authentication database error");
     LoginError::Unavailable
+}
+
+fn wait_seconds(locked_until: Option<chrono::DateTime<Utc>>) -> Option<i32> {
+    let until = locked_until?;
+    let seconds = (until - Utc::now()).num_seconds();
+    (seconds >= 0).then_some(seconds.max(1) as i32)
+}
+
+async fn login_lock_remaining(pool: &PgPool, name: &str) -> Result<Option<i32>, LoginError> {
+    if name.is_empty() {
+        return Ok(None);
+    }
+    let locked_until = Member::login_lock_until(pool, name)
+        .await
+        .map_err(database)?;
+    Ok(wait_seconds(locked_until))
 }
 
 pub async fn authenticate(pool: &PgPool, name: &str, password: &str) -> Result<Member, LoginError> {
@@ -49,11 +67,15 @@ pub async fn authenticate(pool: &PgPool, name: &str, password: &str) -> Result<M
     let matches = stored_hash.is_some() && verified;
 
     let Some(record) = record else {
+        if let Some(wait) = login_lock_remaining(pool, name).await? {
+            return Err(LoginError::Locked(wait));
+        }
         return Err(LoginError::InvalidCredentials);
     };
     if !matches {
-        if record.locked_until.is_some_and(|until| until > Utc::now()) {
+        if let Some(wait) = wait_seconds(record.locked_until) {
             tracing::warn!(member_id = %record.id, "login locked after repeated failures");
+            return Err(LoginError::Locked(wait));
         }
         return Err(LoginError::InvalidCredentials);
     }
@@ -190,15 +212,19 @@ mod tests {
         assert_eq!(signed_in.id, member.id);
         assert_eq!(failed_logins(&pool, member.id).await, 0);
 
-        for _ in 0..5 {
+        for _ in 0..4 {
             assert!(matches!(
                 authenticate(&pool, &name, "wrong-password").await,
                 Err(LoginError::InvalidCredentials)
             ));
         }
         assert!(matches!(
+            authenticate(&pool, &name, "wrong-password").await,
+            Err(LoginError::Locked(wait)) if wait > 0
+        ));
+        assert!(matches!(
             authenticate(&pool, &name, password).await,
-            Err(LoginError::InvalidCredentials),
+            Err(LoginError::Locked(wait)) if wait > 0
         ));
 
         sqlx::query("UPDATE members SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1")
@@ -226,7 +252,7 @@ mod tests {
         for task in tasks {
             assert!(matches!(
                 task.await.unwrap(),
-                Err(LoginError::InvalidCredentials)
+                Err(LoginError::InvalidCredentials | LoginError::Locked(_))
             ));
         }
         assert!(failed_logins(&pool, member.id).await <= 5);

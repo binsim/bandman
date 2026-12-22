@@ -12,7 +12,8 @@ Members sign in with their name and a password. There is no public registration.
 2. The server counts the attempt first, then checks the Argon2id hash. Unknown names,
    wrong passwords, and locked accounts show the same message.
 3. The first four failures do not lock the account. From the fifth failure the delay
-   grows: 1s, 2s, 4s, up to 5 minutes. The form waits for the same times.
+   grows: 1s, 2s, 4s, up to 5 minutes. The form waits for the same times, including
+   after a reload. A locked account returns the remaining wait with the same error.
 4. A successful login stores a random session token in an HTTP-only cookie. The
    database keeps the session for 30 days and extends it at most once a day while it
    is used. The cookie itself lasts 400 days.

@@ -141,6 +141,19 @@ impl Member {
         .await
     }
 
+    pub(crate) async fn login_lock_until(
+        pool: &PgPool,
+        name: &str,
+    ) -> Result<Option<DateTime<Utc>>, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT locked_until FROM members WHERE lower(name) = lower($1) AND active = TRUE",
+        )
+        .bind(name)
+        .fetch_optional(pool)
+        .await
+        .map(Option::flatten)
+    }
+
     /// Counts one login attempt before the password is checked.
     /// Returns `None` when the name is unknown, inactive, or currently locked.
     pub(crate) async fn begin_login_attempt(

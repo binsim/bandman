@@ -242,7 +242,9 @@ pub(crate) fn auth_error(error: login::LoginError) -> ServerFnError {
 
     if let Some(response) = use_context::<ResponseOptions>() {
         response.set_status(match error {
-            login::LoginError::InvalidCredentials => axum::http::StatusCode::UNAUTHORIZED,
+            login::LoginError::InvalidCredentials | login::LoginError::Locked(_) => {
+                axum::http::StatusCode::UNAUTHORIZED
+            }
             login::LoginError::PasswordLength
             | login::LoginError::SetupInvalid
             | login::LoginError::OwnAccount => axum::http::StatusCode::BAD_REQUEST,
