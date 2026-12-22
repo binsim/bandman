@@ -283,20 +283,6 @@ impl Member {
         Ok(())
     }
 
-    pub async fn update_last_login(&self, pool: &PgPool) -> Result<Self, MemberError> {
-        Ok(sqlx::query_as::<_, Member>(
-            r#"
-            UPDATE members
-            SET last_login = NOW()
-            WHERE id = $1
-            RETURNING id, name, role, active, created_at, last_login
-            "#,
-        )
-        .bind(self.id)
-        .fetch_one(pool)
-        .await?)
-    }
-
     pub(crate) async fn begin_member_mutation(
         pool: &PgPool,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, MemberError> {
@@ -517,18 +503,12 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn database_member_queries_respect_active_status_and_update_login(pool: PgPool) {
+    async fn database_member_queries_respect_active_status(pool: PgPool) {
         let name = format!("Member queries {}", Uuid::new_v4());
         let mut member = Member::create(&pool, &name, MemberRole::Participant)
             .await
             .expect("member should be created");
         assert!(member.last_login.is_none());
-
-        let updated = member
-            .update_last_login(&pool)
-            .await
-            .expect("last login should update");
-        assert!(updated.last_login.is_some());
 
         member
             .update_details(&pool, &name, MemberRole::Participant, false)

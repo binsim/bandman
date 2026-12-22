@@ -51,7 +51,41 @@ test.describe("No user logged in", () => {
     await expect(page.getByTestId("login-error")).toHaveText(
       /incorrect|falsch/i,
     );
+    await expect(page.getByTestId("login-error")).toHaveAttribute(
+      "role",
+      "alert",
+    );
     await expect(page).toHaveURL(/\/login$/);
+  });
+
+  test("a server error does not look like a wrong password", async ({
+    page,
+  }) => {
+    await page.route("**/api/login**", (route) =>
+      route.fulfill({ status: 500, body: "unavailable" }),
+    );
+    await page.getByTestId("login-name").fill(MEMBER_USERNAME);
+    await page.getByTestId("login-password").fill("not-the-password");
+    await page.getByTestId("login-submit").click();
+    await expect(page.getByTestId("login-error")).toHaveText(
+      /not available|nicht möglich/i,
+    );
+  });
+
+  test("the fifth failure starts a countdown", async ({ page }) => {
+    await page.getByTestId("login-name").fill(`missing-${Date.now()}`);
+    await page.getByTestId("login-password").fill("not-the-password");
+    for (let attempt = 0; attempt < 5; attempt++) {
+      await page.getByTestId("login-submit").click();
+      await expect(page.getByTestId("login-error")).toBeVisible();
+    }
+    await expect(page.getByTestId("login-submit")).toBeDisabled();
+    await expect(page.getByTestId("login-submit")).toHaveText(
+      /try again|erneut versuchen/i,
+    );
+    await expect(page.getByTestId("login-submit")).toBeEnabled({
+      timeout: 5_000,
+    });
   });
 
   test("logging in opens the home page", async ({ page }) => {
@@ -105,7 +139,23 @@ test.describe("setup link", () => {
     expect(headers.headers()["referrer-policy"]).toBe("no-referrer");
     expect(headers.headers()["cache-control"]).toBe("no-store");
 
+    await expect(page.getByTestId("password-strength")).toHaveAttribute(
+      "data-level",
+      "weak",
+    );
+    await page.getByTestId("setup-password").fill("short");
+    await page.getByTestId("setup-submit").click();
+    await expect(page.getByTestId("setup-error")).toBeVisible();
+    await page.getByTestId("setup-password").fill("setup-pass");
+    await expect(page.getByTestId("password-strength")).toHaveAttribute(
+      "data-level",
+      "fair",
+    );
     await page.getByTestId("setup-password").fill("setup-password-1");
+    await expect(page.getByTestId("password-strength")).toHaveAttribute(
+      "data-level",
+      "strong",
+    );
     await page.getByTestId("setup-confirm").fill("setup-password-1");
     await page.getByTestId("setup-submit").click();
     await expect(page).toHaveURL(/\/$/);
@@ -149,6 +199,7 @@ test.describe("setup link", () => {
 
     await page.getByTestId("user-icon").click();
     await page.getByTestId("change-password-link").click();
+    await page.getByTestId("account-password-title").waitFor();
     await page.getByTestId("account-current").fill("first-password-1");
     await page.getByTestId("account-new").fill("second-password-1");
     await page.getByTestId("account-confirm").fill("second-password-1");
@@ -175,6 +226,30 @@ test.describe("setup link", () => {
   });
 });
 
+test.describe("return after login", () => {
+  test("opens the page that asked for a login", async ({ page }) => {
+    await gotoHydrated(page, "/wishlist");
+    await page.getByTestId("login-btn").click();
+    await expect(page).toHaveURL(/\/login\?next=\/wishlist/);
+    await page.getByTestId("login-name").fill(ADMIN_USERNAME);
+    await page.getByTestId("login-password").fill(ADMIN_PASSWORD);
+    await page.getByTestId("login-submit").click();
+    await expect(page).toHaveURL(/\/wishlist$/);
+    await expect(page.getByTestId(USER_ICON)).toBeVisible();
+  });
+});
+
+test("pages do not load custom font files", async ({ page }) => {
+  const fontRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/fonts\.(googleapis|gstatic)\.com|\.woff2?(?:$|\?)/.test(request.url())) {
+      fontRequests.push(request.url());
+    }
+  });
+  await gotoHydrated(page, "/login");
+  expect(fontRequests).toEqual([]);
+});
+
 test.describe("Admin logged in", () => {
   test.use({ storageState: ADMIN_FILE });
   test.beforeEach(async ({ page }) => {
@@ -183,6 +258,46 @@ test.describe("Admin logged in", () => {
 
   test("redirects signed-in users home", async ({ page }) => {
     await expect(page).toHaveURL(/\/$/);
+  });
+
+  test("setup links need a confirmation and skip the own account", async ({
+    page,
+    browser,
+  }) => {
+    const name = `Confirm ${Date.now()}`;
+    const admin = await browser.newContext();
+    await admin.request.post("/api/login", {
+      form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+    });
+    const created = await admin.request.post("/api/admin_create_member", {
+      form: { name, role: "member" },
+    });
+    expect(created.ok()).toBeTruthy();
+    const member = await created.json();
+    await admin.close();
+
+    await gotoHydrated(page, "/admin");
+    const ownRow = page.locator(
+      `[data-testid="admin-member-row"][data-member-name="${ADMIN_USERNAME}"]`,
+    );
+    await expect(ownRow.getByTestId("admin-setup-link")).toBeDisabled();
+
+    const row = page.locator(
+      `[data-testid="admin-member-row"][data-member-name="${name}"]`,
+    );
+    await row.getByTestId("admin-setup-link").click();
+    await expect(page.getByTestId("admin-setup-url")).toHaveCount(0);
+    await page.getByTestId("admin-setup-confirm").click();
+    await expect(page.getByTestId("admin-setup-url")).toBeVisible();
+
+    const cleanup = await browser.newContext();
+    await cleanup.request.post("/api/login", {
+      form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
+    });
+    await cleanup.request.post("/api/admin_delete_member", {
+      form: { member_id: member.id },
+    });
+    await cleanup.close();
   });
 });
 

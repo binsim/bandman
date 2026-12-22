@@ -1,12 +1,16 @@
 //! Signed-in members change their own password here.
 
-use crate::auth::change_password;
+use crate::auth::{change_password, login_href, password_length_ok};
+use crate::components::password_strength::PasswordStrengthMeter;
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::use_navigate;
+use leptos_router::hooks::{use_location, use_navigate};
 
 #[component]
 pub fn ChangePasswordPage() -> impl IntoView {
+    let current = RwSignal::new(String::new());
+    let new_password = RwSignal::new(String::new());
+    let confirm = RwSignal::new(String::new());
     let current_input = NodeRef::<leptos::html::Input>::new();
     let new_input = NodeRef::<leptos::html::Input>::new();
     let confirm_input = NodeRef::<leptos::html::Input>::new();
@@ -14,6 +18,7 @@ pub fn ChangePasswordPage() -> impl IntoView {
     let success = RwSignal::new(false);
     let pending = RwSignal::new(false);
     let navigate = use_navigate();
+    let pathname = use_location().pathname;
     let signed_in = Resource::new(
         || (),
         |_| async move { crate::auth::current_member().await.ok().flatten().is_some() },
@@ -21,16 +26,32 @@ pub fn ChangePasswordPage() -> impl IntoView {
 
     Effect::new(move |_| {
         if signed_in.get() == Some(false) {
-            navigate("/login", Default::default());
+            navigate(&login_href(&pathname.get()), Default::default());
         }
     });
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         success.set(false);
-        let current_value = input_value(current_input);
-        let new_value = input_value(new_input);
-        let confirm_value = input_value(confirm_input);
+        let current_value = current_input
+            .get()
+            .map(|input| input.value())
+            .unwrap_or_default();
+        let new_value = new_input
+            .get()
+            .map(|input| input.value())
+            .unwrap_or_default();
+        let confirm_value = confirm_input
+            .get()
+            .map(|input| input.value())
+            .unwrap_or_default();
+        current.set(current_value.clone());
+        new_password.set(new_value.clone());
+        confirm.set(confirm_value.clone());
+        if !password_length_ok(&new_value) {
+            error.set(Some("password_length".into()));
+            return;
+        }
         if new_value != confirm_value {
             error.set(Some("mismatch".into()));
             return;
@@ -40,9 +61,18 @@ pub fn ChangePasswordPage() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match change_password(current_value, new_value).await {
                 Ok(()) => {
-                    clear_input(current_input);
-                    clear_input(new_input);
-                    clear_input(confirm_input);
+                    current.set(String::new());
+                    new_password.set(String::new());
+                    confirm.set(String::new());
+                    if let Some(input) = current_input.get() {
+                        input.set_value("");
+                    }
+                    if let Some(input) = new_input.get() {
+                        input.set_value("");
+                    }
+                    if let Some(input) = confirm_input.get() {
+                        input.set_value("");
+                    }
                     success.set(true);
                 }
                 Err(error_value) => error.set(Some(error_value.to_string())),
@@ -68,6 +98,7 @@ pub fn ChangePasswordPage() -> impl IntoView {
                             autocomplete="current-password"
                             maxlength="128"
                             node_ref=current_input
+                            on:input=move |event| current.set(event_target_value(&event))
                             disabled=move || pending.get()
                         />
                     </label>
@@ -80,9 +111,11 @@ pub fn ChangePasswordPage() -> impl IntoView {
                             autocomplete="new-password"
                             maxlength="128"
                             node_ref=new_input
+                            on:input=move |event| new_password.set(event_target_value(&event))
                             disabled=move || pending.get()
                         />
                     </label>
+                    <PasswordStrengthMeter password=new_password />
                     <label class="field">
                         <span class="field-label">{move || tr!("account-confirm-label")}</span>
                         <input
@@ -92,11 +125,12 @@ pub fn ChangePasswordPage() -> impl IntoView {
                             autocomplete="new-password"
                             maxlength="128"
                             node_ref=confirm_input
+                            on:input=move |event| confirm.set(event_target_value(&event))
                             disabled=move || pending.get()
                         />
                     </label>
                     <Show when=move || error.get().is_some()>
-                        <p class="form-error" data-testid="account-password-error">
+                        <p class="form-error" data-testid="account-password-error" role="alert">
                             {move || account_error_message(error.get().as_deref())}
                         </p>
                     </Show>
@@ -120,16 +154,6 @@ pub fn ChangePasswordPage() -> impl IntoView {
                 </form>
             </div>
         </section>
-    }
-}
-
-fn input_value(input: NodeRef<leptos::html::Input>) -> String {
-    input.get().map(|input| input.value()).unwrap_or_default()
-}
-
-fn clear_input(input: NodeRef<leptos::html::Input>) {
-    if let Some(input) = input.get() {
-        input.set_value("");
     }
 }
 

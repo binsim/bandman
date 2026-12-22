@@ -59,7 +59,10 @@ fn WishlistDetailPage(is_medley: bool) -> impl IntoView {
                     },
                     None => view! {
                         <p>{move || tr!("wishlist-sign-in")}</p>
-                        <a class="btn btn-primary" href="/login">{move || tr!("nav-login")}</a>
+                        <a class="btn btn-primary" href={
+                            let path = leptos_router::hooks::use_location().pathname;
+                            move || crate::auth::login_href(&path.get())
+                        }>{move || tr!("nav-login")}</a>
                     }.into_any(),
                 }}
             </Suspense>

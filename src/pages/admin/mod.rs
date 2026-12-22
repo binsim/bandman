@@ -89,7 +89,7 @@ pub fn AdminPage() -> impl IntoView {
                     <section>
                         <h1>{tr!("admin-title")}</h1>
                         <p class="form-error" data-testid="admin-access-denied">{tr!("admin-access-denied-title")}</p>
-                        <a class="btn btn-primary" href="/login">{move || tr!("nav-login")}</a>
+                        <a class="btn btn-primary" href=move || crate::auth::login_href("/admin")>{move || tr!("nav-login")}</a>
                     </section>
                 }.into_any()
             }}
@@ -464,7 +464,7 @@ fn MemberRow(
                     on_reset=reset_details
                     on_delete=delete_member
                 />
-                <SetupLinkButton member_id pending active />
+                <SetupLinkButton member_id pending active is_current_member />
                 <MemberRowError member_id feedback />
             </td>
         </tr>

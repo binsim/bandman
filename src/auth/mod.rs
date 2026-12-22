@@ -10,8 +10,86 @@ pub(crate) mod session;
 use crate::models::Member;
 use leptos::prelude::*;
 
+pub const MIN_PASSWORD_CHARS: usize = 10;
+pub const MAX_PASSWORD_CHARS: usize = 128;
+pub const STRONG_PASSWORD_CHARS: usize = 15;
+pub const STRONG_UNIQUE_CHARS: usize = 8;
+
 #[cfg(feature = "ssr")]
 pub use crate::models::{BootstrapError, BootstrapStatus};
+
+pub fn password_length_ok(password: &str) -> bool {
+    let length = password.chars().count();
+    (MIN_PASSWORD_CHARS..=MAX_PASSWORD_CHARS).contains(&length)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PasswordStrength {
+    Weak,
+    Fair,
+    Strong,
+}
+
+pub fn password_strength(password: &str) -> PasswordStrength {
+    if !password_length_ok(password) {
+        return PasswordStrength::Weak;
+    }
+    let unique = {
+        let mut chars: Vec<char> = password.chars().collect();
+        chars.sort_unstable();
+        chars.dedup();
+        chars.len()
+    };
+    if password.chars().count() >= STRONG_PASSWORD_CHARS && unique >= STRONG_UNIQUE_CHARS {
+        PasswordStrength::Strong
+    } else {
+        PasswordStrength::Fair
+    }
+}
+
+/// Wait after `failures` rejected logins: none for the first four, then 1s, 2s, 4s, … up to 5 minutes.
+pub fn login_wait_seconds(failures: i32) -> i32 {
+    if failures < 5 {
+        return 0;
+    }
+    let exponent = (failures - 5).clamp(0, 9) as u32;
+    (1i32 << exponent).min(5 * 60)
+}
+
+pub fn safe_next_path(next: &str) -> Option<&str> {
+    let next = next.trim();
+    if next.starts_with('/')
+        && !next.starts_with("//")
+        && !next.contains('\\')
+        && !next.chars().any(char::is_control)
+        && !next.starts_with("/login")
+        && !next.starts_with("/setup")
+    {
+        Some(next)
+    } else {
+        None
+    }
+}
+
+pub fn login_href(path: &str) -> String {
+    match safe_next_path(path) {
+        Some(path) => format!("/login?next={}", encode_query(path)),
+        None => "/login".to_string(),
+    }
+}
+
+fn encode_query(value: &str) -> String {
+    let mut encoded = String::new();
+    for byte in value.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                encoded.push(byte as char);
+            }
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
+}
 
 /// The session cookie is Secure unless `COOKIE_SECURE=false`.
 #[cfg(feature = "ssr")]
@@ -123,7 +201,7 @@ pub async fn change_password(
     let member = session::require_member().await?;
     let jar: CookieJar = extract().await?;
     let token = jar
-        .get(session::cookie_name())
+        .get(session::COOKIE_NAME)
         .map(|cookie| cookie.value().to_string())
         .unwrap_or_default();
     login::change_password(&pool, member.id, &token, &current_password, &new_password)
@@ -150,7 +228,7 @@ pub async fn logout() -> Result<(), ServerFnError> {
 
     let pool = expect_context::<crate::state::AppState>().pool;
     let jar: CookieJar = extract().await?;
-    if let Some(cookie) = jar.get(session::cookie_name()) {
+    if let Some(cookie) = jar.get(session::COOKIE_NAME) {
         session::delete_session(&pool, cookie.value())
             .await
             .map_err(unavailable)?;
@@ -159,7 +237,19 @@ pub async fn logout() -> Result<(), ServerFnError> {
 }
 
 #[cfg(feature = "ssr")]
-fn auth_error(error: login::LoginError) -> ServerFnError {
+pub(crate) fn auth_error(error: login::LoginError) -> ServerFnError {
+    use leptos_axum::ResponseOptions;
+
+    if let Some(response) = use_context::<ResponseOptions>() {
+        response.set_status(match error {
+            login::LoginError::InvalidCredentials => axum::http::StatusCode::UNAUTHORIZED,
+            login::LoginError::PasswordLength
+            | login::LoginError::SetupInvalid
+            | login::LoginError::OwnAccount => axum::http::StatusCode::BAD_REQUEST,
+            login::LoginError::NotFound => axum::http::StatusCode::NOT_FOUND,
+            login::LoginError::Unavailable => axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+        });
+    }
     ServerFnError::new(error.to_string())
 }
 
@@ -182,4 +272,57 @@ fn set_session_cookie(
             .map_err(|error| ServerFnError::new(error.to_string()))?,
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_passwords_between_10_and_128_characters() {
+        assert!(password_length_ok("1234567890"));
+        assert!(password_length_ok(&"é".repeat(128)));
+        assert!(!password_length_ok("short"));
+        assert!(!password_length_ok(&"a".repeat(129)));
+    }
+
+    #[test]
+    fn password_strength_uses_length_and_variety() {
+        assert_eq!(password_strength("123456789"), PasswordStrength::Weak);
+        assert_eq!(password_strength("1234567890"), PasswordStrength::Fair);
+        assert_eq!(password_strength("abcdefghijklmn"), PasswordStrength::Fair);
+        assert_eq!(
+            password_strength("abcdefghijklmno"),
+            PasswordStrength::Strong
+        );
+        assert_eq!(password_strength(&"a".repeat(15)), PasswordStrength::Fair);
+        assert_eq!(
+            password_strength(&"abcdefgh".repeat(16)),
+            PasswordStrength::Strong
+        );
+        assert_eq!(password_strength(&"a".repeat(129)), PasswordStrength::Weak);
+    }
+
+    #[test]
+    fn login_wait_starts_on_the_fifth_failure() {
+        assert_eq!(login_wait_seconds(4), 0);
+        assert_eq!(login_wait_seconds(5), 1);
+        assert_eq!(login_wait_seconds(6), 2);
+        assert_eq!(login_wait_seconds(13), 256);
+        assert_eq!(login_wait_seconds(14), 300);
+        assert_eq!(login_wait_seconds(40), 300);
+    }
+
+    #[test]
+    fn next_path_allows_only_local_app_paths() {
+        assert_eq!(safe_next_path("/wishlist"), Some("/wishlist"));
+        assert_eq!(safe_next_path("/wishlist/song/1"), Some("/wishlist/song/1"));
+        assert_eq!(safe_next_path("https://evil.example"), None);
+        assert_eq!(safe_next_path("//evil.example"), None);
+        assert_eq!(safe_next_path("/\\evil.example"), None);
+        assert_eq!(safe_next_path("/login"), None);
+        assert_eq!(safe_next_path("/setup/token"), None);
+        assert_eq!(login_href("/wishlist"), "/login?next=/wishlist");
+        assert_eq!(login_href("/setup/secret"), "/login");
+    }
 }

@@ -1,6 +1,7 @@
 //! One-time setup link: the member chooses a password and is signed in.
 
-use crate::auth::{set_password_with_setup_link, setup_link_member};
+use crate::auth::{password_length_ok, set_password_with_setup_link, setup_link_member};
+use crate::components::password_strength::PasswordStrengthMeter;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_meta::Meta;
@@ -50,7 +51,7 @@ pub fn SetupPage() -> impl IntoView {
                             <SetupForm name token error pending />
                         }.into_any(),
                         Some(Err(_)) => view! {
-                            <p class="form-error" data-testid="setup-error">{move || tr!("setup-invalid")}</p>
+                            <p class="form-error" data-testid="setup-error" role="alert">{move || tr!("setup-invalid")}</p>
                         }.into_any(),
                         None => view! { <p class="muted">{move || tr!("setup-loading")}</p> }.into_any(),
                     }}
@@ -67,6 +68,8 @@ fn SetupForm(
     error: RwSignal<Option<String>>,
     pending: RwSignal<bool>,
 ) -> impl IntoView {
+    let password = RwSignal::new(String::new());
+    let confirm = RwSignal::new(String::new());
     let password_input = NodeRef::<leptos::html::Input>::new();
     let confirm_input = NodeRef::<leptos::html::Input>::new();
     let navigate = use_navigate();
@@ -81,6 +84,12 @@ fn SetupForm(
             .get()
             .map(|input| input.value())
             .unwrap_or_default();
+        password.set(password_value.clone());
+        confirm.set(confirm_value.clone());
+        if !password_length_ok(&password_value) {
+            error.set(Some("password_length".into()));
+            return;
+        }
         if password_value != confirm_value {
             error.set(Some("mismatch".into()));
             return;
@@ -117,9 +126,11 @@ fn SetupForm(
                     autocomplete="new-password"
                     maxlength="128"
                     node_ref=password_input
+                    on:input=move |event| password.set(event_target_value(&event))
                     disabled=move || pending.get()
                 />
             </label>
+            <PasswordStrengthMeter password />
             <label class="field">
                 <span class="field-label">{move || tr!("setup-confirm-label")}</span>
                 <input
@@ -129,11 +140,12 @@ fn SetupForm(
                     autocomplete="new-password"
                     maxlength="128"
                     node_ref=confirm_input
+                    on:input=move |event| confirm.set(event_target_value(&event))
                     disabled=move || pending.get()
                 />
             </label>
             <Show when=move || error.get().is_some()>
-                <p class="form-error" data-testid="setup-error">
+                <p class="form-error" data-testid="setup-error" role="alert">
                     {move || setup_error_message(error.get().as_deref())}
                 </p>
             </Show>

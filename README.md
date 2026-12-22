@@ -43,6 +43,8 @@ The app server-renders each page and hydrates it in the browser, so forms and co
 remain interactive. Open [http://127.0.0.1:3000](http://127.0.0.1:3000) and sign in with
 `ADMIN_NAME` and `ADMIN_PASSWORD` from `.env`. The app applies those values once, on the
 first start, while no admin has a password. After that, remove `ADMIN_PASSWORD` from `.env`.
+Do not use the example password from `.env.example` in production, and do not set
+`COOKIE_SECURE=false` there.
 
 ### Publish with Docker Compose
 
@@ -52,9 +54,9 @@ docker compose up -d
 
 Before publishing, replace the development database credentials in `.env`. Set
 `ADMIN_NAME` and `ADMIN_PASSWORD` for the first start, then remove `ADMIN_PASSWORD`.
-Leave `COOKIE_SECURE` unset or set it to `true` so the session cookie is only sent over
-HTTPS. PostgreSQL is bound to localhost; it is available to the app over Docker's
-internal network.
+Do not keep the example values from `.env.example`. Leave `COOKIE_SECURE` unset or set
+it to `true` so the session cookie is only sent over HTTPS. The app, PostgreSQL, and
+pgAdmin bind to localhost. nginx on the same host is the public entry point.
 
 ### Deployment behind nginx
 
@@ -77,5 +79,6 @@ location = /api/login {
 
 After deploying this login, existing sessions stop working and members have no password
 yet. Sign in as the admin from `.env`, create a setup link for each member on the admin
-page, and send each link to that member personally. A link belongs to one member, works
-once, and expires after 48 hours. Then remove `ADMIN_PASSWORD` from the environment.
+page, and send each link to that member personally. Creating a link signs that member
+out and makes the old password invalid. A link belongs to one member, works once, and
+expires after 48 hours. Then remove `ADMIN_PASSWORD` from the environment.

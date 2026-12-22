@@ -1,4 +1,4 @@
-//! Password, login-delay, and setup-link columns. These values are never part of [`Member`].
+//! Password, login-lock, and setup-link columns. These values are never part of [`Member`].
 
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
@@ -78,7 +78,7 @@ impl Member {
             return Ok(BootstrapStatus::AlreadyConfigured);
         }
         let name = validate_member_name(name)?;
-        if !crate::auth::password::password_length_ok(password) {
+        if !crate::auth::password_length_ok(password) {
             return Err(BootstrapError::PasswordLength);
         }
         let password_hash = crate::auth::password::hash_password_async(password.to_string())
@@ -141,15 +141,24 @@ impl Member {
         .await
     }
 
-    pub(crate) async fn login_record(
+    /// Counts one login attempt before the password is checked.
+    /// Returns `None` when the name is unknown, inactive, or currently locked.
+    pub(crate) async fn begin_login_attempt(
         pool: &PgPool,
         name: &str,
     ) -> Result<Option<LoginRecord>, sqlx::Error> {
         let row: Option<(Uuid, Option<String>, Option<DateTime<Utc>>)> = sqlx::query_as(
             r#"
-            SELECT id, password_hash, locked_until
-            FROM members
-            WHERE lower(name) = lower($1) AND active = TRUE
+            UPDATE members
+            SET failed_logins = failed_logins + 1,
+                locked_until = CASE
+                    WHEN failed_logins < 4 THEN NULL
+                    ELSE NOW() + LEAST(300, power(2, LEAST(failed_logins - 4, 9))) * INTERVAL '1 second'
+                END
+            WHERE lower(name) = lower($1)
+              AND active = TRUE
+              AND (locked_until IS NULL OR locked_until <= NOW())
+            RETURNING id, password_hash, locked_until
             "#,
         )
         .bind(name)
@@ -160,38 +169,6 @@ impl Member {
             password_hash,
             locked_until,
         }))
-    }
-
-    pub(crate) async fn record_failed_login(
-        pool: &PgPool,
-        member_id: Uuid,
-    ) -> Result<(), sqlx::Error> {
-        let current: Option<(i32, Option<DateTime<Utc>>)> =
-            sqlx::query_as("SELECT failed_logins, locked_until FROM members WHERE id = $1")
-                .bind(member_id)
-                .fetch_optional(pool)
-                .await?;
-        let Some((failed_logins, locked_until)) = current else {
-            return Ok(());
-        };
-        if locked_until.is_some_and(|until| until > Utc::now()) {
-            return Ok(());
-        }
-        let seconds = crate::auth::password::login_backoff_seconds(failed_logins);
-        sqlx::query(
-            r#"
-            UPDATE members
-            SET failed_logins = failed_logins + 1,
-                locked_until = NOW() + ($2::bigint * INTERVAL '1 second')
-            WHERE id = $1 AND failed_logins = $3
-            "#,
-        )
-        .bind(member_id)
-        .bind(seconds)
-        .bind(failed_logins)
-        .execute(pool)
-        .await?;
-        Ok(())
     }
 
     pub(crate) async fn mark_login_success(
@@ -243,7 +220,8 @@ impl Member {
             r#"
             UPDATE members
             SET setup_token_hash = $2,
-                setup_expires_at = NOW() + INTERVAL '48 hours'
+                setup_expires_at = NOW() + INTERVAL '48 hours',
+                password_hash = NULL
             WHERE id = $1 AND active = TRUE
             "#,
         )
@@ -356,35 +334,42 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn failed_login_delay_grows_and_a_later_success_clears_it(pool: PgPool) {
-        let member = Member::create(
-            &pool,
-            &format!("Delay {}", Uuid::new_v4()),
-            MemberRole::Member,
-        )
-        .await
-        .unwrap();
+    async fn login_attempts_lock_from_the_fifth_failure(pool: PgPool) {
+        let name = format!("Delay {}", Uuid::new_v4());
+        let member = Member::create(&pool, &name, MemberRole::Member)
+            .await
+            .unwrap();
 
-        Member::record_failed_login(&pool, member.id).await.unwrap();
-        let (count, locked_until): (i32, Option<DateTime<Utc>>) =
-            sqlx::query_as("SELECT failed_logins, locked_until FROM members WHERE id = $1")
+        for expected in 1..=4 {
+            let record = Member::begin_login_attempt(&pool, &name)
+                .await
+                .unwrap()
+                .expect("attempt");
+            assert_eq!(record.id, member.id);
+            assert!(record.locked_until.is_none());
+            let count: i32 = sqlx::query_scalar("SELECT failed_logins FROM members WHERE id = $1")
                 .bind(member.id)
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(count, 1);
-        let wait = (locked_until.expect("delay") - Utc::now()).num_seconds();
-        assert!((0..=2).contains(&wait), "first delay was {wait}s");
+            assert_eq!(count, expected);
+        }
 
-        Member::record_failed_login(&pool, member.id).await.unwrap();
-        let unchanged: i32 = sqlx::query_scalar("SELECT failed_logins FROM members WHERE id = $1")
-            .bind(member.id)
-            .fetch_one(&pool)
+        let fifth = Member::begin_login_attempt(&pool, &name)
             .await
-            .unwrap();
-        assert_eq!(unchanged, 1, "a delay in progress does not stack");
+            .unwrap()
+            .expect("fifth attempt");
+        let wait = (fifth.locked_until.expect("lock") - Utc::now()).num_seconds();
+        assert!((0..=2).contains(&wait), "first lock was {wait}s");
+        assert!(
+            Member::begin_login_attempt(&pool, &name)
+                .await
+                .unwrap()
+                .is_none(),
+            "a lock in progress rejects further attempts"
+        );
 
-        for _ in 1..10 {
+        for _ in 0..9 {
             sqlx::query(
                 "UPDATE members SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1",
             )
@@ -392,7 +377,10 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-            Member::record_failed_login(&pool, member.id).await.unwrap();
+            Member::begin_login_attempt(&pool, &name)
+                .await
+                .unwrap()
+                .expect("attempt after lock");
         }
         let (count, locked_until): (i32, DateTime<Utc>) =
             sqlx::query_as("SELECT failed_logins, locked_until FROM members WHERE id = $1")
@@ -400,7 +388,7 @@ mod tests {
                 .fetch_one(&pool)
                 .await
                 .unwrap();
-        assert_eq!(count, 10);
+        assert_eq!(count, 14);
         let capped = (locked_until - Utc::now()).num_seconds();
         assert!((290..=300).contains(&capped), "cap was {capped}s");
 

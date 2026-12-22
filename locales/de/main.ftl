@@ -28,7 +28,9 @@ login-password-label = Passwort
 login-submit = Anmelden
 login-submitting = Anmeldung…
 login-error-empty = Bitte Name und Passwort eingeben.
-login-error-generic = Name oder Passwort falsch.
+login-error-generic = Name oder Passwort falsch. Nach mehreren Fehlversuchen bitte kurz warten.
+login-error-unavailable = Anmeldung gerade nicht möglich. Bitte später erneut versuchen.
+login-wait = Erneut versuchen in { $seconds } s
 
 ## Setup link
 setup-title = Passwort festlegen
@@ -42,6 +44,12 @@ setup-invalid = Dieser Anmeldelink ist ungültig oder abgelaufen.
 setup-mismatch = Die Passwörter stimmen nicht überein.
 setup-too-short = Das Passwort muss 10 bis 128 Zeichen lang sein.
 setup-error-generic = Das Passwort konnte nicht gespeichert werden. Bitte erneut versuchen.
+password-strength-weak = Unsicher
+password-strength-fair = Gültig, aber einfach
+password-strength-strong = Gut
+password-rule-length = 10 bis 128 Zeichen
+password-rule-strong-length = 15 oder mehr Zeichen
+password-rule-unique = 8 verschiedene Zeichen
 
 ## Account
 account-menu = Passwort ändern
@@ -103,7 +111,9 @@ admin-song-label-delete-title = Label löschen?
 admin-cancel = Abbrechen
 admin-error-role = Wähle eine gültige Rolle.
 admin-setup-link = Anmeldelink
-admin-setup-link-hint = Schick diesen Link persönlich an das Mitglied. Er gilt 48 Stunden und funktioniert nur einmal. Bestehende Anmeldungen werden beendet.
+admin-setup-link-hint = Das Mitglied wird überall abgemeldet, und das bisherige Passwort gilt nicht mehr. Erstelle den Link nur, wenn du ihn persönlich an dieses Mitglied schickst. Er gilt 48 Stunden und funktioniert nur einmal.
+admin-setup-link-confirm = Link erstellen
+admin-setup-link-ready = Schick diesen Link persönlich an das Mitglied. Er gilt 48 Stunden und funktioniert nur einmal.
 admin-setup-link-copy = Kopieren
 admin-setup-link-copied = Kopiert
 admin-song-options-loading = Song-Kategorien und Labels werden geladen…

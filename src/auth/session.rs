@@ -7,11 +7,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 pub const COOKIE_NAME: &str = "bandman_session";
-const SESSION_SECONDS: i64 = 60 * 60 * 24 * 30;
-
-pub fn cookie_name() -> &'static str {
-    COOKIE_NAME
-}
+const COOKIE_SECONDS: i64 = 60 * 60 * 24 * 400;
 
 /// The session cookie is Secure unless local development sets `COOKIE_SECURE=false`.
 pub fn cookie_is_secure() -> bool {
@@ -31,7 +27,7 @@ pub fn sha256_hex(value: &str) -> String {
 pub fn session_cookie(token: String) -> Cookie<'static> {
     let mut cookie = Cookie::new(COOKIE_NAME, token);
     apply_cookie_flags(&mut cookie);
-    cookie.set_max_age(Duration::seconds(SESSION_SECONDS));
+    cookie.set_max_age(Duration::seconds(COOKIE_SECONDS));
     cookie
 }
 
@@ -108,7 +104,8 @@ pub async fn member_from_token(
     pool: &sqlx::PgPool,
     token: &str,
 ) -> Result<Option<crate::models::Member>, sqlx::Error> {
-    sqlx::query_as::<_, crate::models::Member>(
+    let token_hash = sha256_hex(token);
+    let member = sqlx::query_as::<_, crate::models::Member>(
         r#"
         SELECT m.id, m.name, m.role, m.active, m.created_at, m.last_login
         FROM sessions s
@@ -118,16 +115,31 @@ pub async fn member_from_token(
           AND m.active = TRUE
         "#,
     )
-    .bind(sha256_hex(token))
+    .bind(&token_hash)
     .fetch_optional(pool)
-    .await
+    .await?;
+    if member.is_some() {
+        sqlx::query(
+            r#"
+            UPDATE sessions
+            SET expires_at = NOW() + INTERVAL '30 days'
+            WHERE token_hash = $1
+              AND expires_at > NOW()
+              AND expires_at < NOW() + INTERVAL '29 days'
+            "#,
+        )
+        .bind(&token_hash)
+        .execute(pool)
+        .await?;
+    }
+    Ok(member)
 }
 
 pub async fn member_from_session(
     pool: &sqlx::PgPool,
     cookies: &axum_extra::extract::CookieJar,
 ) -> Result<Option<crate::models::Member>, leptos::prelude::ServerFnError> {
-    let Some(cookie) = cookies.get(cookie_name()) else {
+    let Some(cookie) = cookies.get(COOKIE_NAME) else {
         return Ok(None);
     };
     member_from_token(pool, cookie.value())
@@ -254,5 +266,57 @@ mod tests {
                 .expect("lookup")
                 .is_none()
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn using_a_session_extends_it_once_a_day(pool: PgPool) {
+        let name = format!("Session extend {}", Uuid::new_v4());
+        let member = Member::create(&pool, &name, MemberRole::Member)
+            .await
+            .expect("member");
+        let token = create_session(&pool, member.id).await.expect("session");
+
+        sqlx::query(
+            "UPDATE sessions SET expires_at = NOW() + INTERVAL '20 days' WHERE token_hash = $1",
+        )
+        .bind(sha256_hex(&token))
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            member_from_token(&pool, &token)
+                .await
+                .expect("lookup")
+                .is_some()
+        );
+        let extended: bool = sqlx::query_scalar(
+            "SELECT expires_at > NOW() + INTERVAL '29 days' FROM sessions WHERE token_hash = $1",
+        )
+        .bind(sha256_hex(&token))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(extended, "session was not extended");
+
+        sqlx::query(
+            "UPDATE sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE token_hash = $1",
+        )
+        .bind(sha256_hex(&token))
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            member_from_token(&pool, &token)
+                .await
+                .expect("lookup")
+                .is_none()
+        );
+        let expired: bool =
+            sqlx::query_scalar("SELECT expires_at <= NOW() FROM sessions WHERE token_hash = $1")
+                .bind(sha256_hex(&token))
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(expired, "an expired session must stay expired");
     }
 }

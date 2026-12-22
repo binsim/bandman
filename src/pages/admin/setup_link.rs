@@ -5,10 +5,10 @@ use uuid::Uuid;
 #[server(AdminCreateSetupLink, "/api")]
 async fn admin_create_setup_link(member_id: Uuid) -> Result<String, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_admin().await?;
-    let token = crate::auth::login::issue_setup_link(&pool, member_id)
+    let admin = crate::auth::session::require_admin().await?;
+    let token = crate::auth::login::issue_setup_link(&pool, admin.id, member_id)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))?;
+        .map_err(crate::auth::auth_error)?;
     Ok(format!("/setup/{token}"))
 }
 
@@ -17,11 +17,13 @@ pub fn SetupLinkButton(
     member_id: Uuid,
     pending: RwSignal<bool>,
     active: RwSignal<bool>,
+    is_current_member: bool,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
     let url = RwSignal::new(String::new());
     let copied = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
+    let confirming = RwSignal::new(false);
 
     let create_link = move |_| {
         pending.set(true);
@@ -31,11 +33,11 @@ pub fn SetupLinkButton(
             match admin_create_setup_link(member_id).await {
                 Ok(path) => {
                     url.set(absolute_url(&path));
-                    open.set(true);
+                    confirming.set(false);
                 }
                 Err(message) => {
                     error.set(Some(message.to_string()));
-                    open.set(true);
+                    confirming.set(false);
                 }
             }
             pending.set(false);
@@ -47,8 +49,14 @@ pub fn SetupLinkButton(
             class="btn btn-ghost btn-sm"
             type="button"
             data-testid="admin-setup-link"
-            on:click=create_link
-            disabled=move || pending.get() || !active.get()
+            on:click=move |_| {
+                url.set(String::new());
+                error.set(None);
+                copied.set(false);
+                confirming.set(true);
+                open.set(true);
+            }
+            disabled=move || pending.get() || !active.get() || is_current_member
         >
             {move || tr!("admin-setup-link")}
         </button>
@@ -62,35 +70,55 @@ pub fn SetupLinkButton(
                 >
                     <div class="admin-delete-dialog-content">
                         <h2>{move || tr!("admin-setup-link")}</h2>
-                        <Show when=move || error.get().is_some()>
-                            <p class="form-error" data-testid="admin-setup-error">
-                                {move || error.get().unwrap_or_default()}
-                            </p>
-                        </Show>
-                        <Show when=move || error.get().is_none()>
-                            <p>{move || tr!("admin-setup-link-hint")}</p>
-                            <input
-                                class="input"
-                                data-testid="admin-setup-url"
-                                type="text"
-                                readonly
-                                prop:value=move || url.get()
-                            />
-                            <div class="admin-delete-dialog-actions">
-                                <button
-                                    class="btn btn-ghost btn-sm"
-                                    type="button"
-                                    data-testid="admin-setup-copy"
-                                    on:click=move |_| copy_setup_url(&url.get_untracked(), copied)
-                                >
-                                    {move || if copied.get() {
-                                        tr!("admin-setup-link-copied")
-                                    } else {
-                                        tr!("admin-setup-link-copy")
-                                    }}
-                                </button>
-                            </div>
-                        </Show>
+                        {move || {
+                            if let Some(message) = error.get() {
+                                view! {
+                                    <p class="form-error" data-testid="admin-setup-error" role="alert">{message}</p>
+                                }.into_any()
+                            } else if confirming.get() {
+                                view! {
+                                    <p>{tr!("admin-setup-link-hint")}</p>
+                                    <div class="admin-delete-dialog-actions">
+                                        <button
+                                            class="btn btn-primary btn-sm"
+                                            type="button"
+                                            data-testid="admin-setup-confirm"
+                                            on:click=create_link
+                                            disabled=move || pending.get()
+                                        >
+                                            {tr!("admin-setup-link-confirm")}
+                                        </button>
+                                    </div>
+                                }.into_any()
+                            } else if !url.get().is_empty() {
+                                view! {
+                                    <p>{tr!("admin-setup-link-ready")}</p>
+                                    <input
+                                        class="input"
+                                        data-testid="admin-setup-url"
+                                        type="text"
+                                        readonly
+                                        prop:value=url.get()
+                                    />
+                                    <div class="admin-delete-dialog-actions">
+                                        <button
+                                            class="btn btn-ghost btn-sm"
+                                            type="button"
+                                            data-testid="admin-setup-copy"
+                                            on:click=move |_| copy_setup_url(&url.get_untracked(), copied)
+                                        >
+                                            {if copied.get() {
+                                                tr!("admin-setup-link-copied")
+                                            } else {
+                                                tr!("admin-setup-link-copy")
+                                            }}
+                                        </button>
+                                    </div>
+                                }.into_any()
+                            } else {
+                                ().into_any()
+                            }
+                        }}
                         <div class="admin-delete-dialog-actions">
                             <button
                                 class="btn btn-ghost btn-sm"

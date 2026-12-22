@@ -91,12 +91,16 @@ fn Navigation(role: MemberRole, navigation_open: bool) -> impl IntoView {
 }
 #[component]
 fn LoginButton() -> impl IntoView {
-    let pathname = use_location().pathname;
+    let location = use_location();
 
     view! {
-        <Show when=move || pathname.get() != "/login">
+        <Show when=move || location.pathname.get() != "/login">
             <div class="user-icon-container">
-                <A href="/login" attr:class="btn btn-primary btn-sm" attr:data-testid="login-btn">
+                <A
+                    href=move || crate::auth::login_href(&location.pathname.get())
+                    attr:class="btn btn-primary btn-sm"
+                    attr:data-testid="login-btn"
+                >
                     {move || tr!("nav-login")}
                 </A>
             </div>

@@ -28,7 +28,9 @@ login-password-label = Password
 login-submit = Sign in
 login-submitting = Signing in…
 login-error-empty = Enter your name and password.
-login-error-generic = Name or password is incorrect.
+login-error-generic = Name or password is incorrect. After several failed attempts, wait a moment.
+login-error-unavailable = Sign-in is not available right now. Try again later.
+login-wait = Try again in { $seconds } s
 
 ## Setup link
 setup-title = Choose a password
@@ -42,6 +44,12 @@ setup-invalid = This setup link is invalid or has expired.
 setup-mismatch = The passwords do not match.
 setup-too-short = Use 10 to 128 characters.
 setup-error-generic = The password could not be saved. Try again.
+password-strength-weak = Weak
+password-strength-fair = Valid, but simple
+password-strength-strong = Good
+password-rule-length = 10 to 128 characters
+password-rule-strong-length = 15 or more characters
+password-rule-unique = 8 different characters
 
 ## Account
 account-menu = Change password
@@ -103,7 +111,9 @@ admin-song-label-delete-title = Delete label?
 admin-cancel = Cancel
 admin-error-role = Select a valid role.
 admin-setup-link = Setup link
-admin-setup-link-hint = Send this link to the member personally. It works once and expires after 48 hours. Existing sessions are signed out.
+admin-setup-link-hint = This signs the member out everywhere and makes the current password invalid. Create the link only if you will send it to that member personally. It works once and expires after 48 hours.
+admin-setup-link-confirm = Create link
+admin-setup-link-ready = Send this link to the member personally. It works once and expires after 48 hours.
 admin-setup-link-copy = Copy
 admin-setup-link-copied = Copied
 admin-song-options-loading = Loading song categories and labels…

@@ -1,9 +1,9 @@
 //! Login page.
 
-use crate::auth::{current_member, login};
+use crate::auth::{current_member, login, login_wait_seconds, safe_next_path};
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::use_navigate;
+use leptos_router::hooks::{use_navigate, use_query_map};
 
 #[component]
 pub fn LoginPage() -> impl IntoView {
@@ -11,22 +11,39 @@ pub fn LoginPage() -> impl IntoView {
     let password_input = NodeRef::<leptos::html::Input>::new();
     let error = RwSignal::new(Option::<String>::None);
     let pending = RwSignal::new(false);
+    let failures = RwSignal::new(0);
+    let wait_left = RwSignal::new(0);
+    let locked = Memo::new(move |_| pending.get() || wait_left.get() > 0);
     let navigate = use_navigate();
+    let query = use_query_map();
     let auth_revision = expect_context::<RwSignal<u64>>();
     let signed_in = Resource::new(
         || (),
         |_| async move { current_member().await.ok().flatten().is_some() },
     );
+    let destination = move || {
+        query.with(|query| {
+            query
+                .get("next")
+                .as_deref()
+                .and_then(safe_next_path)
+                .unwrap_or("/")
+                .to_string()
+        })
+    };
 
-    let navigate_home = navigate.clone();
+    let navigate_after = navigate.clone();
     Effect::new(move |_| {
         if signed_in.get().unwrap_or(false) {
-            navigate_home("/", Default::default());
+            navigate_after(&destination(), Default::default());
         }
     });
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        if pending.get_untracked() || wait_left.get_untracked() > 0 {
+            return;
+        }
         let name_value = name_input
             .get()
             .map(|input| input.value())
@@ -42,16 +59,26 @@ pub fn LoginPage() -> impl IntoView {
         pending.set(true);
         error.set(None);
         let navigate = navigate.clone();
+        let next = destination();
         leptos::task::spawn_local(async move {
             match login(name_value, password_value).await {
                 Ok(_) => {
                     pending.set(false);
                     auth_revision.update(|revision| *revision += 1);
-                    navigate("/", Default::default());
+                    navigate(&next, Default::default());
                 }
-                Err(_) => {
+                Err(login_error) => {
                     pending.set(false);
-                    error.set(Some("invalid".into()));
+                    if login_error.to_string().contains("invalid_credentials") {
+                        error.set(Some("invalid".into()));
+                        failures.update(|count| *count += 1);
+                        let wait = login_wait_seconds(failures.get_untracked());
+                        if wait > 0 {
+                            start_wait(wait_left, wait);
+                        }
+                    } else {
+                        error.set(Some("unavailable".into()));
+                    }
                 }
             }
         });
@@ -74,7 +101,7 @@ pub fn LoginPage() -> impl IntoView {
                             autocomplete="username"
                             maxlength="80"
                             node_ref=name_input
-                            disabled=move || pending.get()
+                            disabled=locked
                         />
                     </label>
                     <label class="field">
@@ -86,14 +113,15 @@ pub fn LoginPage() -> impl IntoView {
                             autocomplete="current-password"
                             maxlength="128"
                             node_ref=password_input
-                            disabled=move || pending.get()
+                            disabled=locked
                         />
                     </label>
 
                     <Show when=move || error.get().is_some()>
-                        <p class="form-error" data-testid="login-error">
+                        <p class="form-error" data-testid="login-error" role="alert">
                             {move || match error.get().as_deref() {
                                 Some("empty") => tr!("login-error-empty"),
+                                Some("unavailable") => tr!("login-error-unavailable"),
                                 Some(_) => tr!("login-error-generic"),
                                 None => "".into(),
                             }}
@@ -104,11 +132,13 @@ pub fn LoginPage() -> impl IntoView {
                         type="submit"
                         class="btn btn-primary btn-block"
                         data-testid="login-submit"
-                        disabled=move || pending.get()
+                        disabled=locked
                     >
                         {move || {
                             if pending.get() {
                                 tr!("login-submitting")
+                            } else if locked.get() && !pending.get() {
+                                tr!("login-wait", { "seconds" => wait_left.get().to_string() })
                             } else {
                                 tr!("login-submit")
                             }
@@ -118,4 +148,22 @@ pub fn LoginPage() -> impl IntoView {
             </div>
         </section>
     }
+}
+
+fn start_wait(wait_left: RwSignal<i32>, seconds: i32) {
+    wait_left.set(seconds);
+    tick_wait(wait_left);
+}
+
+fn tick_wait(wait_left: RwSignal<i32>) {
+    set_timeout(
+        move || {
+            let left = wait_left.get_untracked() - 1;
+            wait_left.set(left.max(0));
+            if left > 0 {
+                tick_wait(wait_left);
+            }
+        },
+        std::time::Duration::from_secs(1),
+    );
 }

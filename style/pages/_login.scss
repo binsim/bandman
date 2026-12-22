@@ -40,3 +40,61 @@
   color: var(--color-accent);
   font-size: 0.9rem;
 }
+
+.password-strength {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.password-strength-bar {
+  height: 0.4rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-border);
+}
+
+.password-strength-fill {
+  display: block;
+  height: 100%;
+  width: 33%;
+  background: var(--color-danger);
+}
+
+.password-strength[data-level="fair"] .password-strength-fill {
+  width: 66%;
+  background: var(--color-warning);
+}
+
+.password-strength[data-level="strong"] .password-strength-fill {
+  width: 100%;
+  background: var(--color-success);
+}
+
+.password-strength-label {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.password-strength[data-level="weak"] .password-strength-label {
+  color: var(--color-danger);
+}
+
+.password-strength[data-level="fair"] .password-strength-label {
+  color: var(--color-warning);
+}
+
+.password-strength[data-level="strong"] .password-strength-label {
+  color: var(--color-success);
+}
+
+.password-strength-rules {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.password-strength-rules .met {
+  color: var(--color-success);
+}

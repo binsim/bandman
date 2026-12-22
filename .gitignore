@@ -9,6 +9,6 @@ end2end/node_modules/
 end2end/test-results/
 end2end/playwright-report/
 *.log
-end2end/playwright/.auth/
+**/playwright/.auth/
 end2end/playwright/.e2e-run-id
 end2end/playwright/.fixture-*

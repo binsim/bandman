@@ -4,7 +4,7 @@ use chrono::Utc;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::auth::{password, session};
+use crate::auth::{self, password, session};
 use crate::models::Member;
 
 #[derive(Debug, thiserror::Error)]
@@ -17,6 +17,8 @@ pub enum LoginError {
     SetupInvalid,
     #[error("not_found")]
     NotFound,
+    #[error("own_account")]
+    OwnAccount,
     #[error("unavailable")]
     Unavailable,
 }
@@ -31,12 +33,14 @@ pub async fn authenticate(pool: &PgPool, name: &str, password: &str) -> Result<M
     let record = if name.is_empty() {
         None
     } else {
-        Member::login_record(pool, name).await.map_err(database)?
+        Member::begin_login_attempt(pool, name)
+            .await
+            .map_err(database)?
     };
 
     let stored_hash = record
         .as_ref()
-        .filter(|_| password::password_length_ok(password))
+        .filter(|_| auth::password_length_ok(password))
         .and_then(|record| record.password_hash.clone());
     let verified = password::check_password(password.to_string(), stored_hash.clone())
         .await
@@ -48,28 +52,15 @@ pub async fn authenticate(pool: &PgPool, name: &str, password: &str) -> Result<M
         return Err(LoginError::InvalidCredentials);
     };
     if !matches {
-        return reject(pool, &record).await;
-    }
-    if record.locked_until.is_some_and(|until| until > Utc::now()) {
+        if record.locked_until.is_some_and(|until| until > Utc::now()) {
+            tracing::warn!(member_id = %record.id, "login locked after repeated failures");
+        }
         return Err(LoginError::InvalidCredentials);
     }
 
     Member::mark_login_success(pool, record.id)
         .await
         .map_err(database)
-}
-
-async fn reject(
-    pool: &PgPool,
-    record: &crate::models::credentials::LoginRecord,
-) -> Result<Member, LoginError> {
-    if record.locked_until.is_some_and(|until| until > Utc::now()) {
-        return Err(LoginError::InvalidCredentials);
-    }
-    Member::record_failed_login(pool, record.id)
-        .await
-        .map_err(database)?;
-    Err(LoginError::InvalidCredentials)
 }
 
 pub async fn change_password(
@@ -79,7 +70,7 @@ pub async fn change_password(
     current_password: &str,
     new_password: &str,
 ) -> Result<(), LoginError> {
-    if !password::password_length_ok(new_password) {
+    if !auth::password_length_ok(new_password) {
         return Err(LoginError::PasswordLength);
     }
     let member = Member::find_active_by_id(pool, member_id)
@@ -109,7 +100,14 @@ pub async fn member_name_for_setup_link(pool: &PgPool, token: &str) -> Result<St
         .ok_or(LoginError::SetupInvalid)
 }
 
-pub async fn issue_setup_link(pool: &PgPool, member_id: Uuid) -> Result<String, LoginError> {
+pub async fn issue_setup_link(
+    pool: &PgPool,
+    admin_id: Uuid,
+    member_id: Uuid,
+) -> Result<String, LoginError> {
+    if admin_id == member_id {
+        return Err(LoginError::OwnAccount);
+    }
     let token = session::random_token();
     let stored = Member::store_setup_token(pool, member_id, &session::sha256_hex(&token))
         .await
@@ -131,7 +129,7 @@ pub async fn consume_setup_link(
     if token.is_empty() {
         return Err(LoginError::SetupInvalid);
     }
-    if !password::password_length_ok(password) {
+    if !auth::password_length_ok(password) {
         return Err(LoginError::PasswordLength);
     }
     member_name_for_setup_link(pool, token).await?;
@@ -158,42 +156,80 @@ mod tests {
         let member = Member::create(pool, name, MemberRole::Member)
             .await
             .unwrap();
-        let token = issue_setup_link(pool, member.id).await.unwrap();
+        let token = issue_setup_link(pool, Uuid::nil(), member.id)
+            .await
+            .unwrap();
         consume_setup_link(pool, &token, password).await.unwrap()
+    }
+
+    async fn failed_logins(pool: &PgPool, member_id: Uuid) -> i32 {
+        sqlx::query_scalar("SELECT failed_logins FROM members WHERE id = $1")
+            .bind(member_id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
     }
 
     #[sqlx::test(migrations = "./migrations")]
     async fn login_hides_unknown_names_and_resets_the_delay(pool: PgPool) {
         let name = format!("Login {}", Uuid::new_v4());
         let password = "correct-password";
-        member_with_password(&pool, &name, password).await;
+        let member = member_with_password(&pool, &name, password).await;
 
         assert!(matches!(
             authenticate(&pool, "nobody-here", password).await,
             Err(LoginError::InvalidCredentials)
         ));
-        assert!(matches!(
-            authenticate(&pool, &name, "wrong-password").await,
-            Err(LoginError::InvalidCredentials)
-        ));
+        for _ in 0..4 {
+            assert!(matches!(
+                authenticate(&pool, &name, "wrong-password").await,
+                Err(LoginError::InvalidCredentials)
+            ));
+        }
+        let signed_in = authenticate(&pool, &name, password).await.unwrap();
+        assert_eq!(signed_in.id, member.id);
+        assert_eq!(failed_logins(&pool, member.id).await, 0);
+
+        for _ in 0..5 {
+            assert!(matches!(
+                authenticate(&pool, &name, "wrong-password").await,
+                Err(LoginError::InvalidCredentials)
+            ));
+        }
         assert!(matches!(
             authenticate(&pool, &name, password).await,
             Err(LoginError::InvalidCredentials),
         ));
 
-        sqlx::query("UPDATE members SET locked_until = NOW() - INTERVAL '1 second' WHERE lower(name) = lower($1)")
-            .bind(&name)
+        sqlx::query("UPDATE members SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1")
+            .bind(member.id)
             .execute(&pool)
             .await
             .unwrap();
         let member = authenticate(&pool, &name, password).await.unwrap();
         assert_eq!(member.name, name);
-        let failed: i32 = sqlx::query_scalar("SELECT failed_logins FROM members WHERE id = $1")
-            .bind(member.id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        assert_eq!(failed, 0);
+        assert_eq!(failed_logins(&pool, member.id).await, 0);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn parallel_wrong_passwords_count_at_most_five_attempts(pool: PgPool) {
+        let name = format!("Parallel {}", Uuid::new_v4());
+        let member = member_with_password(&pool, &name, "correct-password").await;
+        let mut tasks = Vec::new();
+        for _ in 0..20 {
+            let pool = pool.clone();
+            let name = name.clone();
+            tasks.push(tokio::spawn(async move {
+                authenticate(&pool, &name, "wrong-password").await
+            }));
+        }
+        for task in tasks {
+            assert!(matches!(
+                task.await.unwrap(),
+                Err(LoginError::InvalidCredentials)
+            ));
+        }
+        assert!(failed_logins(&pool, member.id).await <= 5);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -204,7 +240,9 @@ mod tests {
         let member = Member::create(&pool, &name, MemberRole::Member)
             .await
             .unwrap();
-        let token = issue_setup_link(&pool, member.id).await.unwrap();
+        let token = issue_setup_link(&pool, Uuid::nil(), member.id)
+            .await
+            .unwrap();
         assert_eq!(
             member_name_for_setup_link(&pool, &token).await.unwrap(),
             name
@@ -246,11 +284,6 @@ mod tests {
             .await,
             Err(LoginError::InvalidCredentials)
         ));
-        sqlx::query("UPDATE members SET locked_until = NOW() - INTERVAL '1 second' WHERE id = $1")
-            .bind(member.id)
-            .execute(&pool)
-            .await
-            .unwrap();
         change_password(
             &pool,
             member.id,
@@ -282,11 +315,13 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn issuing_a_setup_link_deletes_existing_sessions(pool: PgPool) {
+    async fn issuing_a_setup_link_clears_the_password_and_sessions(pool: PgPool) {
         let name = format!("Reset {}", Uuid::new_v4());
         let member = member_with_password(&pool, &name, "first-password").await;
         let token = session::create_session(&pool, member.id).await.unwrap();
-        issue_setup_link(&pool, member.id).await.unwrap();
+        issue_setup_link(&pool, Uuid::nil(), member.id)
+            .await
+            .unwrap();
         assert!(
             session::member_from_token(&pool, &token)
                 .await
@@ -294,8 +329,16 @@ mod tests {
                 .is_none()
         );
         assert!(matches!(
-            issue_setup_link(&pool, Uuid::new_v4()).await,
+            authenticate(&pool, &name, "first-password").await,
+            Err(LoginError::InvalidCredentials)
+        ));
+        assert!(matches!(
+            issue_setup_link(&pool, Uuid::nil(), Uuid::new_v4()).await,
             Err(LoginError::NotFound)
+        ));
+        assert!(matches!(
+            issue_setup_link(&pool, member.id, member.id).await,
+            Err(LoginError::OwnAccount)
         ));
     }
 }
