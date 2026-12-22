@@ -1,0 +1,646 @@
+use super::{
+    grouping::{WishlistCategoryGroup, WishlistDisplayEntry, group_wishlist_items_by_category},
+    medley::{WishlistMedley, WishlistMedleyControls},
+    metadata::SongMetadataBadges,
+    modify_song::CreateSong,
+    wishlist_feedback_form::category_label,
+};
+use crate::models::{Member, SongMetadataAssignment, SongMetadataOptions, WishlistItem};
+use leptos::prelude::*;
+use leptos_fluent::tr;
+use leptos_router::hooks::use_navigate;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(feature = "ssr", allow(dead_code))]
+pub(super) struct PointerDragState {
+    pub(super) item_id: uuid::Uuid,
+    pointer_id: i32,
+    pub(super) start_x: i32,
+    pub(super) start_y: i32,
+    pub(super) pointer_x: i32,
+    pub(super) pointer_y: i32,
+    source_category: Option<uuid::Uuid>,
+    pub(super) dragging: bool,
+    pub(super) target_category: Option<Option<uuid::Uuid>>,
+}
+
+#[cfg(feature = "hydrate")]
+fn category_at_point(x: i32, y: i32) -> Option<Option<uuid::Uuid>> {
+    let document = web_sys::window()?.document()?;
+    let target = document.element_from_point(x as f32, y as f32)?;
+    let column = target.closest("[data-category-id]").ok()??;
+    let category_id = column.get_attribute("data-category-id")?;
+    Some(if category_id.is_empty() {
+        None
+    } else {
+        uuid::Uuid::parse_str(&category_id).ok()
+    })
+}
+
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+fn event_target_is_interactive(event: &leptos::ev::PointerEvent) -> bool {
+    use wasm_bindgen::JsCast;
+
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .and_then(|target| {
+            target
+                .closest("button, input, select, textarea, [role='button']")
+                .ok()
+                .flatten()
+        })
+        .is_some()
+}
+
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+pub(super) fn click_target_is_interactive(event: &leptos::ev::MouseEvent) -> bool {
+    use wasm_bindgen::JsCast;
+
+    event
+        .target()
+        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+        .and_then(|target| {
+            target
+                .closest("a, button, input, select, textarea, [role='button']")
+                .ok()
+                .flatten()
+        })
+        .is_some()
+}
+
+#[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
+pub(super) fn click_target_is_interactive(_: &leptos::ev::MouseEvent) -> bool {
+    false
+}
+
+fn drag_disabled() -> bool {
+    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+    {
+        web_sys::window()
+            .and_then(|window| {
+                window
+                    .match_media("(max-width: 700px), (pointer: coarse)")
+                    .ok()
+                    .flatten()
+            })
+            .is_some_and(|media| media.matches())
+    }
+    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
+    {
+        false
+    }
+}
+
+pub(super) fn start_pointer_drag(
+    pointer_drag: RwSignal<Option<PointerDragState>>,
+    item_id: uuid::Uuid,
+    source_category: Option<uuid::Uuid>,
+    event: &leptos::ev::PointerEvent,
+) {
+    if drag_disabled() {
+        return;
+    }
+    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+    if event_target_is_interactive(event) {
+        return;
+    }
+
+    pointer_drag.set(Some(PointerDragState {
+        item_id,
+        pointer_id: event.pointer_id(),
+        start_x: event.client_x(),
+        start_y: event.client_y(),
+        pointer_x: event.client_x(),
+        pointer_y: event.client_y(),
+        source_category,
+        dragging: false,
+        target_category: None,
+    }));
+}
+
+pub(super) fn pointer_drag_transform(
+    pointer_drag: RwSignal<Option<PointerDragState>>,
+    item_id: uuid::Uuid,
+) -> Signal<String> {
+    Signal::derive(move || {
+        pointer_drag
+            .get()
+            .filter(|drag| drag.item_id == item_id && drag.dragging)
+            .map(|drag| {
+                format!(
+                    "translate3d({}px, {}px, 0) scale(1.02)",
+                    drag.pointer_x - drag.start_x,
+                    drag.pointer_y - drag.start_y
+                )
+            })
+            .unwrap_or_else(|| "translate3d(0, 0, 0)".to_string())
+    })
+}
+
+#[component]
+pub(super) fn WishlistListing(
+    items: RwSignal<Vec<WishlistItem>>,
+    visible_items: Memo<Vec<WishlistItem>>,
+    on_song_created: Callback<WishlistItem>,
+    current_member: Member,
+    show_needs_feedback: RwSignal<bool>,
+    on_filter_changed: Callback<bool>,
+    selecting_medley: RwSignal<bool>,
+    new_medley_name: RwSignal<String>,
+    selected_songs: RwSignal<Vec<uuid::Uuid>>,
+    medley_pending: RwSignal<bool>,
+    medley_error: RwSignal<Option<String>>,
+    on_create_medley: Callback<()>,
+    on_start_creating_medley: Callback<Option<uuid::Uuid>>,
+    #[cfg_attr(feature = "ssr", allow(unused_variables))] on_category_moved: Callback<(
+        uuid::Uuid,
+        Option<uuid::Uuid>,
+    )>,
+    on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
+    on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
+) -> AnyView {
+    let metadata_options = expect_context::<RwSignal<SongMetadataOptions>>();
+    let category_groups = Memo::new(move |_| {
+        group_wishlist_items_by_category(visible_items.get(), metadata_options.get().categories)
+    });
+    let member_store = StoredValue::new(current_member);
+    let pointer_drag = RwSignal::new(None::<PointerDragState>);
+    provide_context(medley_pending);
+    provide_context(pointer_drag);
+    #[cfg(feature = "hydrate")]
+    {
+        let move_listener = window_event_listener(
+            leptos::ev::pointermove,
+            move |event: leptos::ev::PointerEvent| {
+                let Some(mut drag) = pointer_drag.get_untracked() else {
+                    return;
+                };
+                if event.pointer_id() != drag.pointer_id {
+                    return;
+                }
+                let delta_x = event.client_x() - drag.start_x;
+                let delta_y = event.client_y() - drag.start_y;
+                if !drag.dragging && delta_x * delta_x + delta_y * delta_y > 64 {
+                    drag.dragging = true;
+                }
+                if drag.dragging {
+                    event.prevent_default();
+                    drag.pointer_x = event.client_x();
+                    drag.pointer_y = event.client_y();
+                    drag.target_category = category_at_point(event.client_x(), event.client_y());
+                    pointer_drag.set(Some(drag));
+                }
+            },
+        );
+        let up_listener = window_event_listener(
+            leptos::ev::pointerup,
+            move |event: leptos::ev::PointerEvent| {
+                let Some(drag) = pointer_drag.get_untracked() else {
+                    return;
+                };
+                if event.pointer_id() != drag.pointer_id {
+                    return;
+                }
+                let target_category =
+                    category_at_point(event.client_x(), event.client_y()).or(drag.target_category);
+                if drag.dragging {
+                    event.prevent_default();
+                }
+                if drag.dragging
+                    && let Some(target_category) = target_category
+                    && target_category != drag.source_category
+                {
+                    on_category_moved.run((drag.item_id, target_category));
+                }
+                pointer_drag.set(None);
+            },
+        );
+        let cancel_listener = window_event_listener(
+            leptos::ev::pointercancel,
+            move |event: leptos::ev::PointerEvent| {
+                if pointer_drag
+                    .get_untracked()
+                    .is_some_and(|drag| drag.pointer_id == event.pointer_id())
+                {
+                    pointer_drag.set(None);
+                }
+            },
+        );
+        on_cleanup(move || {
+            move_listener.remove();
+            up_listener.remove();
+            cancel_listener.remove();
+        });
+    }
+    view! {
+        <section class="card wishlist-listing">
+            <header class="wishlist-listing-header">
+                <Show when=move || !selecting_medley.get()>
+                    <button
+                        class="btn btn-primary btn-sm"
+                        type="button"
+                        on:click=move |_| on_start_creating_medley.run(None)
+                        data-testid="wishlist-create-medley"
+                    >
+                        {move || tr!("wishlist-medley-start")}
+                    </button>
+                </Show>
+            </header>
+
+            <Show when=move || !selecting_medley.get()>
+                <div class="wishlist-list-header-actions">
+                    <div class="wishlist-filter" role="group" aria-label=move || tr!("wishlist-filter-label")>
+                        <button
+                            class="wishlist-filter-button"
+                            class:is-active=move || show_needs_feedback.get()
+                            type="button"
+                            aria-pressed=move || show_needs_feedback.get().to_string()
+                            on:click=move |_| on_filter_changed.run(true)
+                            data-testid="filter-feedback-needed"
+                        >
+                            {move || tr!("wishlist-filter-needs-feedback")}
+                        </button>
+                        <button
+                            class="wishlist-filter-button"
+                            class:is-active=move || !show_needs_feedback.get()
+                            type="button"
+                            aria-pressed=move || (!show_needs_feedback.get()).to_string()
+                            on:click=move |_| on_filter_changed.run(false)
+                            data-testid="filter-all-songs"
+                        >
+                            {move || tr!("wishlist-filter-all")}
+                        </button>
+                    </div>
+                </div>
+            </Show>
+            <WishlistMedleyControls
+                selecting_medley
+                new_medley_name
+                selected_songs
+                candidates=Memo::new(move |_| {
+                    items.get().into_iter().filter(|item| item.medley_id.is_none()).collect()
+                })
+                medley_pending
+                medley_error
+                on_create_medley
+            />
+            <Show when=move || items.get().is_empty()>
+                <p class="wishlist-empty">{move || tr!("wishlist-empty")}</p>
+            </Show>
+            <Show when=move || !items.get().is_empty() && visible_items.get().is_empty()>
+                <p class="wishlist-empty">{move || tr!("wishlist-no-feedback-pending")}</p>
+            </Show>
+            <div
+                class="wishlist-category-groups"
+                class:is-pointer-dragging=move || {
+                    pointer_drag.get().is_some_and(|drag| drag.dragging)
+                }
+            >
+                <For
+                    each=move || category_groups.get()
+                    key=WishlistCategoryGroup::key
+                    children=move |group| {
+                        let group_key = group.key();
+                        let category_name = group
+                            .category
+                            .as_ref()
+                            .map(|category| category.name.clone())
+                            .unwrap_or_else(|| tr!("wishlist-uncategorized"));
+                        let category_id = group.category.as_ref().map(|category| category.id);
+                        let category_target = category_id.map(|id| id.to_string()).unwrap_or_default();
+                        let group_entries = Memo::new(move |_| {
+                            category_groups
+                                .get()
+                                .into_iter()
+                                .find(|group| group.key() == group_key)
+                                .map(|group| group.entries)
+                                .unwrap_or_default()
+                        });
+                        let entry_count = Memo::new(move |_| group_entries.get().len());
+                        view! {
+                            <section
+                                class="wishlist-category-group"
+                                data-testid="wishlist-category-group"
+                                data-category-id=category_target
+                                class:is-pointer-drop-target=move || {
+                                    pointer_drag.get().is_some_and(|drag| {
+                                        drag.dragging && drag.target_category == Some(category_id)
+                                    })
+                                }
+                            >
+                                <div class="wishlist-category-header">
+                                    <h3>{category_name}</h3>
+                                    <span class="wishlist-category-count">{move || entry_count.get().to_string()}</span>
+                                </div>
+                                <div class="wishlist-items">
+                                    <Show
+                                        when=move || !group_entries.get().is_empty()
+                                        fallback=|| view! { <p class="wishlist-column-empty">{move || tr!("wishlist-column-empty")}</p> }
+                                    >
+                                        <WishlistItemList
+                                            items
+                                            entries=group_entries
+                                            current_member=member_store.read_value().clone()
+                                            selecting_medley
+                                            medley_pending
+                                            on_remove_medley_item
+                                            on_move_medley_item
+                                        />
+                                    </Show>
+                                </div>
+                                <div class="wishlist-category-actions">
+                                    <WishlistCategoryActions
+                                        items
+                                        category_id
+                                        medley_pending
+                                        on_created=on_song_created
+                                    />
+                                </div>
+                            </section>
+                        }
+                    }
+                />
+            </div>
+        </section>
+    }
+    .into_any()
+}
+
+#[component]
+fn WishlistCategoryActions(
+    items: RwSignal<Vec<WishlistItem>>,
+    category_id: Option<uuid::Uuid>,
+    medley_pending: RwSignal<bool>,
+    on_created: Callback<WishlistItem>,
+) -> impl IntoView {
+    let created = Callback::new(move |item| {
+        on_created.run(item);
+    });
+    view! {
+        <CreateSong
+            items
+            on_created=created
+            medley_pending
+            category_id=category_id.unwrap_or_default()
+            trigger_test_id=format!("wishlist-add-song-category-{}", category_id.map(|id| id.to_string()).unwrap_or_else(|| "uncategorized".to_string()))
+        />
+    }
+}
+
+#[component]
+fn WishlistItemList(
+    items: RwSignal<Vec<WishlistItem>>,
+    entries: Memo<Vec<WishlistDisplayEntry>>,
+    current_member: Member,
+    selecting_medley: RwSignal<bool>,
+    medley_pending: RwSignal<bool>,
+    on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
+    on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
+) -> AnyView {
+    view! {
+        <For
+            each=move || entries.get()
+            key=WishlistDisplayEntry::key
+            children=move |entry| {
+                view! {
+                    <WishlistListEntry
+                        entry
+                        items
+                        current_member=current_member.clone()
+                        selecting_medley
+                        medley_pending
+                        on_remove_medley_item
+                        on_move_medley_item
+                    />
+                }.into_any()
+            }
+        />
+    }
+    .into_any()
+}
+
+#[component]
+fn WishlistListEntry(
+    entry: WishlistDisplayEntry,
+    items: RwSignal<Vec<WishlistItem>>,
+    current_member: Member,
+    selecting_medley: RwSignal<bool>,
+    medley_pending: RwSignal<bool>,
+    on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
+    on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
+) -> AnyView {
+    match entry {
+        WishlistDisplayEntry::Song(item) => view! {
+            <WishlistListItem
+                item=*item
+                current_member
+                selecting_medley
+                medley_pending
+                on_remove_medley_item
+                on_move_medley_item
+                can_manage_medley=false
+            />
+        }
+        .into_any(),
+        WishlistDisplayEntry::Medley { id } => view! {
+            <WishlistMedley
+                id
+                items
+                selecting_medley
+            />
+        }
+        .into_any(),
+    }
+}
+
+#[component]
+pub(super) fn WishlistListItem(
+    item: WishlistItem,
+    current_member: Member,
+    selecting_medley: RwSignal<bool>,
+    medley_pending: RwSignal<bool>,
+    on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
+    on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
+    can_manage_medley: bool,
+) -> AnyView {
+    let editing_medley_id = expect_context::<RwSignal<Option<uuid::Uuid>>>();
+    let editing_medley_song_ids = expect_context::<RwSignal<Vec<uuid::Uuid>>>();
+    let item_id = item.id;
+    let medley_id = item.medley_id;
+    let grouped = medley_id.is_some();
+    let item_position = item.medley_position;
+    let item_group_size = item.medley_size;
+    view! {
+        <div class="wishlist-medley-song">
+            <Show when=move || editing_medley_id.get().is_some() && !grouped && !selecting_medley.get()>
+                <label class="wishlist-medley-select">
+                    <input
+                        type="checkbox"
+                        aria-label=move || tr!("wishlist-medley-select-song")
+                        prop:checked=move || editing_medley_song_ids.get().contains(&item_id)
+                        on:change=move |_| editing_medley_song_ids.update(|selected| {
+                            if selected.contains(&item_id) {
+                                selected.retain(|selected_id| *selected_id != item_id);
+                            } else {
+                                selected.push(item_id);
+                            }
+                        })
+                        disabled=move || medley_pending.get()
+                    />
+                </label>
+            </Show>
+            <WishlistRow
+                item
+                current_member
+            />
+            <Show when=move || grouped && can_manage_medley>
+                <div class="wishlist-medley-order-controls">
+                    <button
+                        class="btn btn-ghost btn-sm"
+                        type="button"
+                        aria-label=move || tr!("wishlist-medley-move-up")
+                        title=move || tr!("wishlist-medley-move-up")
+                        on:click=move |_| {
+                            if let Some(medley_id) = medley_id {
+                                on_move_medley_item.run((medley_id, item_id, -1));
+                            }
+                        }
+                        disabled=move || medley_pending.get() || item_position == Some(0)
+                    >
+                        "↑"
+                    </button>
+                    <button
+                        class="btn btn-ghost btn-sm"
+                        type="button"
+                        aria-label=move || tr!("wishlist-medley-move-down")
+                        title=move || tr!("wishlist-medley-move-down")
+                        on:click=move |_| {
+                            if let Some(medley_id) = medley_id {
+                                on_move_medley_item.run((medley_id, item_id, 1));
+                            }
+                        }
+                        disabled=move || medley_pending.get() || item_position.map(|position| Some(position as i64 + 1) == item_group_size).unwrap_or(true)
+                    >
+                        "↓"
+                    </button>
+                </div>
+                <button
+                    class="btn btn-ghost btn-sm wishlist-medley-remove"
+                    type="button"
+                    aria-label=move || tr!("wishlist-medley-remove-song")
+                    title=move || tr!("wishlist-medley-remove-song")
+                    on:click=move |_| {
+                        if let Some(medley_id) = medley_id {
+                            on_remove_medley_item.run((medley_id, item_id));
+                        }
+                    }
+                    disabled=move || medley_pending.get()
+                >
+                    "×"
+                </button>
+            </Show>
+        </div>
+    }
+    .into_any()
+}
+
+#[component]
+pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView {
+    let item = RwSignal::new(item);
+    let item_id = item.get_untracked().id;
+
+    let medley_management_active = expect_context::<RwSignal<bool>>();
+    let pointer_drag = expect_context::<RwSignal<Option<PointerDragState>>>();
+    let drag_transform = pointer_drag_transform(pointer_drag, item_id);
+    let navigate = use_navigate();
+    let metadata = Signal::derive(move || SongMetadataAssignment {
+        category: item.get().song_category.clone(),
+        labels: item.get().labels.clone(),
+    });
+    let member_id = current_member.id;
+
+    view! {
+        <article
+            class="wishlist-item"
+            class:needs-feedback=move || {
+                !item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
+            }
+            class:is-pointer-draggable=move || {
+                !medley_management_active.get() && item.get().medley_id.is_none()
+            }
+            class:is-pointer-dragging=move || {
+                !medley_management_active.get()
+                    && item.get().medley_id.is_none()
+                    && pointer_drag
+                        .get()
+                        .is_some_and(|drag| drag.item_id == item_id && drag.dragging)
+            }
+            style:transform=move || {
+                if !medley_management_active.get() && item.get().medley_id.is_none() {
+                    drag_transform.get()
+                } else {
+                    "translate3d(0, 0, 0)".to_string()
+                }
+            }
+            on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                let item = item.get_untracked();
+                if medley_management_active.get_untracked() || item.medley_id.is_some() {
+                    return;
+                }
+
+                start_pointer_drag(
+                    pointer_drag,
+                    item_id,
+                    item.song_category.map(|category| category.id),
+                    &event,
+                );
+            }
+            on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
+            on:click=move |event: leptos::ev::MouseEvent| {
+                event.stop_propagation();
+                if !click_target_is_interactive(&event) {
+                    navigate(&format!("/wishlist/song/{item_id}"), Default::default());
+                }
+            }
+            data-testid="wishlist-item"
+            data-song-id=move || item.get().id.to_string()
+            data-song-name=move || item.get().title
+        >
+            <div class="wishlist-item-line">
+                <div class="wishlist-song-summary">
+                    <div>
+                        <h3>
+                            <a
+                                class="wishlist-item-title-link"
+                                href=format!("/wishlist/song/{item_id}")
+                                data-testid="wishlist-open-details"
+                            >
+                                {move || item.get().title}
+                            </a>
+                        </h3>
+                        <Show when=move || item.get().artist.is_some()>
+                            <span class="wishlist-artist">{move || item.get().artist}</span>
+                        </Show>
+                    </div>
+                    <SongMetadataBadges assignment=metadata />
+                    <Show when=move || {
+                        item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
+                    }>
+                        <span class="wishlist-badge wishlist-own-feedback" data-testid="wishlist-own-feedback">
+                            {move || {
+                                item.get()
+                                    .feedback
+                                    .iter()
+                                    .find(|feedback| feedback.member_id == member_id)
+                                    .map(|feedback| category_label(feedback.category))
+                                    .unwrap_or_default()
+                            }}
+                        </span>
+                    </Show>
+                </div>
+            </div>
+        </article>
+    }
+    .into_any()
+}

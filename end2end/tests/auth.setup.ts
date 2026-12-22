@@ -39,7 +39,7 @@ async function createMember(
   });
   if (!response.ok()) {
     const errorMessage = await response.text();
-    if (errorMessage === "A member with this name already exists") {
+    if (errorMessage.includes("A member with this name already exists")) {
       return;
     }
     throw new Error(

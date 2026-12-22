@@ -45,10 +45,16 @@ export function medleySongTitleFor(role: WishlistRole, index: number): string {
 }
 
 export const testSongTitlePattern =
-  /^(?:Heavy Cross (?:Member|Participant|Admin) .+|Medley Song (?:Member|Participant|Admin) .+|TestSong (?:Member|Participant|Admin) .+|Dummy Title (?:Member|Participant|Admin) .+|Medley candidate (?:Member|Participant|Admin) .+)$/;
+  /^(?:Heavy Cross .+|Medley Song (?:Member|Participant|Admin) .+|TestSong (?:Member|Participant|Admin) .+|Metadata song (?:Member|Participant|Admin) .+|Column song (?:Member|Participant|Admin) .+|Existing category song (?:Member|Participant|Admin) .+|Editable metadata (?:Member|Participant|Admin) .+|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) .+|Medley source (?:Member|Participant|Admin) .+|Medley addition (?:Member|Participant|Admin) .+|Uncategorized group (?:Member|Participant|Admin) .+|Dummy Title (?:Member|Participant|Admin) .+|Detail title (?:Member|Participant|Admin) .+|Detail info (?:Member|Participant|Admin) .+|Detail field (?:Member|Participant|Admin) .+|Detail feedback (?:Member|Participant|Admin) .+|Detail delete (?:Member|Participant|Admin) .+|Detail category (?:Member|Participant|Admin) .+|Medley candidate (?:Member|Participant|Admin) .+|Medley edit candidate (?:Member|Participant|Admin) .+|Detail viewport .+|Move menu .+|Drag move .+|Mobile drag .+|Medley created song (?:Member|Participant|Admin) .+)$/;
 
 export const testMedleyNamePattern =
-  /^(?:Test Medley|Edit Medley) (?:Member|Participant|Admin) .+$/;
+  /^(?:(?:Test Medley|Edit Medley|Details medley) (?:Member|Participant|Admin) .+|A medley title that should wrap safely within its column .+)$/;
+
+const testCategoryNamePattern =
+  /^(?:Party (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|Party \d{13})$/;
+
+const testLabelNamePattern =
+  /^(?:(?:Short|Zed) (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|(?:Short|Two guitars) \d{13})$/;
 
 export async function createSong(
   request: APIRequestContext,
@@ -209,12 +215,16 @@ export async function cleanupWishlistTestData(
       `Could not list wishlist for cleanup: ${await response.text()}`,
     );
   }
-  const items = (await response.json()) as {
-    id: string;
-    title: string;
-    medley_id: string | null;
-    medley_name: string | null;
-  }[];
+  const items = (
+    (await response.json()) as {
+      items: {
+        id: string;
+        title: string;
+        medley_id: string | null;
+        medley_name: string | null;
+      }[];
+    }
+  ).items;
 
   const medleyIds = new Set(
     items
@@ -245,7 +255,9 @@ export async function cleanupWishlistTestData(
       `Could not list songs after medley cleanup: ${await refreshed.text()}`,
     );
   }
-  const remaining = (await refreshed.json()) as { id: string; title: string }[];
+  const remaining = (
+    (await refreshed.json()) as { items: { id: string; title: string }[] }
+  ).items;
   await Promise.all(
     remaining
       .filter(({ title }) => testSongTitlePattern.test(title))
@@ -260,4 +272,41 @@ export async function cleanupWishlistTestData(
         }
       }),
   );
+
+  const metadataResponse = await request.post("/api/wishlist_list");
+  if (!metadataResponse.ok()) {
+    throw new Error(
+      `Could not list wishlist metadata for cleanup: ${await metadataResponse.text()}`,
+    );
+  }
+  const metadata = (await metadataResponse.json()) as {
+    metadata: {
+      categories: { id: string; name: string }[];
+      labels: { id: string; name: string }[];
+    };
+  };
+  for (const category of metadata.metadata.categories.filter(({ name }) =>
+    testCategoryNamePattern.test(name),
+  )) {
+    const deleted = await request.post("/api/admin_delete_song_category", {
+      form: { id: category.id },
+    });
+    if (!deleted.ok()) {
+      throw new Error(
+        `Could not delete test category "${category.name}": ${await deleted.text()}`,
+      );
+    }
+  }
+  for (const label of metadata.metadata.labels.filter(({ name }) =>
+    testLabelNamePattern.test(name),
+  )) {
+    const deleted = await request.post("/api/admin_delete_song_label", {
+      form: { id: label.id },
+    });
+    if (!deleted.ok()) {
+      throw new Error(
+        `Could not delete test label "${label.name}": ${await deleted.text()}`,
+      );
+    }
+  }
 }
