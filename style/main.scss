@@ -94,6 +94,9 @@ body > main {
 
 button,
 a.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   appearance: none;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
@@ -102,6 +105,7 @@ a.btn {
   font-weight: 600;
   padding: 0.55rem 1rem;
   cursor: pointer;
+  white-space: nowrap;
   transition:
     background var(--transition),
     color var(--transition),

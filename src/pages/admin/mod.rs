@@ -455,16 +455,17 @@ fn MemberRow(
             <td data-label=move || tr!("admin-column-last-login")>{last_login}</td>
             <td class="admin-actions">
                 <MemberRowActions
+                    member_id
                     member_name=name_input
                     is_current_member
                     pending
+                    active
                     dirty
                     confirming_delete
                     on_save=save_details
                     on_reset=reset_details
                     on_delete=delete_member
                 />
-                <SetupLinkButton member_id pending active is_current_member />
                 <MemberRowError member_id feedback />
             </td>
         </tr>
@@ -473,9 +474,11 @@ fn MemberRow(
 
 #[component]
 fn MemberRowActions(
+    member_id: Uuid,
     member_name: RwSignal<String>,
     is_current_member: bool,
     pending: RwSignal<bool>,
+    active: RwSignal<bool>,
     dirty: Memo<bool>,
     confirming_delete: RwSignal<bool>,
     on_save: Callback<()>,
@@ -502,6 +505,7 @@ fn MemberRowActions(
             >
                 {move || tr!("admin-reset")}
             </button>
+            <SetupLinkButton member_id pending active is_current_member />
             {if is_current_member {
                 ().into_any()
             } else {

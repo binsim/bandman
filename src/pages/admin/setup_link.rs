@@ -67,6 +67,11 @@ pub fn SetupLinkButton(
                     role="dialog"
                     aria-modal="true"
                     aria-label=move || tr!("admin-setup-link")
+                    on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                        if event.key() == "Escape" {
+                            open.set(false);
+                        }
+                    }
                 >
                     <div class="admin-delete-dialog-content">
                         <h2>{move || tr!("admin-setup-link")}</h2>
@@ -78,17 +83,6 @@ pub fn SetupLinkButton(
                             } else if confirming.get() {
                                 view! {
                                     <p>{tr!("admin-setup-link-hint")}</p>
-                                    <div class="admin-delete-dialog-actions">
-                                        <button
-                                            class="btn btn-primary btn-sm"
-                                            type="button"
-                                            data-testid="admin-setup-confirm"
-                                            on:click=create_link
-                                            disabled=move || pending.get()
-                                        >
-                                            {tr!("admin-setup-link-confirm")}
-                                        </button>
-                                    </div>
                                 }.into_any()
                             } else if !url.get().is_empty() {
                                 view! {
@@ -100,9 +94,29 @@ pub fn SetupLinkButton(
                                         readonly
                                         prop:value=url.get()
                                     />
-                                    <div class="admin-delete-dialog-actions">
+                                }.into_any()
+                            } else {
+                                ().into_any()
+                            }
+                        }}
+                        <div class="admin-delete-dialog-actions">
+                            {move || {
+                                if confirming.get() && error.get().is_none() {
+                                    view! {
                                         <button
-                                            class="btn btn-ghost btn-sm"
+                                            class="btn btn-primary btn-sm"
+                                            type="button"
+                                            data-testid="admin-setup-confirm"
+                                            on:click=create_link
+                                            disabled=move || pending.get()
+                                        >
+                                            {tr!("admin-setup-link-confirm")}
+                                        </button>
+                                    }.into_any()
+                                } else if !url.get().is_empty() {
+                                    view! {
+                                        <button
+                                            class="btn btn-primary btn-sm"
                                             type="button"
                                             data-testid="admin-setup-copy"
                                             on:click=move |_| copy_setup_url(&url.get_untracked(), copied)
@@ -113,13 +127,11 @@ pub fn SetupLinkButton(
                                                 tr!("admin-setup-link-copy")
                                             }}
                                         </button>
-                                    </div>
-                                }.into_any()
-                            } else {
-                                ().into_any()
-                            }
-                        }}
-                        <div class="admin-delete-dialog-actions">
+                                    }.into_any()
+                                } else {
+                                    ().into_any()
+                                }
+                            }}
                             <button
                                 class="btn btn-ghost btn-sm"
                                 type="button"

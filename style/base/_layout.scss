@@ -122,6 +122,7 @@ body > main {
   right: 0;
   display: grid;
   gap: var(--space-3);
+  min-width: 13.5rem;
   max-height: calc(100dvh - var(--topbar-height) - var(--space-6));
   overflow-y: auto;
   padding: var(--space-3);
@@ -133,17 +134,9 @@ body > main {
 
   section {
     display: flex;
-    align-items: center;
+    align-items: stretch;
     gap: var(--space-2);
     flex-direction: column;
-  }
-
-  section:first-of-type {
-    justify-content: space-between;
-  }
-
-  section:last-of-type {
-    display: block;
   }
 
   hr {
@@ -153,11 +146,17 @@ body > main {
     border-top: 1px solid var(--color-border);
   }
 
+  .lang-switcher,
   .theme-toggle {
-    flex: 1;
-    white-space: nowrap;
+    width: 100%;
   }
 
+  .lang-btn {
+    flex: 1;
+  }
+
+  .theme-toggle,
+  [data-testid="change-password-link"],
   [data-testid="logout-button"] {
     width: 100%;
     min-height: 2.5rem;
