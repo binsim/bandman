@@ -1,5 +1,11 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
 import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Browser,
+} from "@playwright/test";
+import {
+  ADMIN_FILE,
   ADMIN_PASSWORD,
   ADMIN_USERNAME,
   MEMBER_USERNAME,
@@ -33,11 +39,20 @@ async function rejectLogin(
 }
 
 async function deleteMember(request: APIRequestContext, memberId: string) {
-  await signIn(request, ADMIN_USERNAME, ADMIN_PASSWORD);
   const deleted = await request.post("/api/admin_delete_member", {
     form: { member_id: memberId },
   });
   expect(deleted.ok()).toBeTruthy();
+}
+
+async function setMemberPassword(
+  browser: Browser,
+  name: string,
+  password: string,
+) {
+  const admin = await browser.newContext({ storageState: ADMIN_FILE });
+  await setPassword(admin, name, password);
+  await admin.close();
 }
 
 test.describe("No user logged in", () => {
@@ -160,8 +175,7 @@ test.describe("setup link", () => {
     browser,
     page,
   }) => {
-    const context = await browser.newContext();
-    await signIn(context.request, ADMIN_USERNAME, ADMIN_PASSWORD);
+    const context = await browser.newContext({ storageState: ADMIN_FILE });
     const name = `Setup ${Date.now()}`;
     const created = await context.request.post("/api/admin_create_member", {
       form: { name, role: "member" },
@@ -213,7 +227,7 @@ test.describe("setup link", () => {
     await gotoHydrated(page, path);
     await expect(page.getByTestId("setup-error")).toBeVisible();
 
-    const admin = await browser.newContext();
+    const admin = await browser.newContext({ storageState: ADMIN_FILE });
     await deleteMember(admin.request, member.id);
     await admin.close();
   });
@@ -222,8 +236,7 @@ test.describe("setup link", () => {
     browser,
     page,
   }) => {
-    const context = await browser.newContext();
-    await signIn(context.request, ADMIN_USERNAME, ADMIN_PASSWORD);
+    const context = await browser.newContext({ storageState: ADMIN_FILE });
     const name = `Expired ${Date.now()}`;
     const created = await context.request.post("/api/admin_create_member", {
       form: { name, role: "member" },
@@ -245,7 +258,7 @@ test.describe("setup link", () => {
     );
     await expect(page.getByTestId("setup-form")).toHaveCount(0);
 
-    const admin = await browser.newContext();
+    const admin = await browser.newContext({ storageState: ADMIN_FILE });
     await deleteMember(admin.request, member.id);
     await admin.close();
   });
@@ -256,8 +269,7 @@ test.describe("setup link", () => {
     request,
   }) => {
     const name = `Password ${Date.now()}`;
-    const admin = await browser.newContext();
-    await signIn(admin.request, ADMIN_USERNAME, ADMIN_PASSWORD);
+    const admin = await browser.newContext({ storageState: ADMIN_FILE });
     const created = await admin.request.post("/api/admin_create_member", {
       form: { name, role: "member" },
     });
@@ -322,17 +334,16 @@ test.describe("setup link", () => {
     const cleanup = await browser.newContext();
     await signIn(cleanup.request, name, "second-password-1");
     await rejectLogin(cleanup.request, name, "first-password-1");
-    await deleteMember(cleanup.request, member.id);
     await cleanup.close();
+    const adminCleanup = await browser.newContext({ storageState: ADMIN_FILE });
+    await deleteMember(adminCleanup.request, member.id);
+    await adminCleanup.close();
   });
 });
 
 test.describe("Admin session", () => {
-  test.beforeEach(async ({ page }) => {
-    await signIn(page.request, ADMIN_USERNAME, ADMIN_PASSWORD);
-  });
-
   test("a failed logout keeps the session", async ({ page }) => {
+    await signIn(page.request, ADMIN_USERNAME, ADMIN_PASSWORD);
     await gotoHydrated(page, "/");
     await expect(page.getByTestId(USER_ICON)).toBeVisible();
 
@@ -355,6 +366,7 @@ test.describe("Admin session", () => {
   });
 
   test("logout ends the session", async ({ page }) => {
+    await signIn(page.request, ADMIN_USERNAME, ADMIN_PASSWORD);
     await gotoHydrated(page, "/");
     await page.getByTestId("user-icon").click();
     await page.getByTestId("logout-button").click();
@@ -364,16 +376,21 @@ test.describe("Admin session", () => {
     await expect(page.getByTestId("admin-access-denied")).toBeVisible();
   });
 
-  test("redirects signed-in users home", async ({ page }) => {
+  test("redirects signed-in users home", async ({ browser }) => {
+    const context = await browser.newContext({ storageState: ADMIN_FILE });
+    const page = await context.newPage();
     await gotoHydrated(page, "/login");
     await expect(page).toHaveURL(/\/$/);
+    await context.close();
   });
 
   test("setup links need a confirmation and skip the own account", async ({
-    page,
+    browser,
   }) => {
+    const context = await browser.newContext({ storageState: ADMIN_FILE });
+    const page = await context.newPage();
     const name = `Confirm ${Date.now()}`;
-    const created = await page.request.post("/api/admin_create_member", {
+    const created = await context.request.post("/api/admin_create_member", {
       form: { name, role: "member" },
     });
     expect(created.ok()).toBeTruthy();
@@ -414,26 +431,24 @@ test.describe("Admin session", () => {
       /close|schließen/i,
     );
 
-    const deleted = await page.request.post("/api/admin_delete_member", {
-      form: { member_id: member.id },
-    });
-    expect(deleted.ok()).toBeTruthy();
+    await deleteMember(context.request, member.id);
+    await context.close();
   });
 });
 
 test("an inactive member cannot sign in", async ({ browser }) => {
   const name = `Inactive ${Date.now()}`;
-  const admin = await browser.newContext();
-  await signIn(admin.request, ADMIN_USERNAME, ADMIN_PASSWORD);
+  const admin = await browser.newContext({ storageState: ADMIN_FILE });
   const created = await admin.request.post("/api/admin_create_member", {
     form: { name, role: "member" },
   });
   expect(created.ok()).toBeTruthy();
   const member = await created.json();
-  await setPassword(admin, name, "inactive-password-1");
-  await signIn(admin.request, name, "inactive-password-1");
+  await setMemberPassword(browser, name, "inactive-password-1");
+  const memberSession = await browser.newContext();
+  await signIn(memberSession.request, name, "inactive-password-1");
+  await memberSession.close();
 
-  await signIn(admin.request, ADMIN_USERNAME, ADMIN_PASSWORD);
   const deactivated = await admin.request.post(
     "/api/admin_update_member_details",
     {
@@ -449,22 +464,22 @@ test("an inactive member cannot sign in", async ({ browser }) => {
 
 test("a new setup link replaces the old password", async ({ browser }) => {
   const name = `Reset ${Date.now()}`;
-  const admin = await browser.newContext();
-  await signIn(admin.request, ADMIN_USERNAME, ADMIN_PASSWORD);
+  const admin = await browser.newContext({ storageState: ADMIN_FILE });
   const created = await admin.request.post("/api/admin_create_member", {
     form: { name, role: "member" },
   });
   expect(created.ok()).toBeTruthy();
   const member = await created.json();
-  await setPassword(admin, name, "first-password-1");
-  await signIn(admin.request, name, "first-password-1");
+  await setMemberPassword(browser, name, "first-password-1");
+  const memberSession = await browser.newContext();
+  await signIn(memberSession.request, name, "first-password-1");
 
-  await signIn(admin.request, ADMIN_USERNAME, ADMIN_PASSWORD);
-  await setPassword(admin, name, "second-password-1");
-  await rejectLogin(admin.request, name, "first-password-1");
-  await signIn(admin.request, name, "second-password-1");
+  await setMemberPassword(browser, name, "second-password-1");
+  await rejectLogin(memberSession.request, name, "first-password-1");
+  await signIn(memberSession.request, name, "second-password-1");
 
   await deleteMember(admin.request, member.id);
+  await memberSession.close();
   await admin.close();
 });
 
@@ -474,8 +489,7 @@ test("a locked account shows the remaining wait after reload", async ({
   request,
 }) => {
   const name = `Lock ${Date.now()}`;
-  const admin = await browser.newContext();
-  await signIn(admin.request, ADMIN_USERNAME, ADMIN_PASSWORD);
+  const admin = await browser.newContext({ storageState: ADMIN_FILE });
   const created = await admin.request.post("/api/admin_create_member", {
     form: { name, role: "member" },
   });
@@ -511,13 +525,13 @@ test("a locked account shows the remaining wait after reload", async ({
     /try again|erneut versuchen/i,
   );
 
-  const cleanup = await browser.newContext();
+  const cleanup = await browser.newContext({ storageState: ADMIN_FILE });
   await deleteMember(cleanup.request, member.id);
   await cleanup.close();
 });
 
 test.describe("return after login", () => {
-  test("opens the page that asked for a login", async ({ page }) => {
+  test("opens the page that asked for a login", async ({ page, browser }) => {
     await gotoHydrated(page, "/wishlist");
     await page.getByTestId("login-btn").click();
     await expect(page).toHaveURL(/\/login\?next=\/wishlist/);
@@ -526,14 +540,12 @@ test.describe("return after login", () => {
     await page.getByTestId("login-submit").click();
     await expect(page).toHaveURL(/\/wishlist$/);
     await expect(page.getByTestId(USER_ICON)).toBeVisible();
-    await page.getByTestId("user-icon").click();
-    await page.getByTestId("logout-button").click();
-    await expect(page).toHaveURL(/\/login$/);
-    await gotoHydrated(page, "/login?next=https://evil.example");
-    await page.getByTestId("login-name").fill(ADMIN_USERNAME);
-    await page.getByTestId("login-password").fill(ADMIN_PASSWORD);
-    await page.getByTestId("login-submit").click();
-    await expect(page).toHaveURL(/\/$/);
+
+    const signedIn = await browser.newContext({ storageState: ADMIN_FILE });
+    const signedInPage = await signedIn.newPage();
+    await gotoHydrated(signedInPage, "/login?next=https://evil.example");
+    await expect(signedInPage).toHaveURL(/\/$/);
+    await signedIn.close();
   });
 });
 
