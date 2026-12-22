@@ -431,7 +431,9 @@ test.describe("return after login", () => {
 test("pages do not load custom font files", async ({ page }) => {
   const fontRequests: string[] = [];
   page.on("request", (request) => {
-    if (/fonts\.(googleapis|gstatic)\.com|\.woff2?(?:$|\?)/.test(request.url())) {
+    if (
+      /fonts\.(googleapis|gstatic)\.com|\.woff2?(?:$|\?)/.test(request.url())
+    ) {
       fontRequests.push(request.url());
     }
   });
