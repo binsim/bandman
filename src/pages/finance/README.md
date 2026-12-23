@@ -1,24 +1,22 @@
 # Finance page
 
-**Status:** Deferred (stub route only — build much later)
+**Status:** Step 1 done — GbR overview, gigs, and shared expenses
 
 ## Purpose
 
-Generate **invoice PDFs** and track **income / expenses** for the band.
+Show GbR income and expenses at a glance, split gig fees, and track shared expenses until later gigs repay them.
 
-## Planned behaviour (later)
+## Current behaviour
 
-- Ledger of income and expenses (amount, category, date, note)
-- Create invoice PDFs (band details, line items, totals)
-- Simple filters and totals overview
-- Admin-only or trusted members
+- Visible and editable for admins and participants
+- Year overview with result, income, expenses, and one combined list
+- Create and edit gigs and expenses
+- Gig costs, and one checkbox for whether Members get a share
+- Manual repayments of open expenses from a gig fee
+- Claims per person on the gig detail page
 
-## Suggested data (when ready)
+## Later
 
-- `finance_entries` — kind (income/expense), amount, currency, category, occurred_on, created_by
-- `invoices` / `invoice_lines` — for PDF generation
-
-## Notes
-
-- Schema intentionally **not** created in the foundation migrations
-- Keep this route as a placeholder until core band features ship
+- Planned and completed payouts with carry-over
+- Private expenses
+- Receipts

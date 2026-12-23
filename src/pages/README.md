@@ -9,5 +9,5 @@ Each subdirectory is one app route. Stub UIs exist so routing and nav work; impl
 | [wishlist](wishlist/) | `/wishlist` | Planned               |
 | [program](program/)   | `/program`  | Planned               |
 | [plan](plan/)         | `/plan`     | Planned               |
-| [finance](finance/)   | `/finance`  | Deferred              |
+| [finance](finance/)   | `/finance`  | In progress           |
 | [admin](admin/)       | `/admin`    | Planned               |
