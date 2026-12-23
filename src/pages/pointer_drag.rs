@@ -1,6 +1,5 @@
 //! Shared pointer-drag helpers for the wishlist and program boards.
 
-#[cfg(feature = "hydrate")]
 pub(crate) fn passed_threshold(delta_x: i32, delta_y: i32) -> bool {
     delta_x * delta_x + delta_y * delta_y > 64
 }

@@ -32,7 +32,7 @@ body:has(.program-page) > main {
   flex-direction: column;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  background: var(--color-surface-raised);
+  background: var(--color-surface);
   transition:
     border-color var(--transition),
     background-color var(--transition);
@@ -220,11 +220,6 @@ body:has(.program-page) > main {
     justify-content: flex-start;
     width: 100%;
   }
-}
-
-.program-round:not(.is-unassigned) .program-round-entries .wishlist-item,
-.program-round:not(.is-unassigned) .program-round-entries .wishlist-medley {
-  background: var(--color-surface);
 }
 
 .program-new-round {

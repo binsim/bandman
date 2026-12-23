@@ -8,6 +8,7 @@ Browser tests for critical server-rendered and hydrated flows.
 - Theme and language controls
 - Admin access, member validation and CRUD, last-admin protections, sorting, and delete confirmation
 - Wishlist flows for member, participant, and admin roles
+- Program rounds, moving songs from the wishlist, and phone placement buttons
 
 ## Run locally
 

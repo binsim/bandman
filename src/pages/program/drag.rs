@@ -3,6 +3,7 @@ use crate::pages::list_reorder::update_dragged_preview;
 use crate::{
     models::ProgramEntryRef,
     pages::{
+        drag_session::PointerDrag,
         list_reorder::item_origin,
         pointer_drag::{drag_disabled, pointer_target_is_interactive},
     },
@@ -12,82 +13,26 @@ use leptos::prelude::*;
 pub(super) const ENTRY_ATTR: &str = "data-program-entry";
 pub(super) const ROUND_ATTR: &str = "data-program-round";
 
-/// A program entry being dragged with the pointer.
+/// What is being dragged on the program board.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct EntryDrag {
-    pub(super) entry: ProgramEntryRef,
-    pub(super) category_id: Option<uuid::Uuid>,
-    pub(super) pointer_id: i32,
-    pub(super) start_x: i32,
-    pub(super) start_y: i32,
-    pub(super) grab_x: i32,
-    pub(super) grab_y: i32,
-    pub(super) x: i32,
-    pub(super) y: i32,
-    pub(super) dragging: bool,
+pub(super) enum ProgramDragKind {
+    Entry {
+        entry: ProgramEntryRef,
+        category_id: Option<uuid::Uuid>,
+    },
+    Round {
+        round_id: uuid::Uuid,
+        category_id: Option<uuid::Uuid>,
+    },
 }
 
-/// A round being dragged with the pointer.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct RoundDrag {
-    pub(super) round_id: uuid::Uuid,
-    pub(super) category_id: Option<uuid::Uuid>,
-    pub(super) pointer_id: i32,
-    pub(super) start_x: i32,
-    pub(super) start_y: i32,
-    pub(super) grab_x: i32,
-    pub(super) grab_y: i32,
-    pub(super) x: i32,
-    pub(super) y: i32,
-    pub(super) dragging: bool,
-}
+pub(super) type ProgramDrag = PointerDrag<ProgramDragKind>;
 
-/// The current program drag: a song or medley, or a whole round.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum ProgramDrag {
-    Entry(EntryDrag),
-    Round(RoundDrag),
-}
-
-impl ProgramDrag {
+impl ProgramDragKind {
     #[cfg(feature = "hydrate")]
-    pub(super) fn pointer_id(self) -> i32 {
+    pub(super) fn category_id(self) -> Option<uuid::Uuid> {
         match self {
-            Self::Entry(drag) => drag.pointer_id,
-            Self::Round(drag) => drag.pointer_id,
-        }
-    }
-
-    pub(super) fn dragging(self) -> bool {
-        match self {
-            Self::Entry(drag) => drag.dragging,
-            Self::Round(drag) => drag.dragging,
-        }
-    }
-
-    #[cfg(feature = "hydrate")]
-    pub(super) fn start(self) -> (i32, i32) {
-        match self {
-            Self::Entry(drag) => (drag.start_x, drag.start_y),
-            Self::Round(drag) => (drag.start_x, drag.start_y),
-        }
-    }
-
-    #[cfg(feature = "hydrate")]
-    pub(super) fn moved(self, x: i32, y: i32, dragging: bool) -> Self {
-        match self {
-            Self::Entry(mut drag) => {
-                drag.x = x;
-                drag.y = y;
-                drag.dragging = dragging;
-                Self::Entry(drag)
-            }
-            Self::Round(mut drag) => {
-                drag.x = x;
-                drag.y = y;
-                drag.dragging = dragging;
-                Self::Round(drag)
-            }
+            Self::Entry { category_id, .. } | Self::Round { category_id, .. } => category_id,
         }
     }
 }
@@ -107,19 +52,14 @@ pub(super) fn entry_key(entry: ProgramEntryRef) -> String {
     }
 }
 
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn parse_entry_key(key: &str) -> Option<ProgramEntryRef> {
-    if let Some(id) = key.strip_prefix("song-") {
-        uuid::Uuid::parse_str(id).ok().map(ProgramEntryRef::Song)
-    } else {
-        key.strip_prefix("medley-")
-            .and_then(|id| uuid::Uuid::parse_str(id).ok())
-            .map(ProgramEntryRef::Medley)
-    }
-}
-
 pub(super) fn category_key(category_id: Option<uuid::Uuid>) -> String {
     category_id
+        .map(|id| id.to_string())
+        .unwrap_or_else(|| "none".to_string())
+}
+
+pub(super) fn round_key(round_id: Option<uuid::Uuid>) -> String {
+    round_id
         .map(|id| id.to_string())
         .unwrap_or_else(|| "none".to_string())
 }
@@ -136,29 +76,35 @@ fn grab_offset(item_attr: &str, item_id: &str, pointer_x: i32, pointer_y: i32) -
     (pointer_x - origin_x, pointer_y - origin_y)
 }
 
+fn can_start_drag(event: &leptos::ev::PointerEvent) -> bool {
+    event.button() == 0 && !drag_disabled() && !pointer_target_is_interactive(event)
+}
+
 /// Keeps the dragged song, medley or round under the pointer after the list moves.
 #[cfg(feature = "hydrate")]
 pub(super) fn preview_dragged_item(drag: ProgramDrag) {
-    match drag {
-        ProgramDrag::Entry(drag) if drag.dragging => update_dragged_preview(
+    if !drag.dragging {
+        return;
+    }
+    match drag.payload {
+        ProgramDragKind::Entry { entry, .. } => update_dragged_preview(
             ENTRY_ATTR,
-            &entry_key(drag.entry),
+            &entry_key(entry),
             drag.x,
             drag.y,
             drag.grab_x,
             drag.grab_y,
             true,
         ),
-        ProgramDrag::Round(drag) if drag.dragging => update_dragged_preview(
+        ProgramDragKind::Round { round_id, .. } => update_dragged_preview(
             ROUND_ATTR,
-            &drag.round_id.to_string(),
+            &round_id.to_string(),
             drag.x,
             drag.y,
             drag.grab_x,
             drag.grab_y,
             true,
         ),
-        _ => {}
     }
 }
 
@@ -168,27 +114,20 @@ pub(super) fn start_entry_drag(
     category_id: Option<uuid::Uuid>,
     event: &leptos::ev::PointerEvent,
 ) {
-    if event.button() != 0 || drag_disabled() || pointer_target_is_interactive(event) {
+    if !can_start_drag(event) {
         return;
     }
-    let (grab_x, grab_y) = grab_offset(
-        ENTRY_ATTR,
-        &entry_key(entry),
-        event.client_x(),
-        event.client_y(),
-    );
-    drag.set(Some(ProgramDrag::Entry(EntryDrag {
-        entry,
-        category_id,
-        pointer_id: event.pointer_id(),
-        start_x: event.client_x(),
-        start_y: event.client_y(),
-        grab_x,
-        grab_y,
-        x: event.client_x(),
-        y: event.client_y(),
-        dragging: false,
-    })));
+    drag.set(Some(PointerDrag::begin(
+        ProgramDragKind::Entry { entry, category_id },
+        event,
+        grab_offset(
+            ENTRY_ATTR,
+            &entry_key(entry),
+            event.client_x(),
+            event.client_y(),
+        ),
+        false,
+    )));
 }
 
 pub(super) fn start_round_drag(
@@ -198,28 +137,24 @@ pub(super) fn start_round_drag(
     category_id: Option<uuid::Uuid>,
     event: &leptos::ev::PointerEvent,
 ) {
-    if event.button() != 0 || drag_disabled() || pointer_target_is_interactive(event) {
+    if !can_start_drag(event) {
         return;
     }
     suppress_round_edit.set(false);
-    let (grab_x, grab_y) = grab_offset(
-        ROUND_ATTR,
-        &round_id.to_string(),
-        event.client_x(),
-        event.client_y(),
-    );
-    drag.set(Some(ProgramDrag::Round(RoundDrag {
-        round_id,
-        category_id,
-        pointer_id: event.pointer_id(),
-        start_x: event.client_x(),
-        start_y: event.client_y(),
-        grab_x,
-        grab_y,
-        x: event.client_x(),
-        y: event.client_y(),
-        dragging: false,
-    })));
+    drag.set(Some(PointerDrag::begin(
+        ProgramDragKind::Round {
+            round_id,
+            category_id,
+        },
+        event,
+        grab_offset(
+            ROUND_ATTR,
+            &round_id.to_string(),
+            event.client_x(),
+            event.client_y(),
+        ),
+        false,
+    )));
 }
 
 /// Finds the round area under the pointer and the index where the entry would land.
@@ -231,8 +166,6 @@ pub(super) fn drop_target_at(
 ) -> Option<DropTarget> {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {
-        use wasm_bindgen::JsCast;
-
         let document = web_sys::window()?.document()?;
         let category_key = category_key(category_id);
         let element = document.element_from_point(x as f32, y as f32)?;
@@ -264,40 +197,18 @@ pub(super) fn drop_target_at(
             .get_attribute("data-program-round")
             .filter(|value| value != "none")
             .and_then(|value| uuid::Uuid::parse_str(&value).ok());
-        // Entry rows sit directly inside the round's entry list.
         let list = area
             .query_selector(".program-round-entries")
             .ok()
             .flatten()?;
-        let mut index = 0;
-        let mut row = list.first_element_child();
-        while let Some(current) = row {
-            row = current.next_element_sibling();
-            if current
-                .get_attribute("data-program-entry")
-                .as_deref()
-                .and_then(parse_entry_key)
-                == Some(dragged)
-            {
-                continue;
-            }
-            let Some(entry_key) = current.get_attribute(ENTRY_ATTR) else {
-                continue;
-            };
-            let Some((_, top)) = item_origin(ENTRY_ATTR, &entry_key) else {
-                continue;
-            };
-            let height = current
-                .dyn_ref::<web_sys::HtmlElement>()
-                .map(|row| row.offset_height())
-                .unwrap_or(0);
-            if f64::from(y) > f64::from(top) + f64::from(height) / 2.0 {
-                index += 1;
-            }
-        }
         Some(DropTarget {
             round_id,
-            index,
+            index: crate::pages::list_reorder::insert_index_in(
+                &list,
+                ENTRY_ATTR,
+                y,
+                Some(&entry_key(dragged)),
+            ),
             new_round: false,
         })
     }
@@ -390,8 +301,6 @@ pub(super) fn drop_round_index_at(
 ) -> Option<usize> {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {
-        use wasm_bindgen::JsCast;
-
         let document = web_sys::window()?.document()?;
         let category_key = category_key(category_id);
         let element = document.element_from_point(x as f32, y as f32)?;
@@ -401,36 +310,44 @@ pub(super) fn drop_round_index_at(
             ))
             .ok()
             .flatten()?;
-        let mut index = 0;
-        let mut child = category.first_element_child();
-        while let Some(round) = child {
-            child = round.next_element_sibling();
-            let Some(round_id) = round
-                .get_attribute("data-program-round")
-                .filter(|value| value != "none")
-                .and_then(|value| uuid::Uuid::parse_str(&value).ok())
-            else {
-                continue;
-            };
-            if round_id == dragged {
-                continue;
-            }
-            let Some((_, top)) = item_origin(ROUND_ATTR, &round_id.to_string()) else {
-                continue;
-            };
-            let height = round
-                .dyn_ref::<web_sys::HtmlElement>()
-                .map(|section| section.offset_height())
-                .unwrap_or(0);
-            if f64::from(y) > f64::from(top) + f64::from(height) / 2.0 {
-                index += 1;
-            }
-        }
-        Some(index)
+        Some(round_insert_index(&category, y, dragged))
     }
     #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
     {
         let _ = (x, y, category_id, dragged);
         None
     }
+}
+
+/// Like `insert_index_in`, but ignores the "no round" area.
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+fn round_insert_index(category: &web_sys::Element, y: i32, dragged: uuid::Uuid) -> usize {
+    use wasm_bindgen::JsCast;
+
+    let mut index = 0;
+    let mut child = category.first_element_child();
+    while let Some(round) = child {
+        child = round.next_element_sibling();
+        let Some(round_id) = round
+            .get_attribute(ROUND_ATTR)
+            .filter(|value| value != "none")
+            .and_then(|value| uuid::Uuid::parse_str(&value).ok())
+        else {
+            continue;
+        };
+        if round_id == dragged {
+            continue;
+        }
+        let Some((_, top)) = item_origin(ROUND_ATTR, &round_id.to_string()) else {
+            continue;
+        };
+        let height = round
+            .dyn_ref::<web_sys::HtmlElement>()
+            .map(|section| section.offset_height())
+            .unwrap_or(0);
+        if f64::from(y) > f64::from(top) + f64::from(height) / 2.0 {
+            index += 1;
+        }
+    }
+    index
 }

@@ -247,7 +247,7 @@ pub(super) fn WishlistMedley(
                 pointer_drag
                     .get()
                     .is_some_and(|drag| {
-                        representative_song_id.get() == Some(drag.item_id) && drag.dragging
+                        representative_song_id.get() == Some(drag.payload.item_id) && drag.dragging
                     })
             }
             style:transform=move || drag_transform.get()

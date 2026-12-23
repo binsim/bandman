@@ -1,295 +1,35 @@
-use super::api::program_create_round;
+use super::api::{program_create_round, program_save_layout};
 use super::drag::ENTRY_ATTR;
 #[cfg(feature = "hydrate")]
 use super::drag::entry_key;
 #[cfg(feature = "hydrate")]
 use super::drag::{
-    DropTarget, drop_round_index_at, drop_round_on_no_round, drop_target_at, preview_dragged_item,
+    DropTarget, ProgramDragKind, drop_round_index_at, drop_round_on_no_round, drop_target_at,
+    preview_dragged_item,
 };
+#[cfg(feature = "hydrate")]
+use super::layout::dissolve_round;
 use super::{
-    api::program_save_layout,
-    drag::{ProgramDrag, ROUND_ATTR, category_selector},
+    drag::{ProgramDrag, ROUND_ATTR, category_key, category_selector},
+    layout::{
+        apply_drop, category_entries, category_layout, category_round_ids, drop_empty_rounds,
+        entry_category_id, item_matches_entry, move_entry_by, move_round_to, place_entry,
+    },
     round::{ProgramNewRoundDrop, ProgramRoundSection},
 };
+#[cfg(feature = "hydrate")]
+use crate::pages::drag_session::listen_pointer_drag;
 use crate::pages::list_reorder::{animate_reorder, item_tops};
 #[cfg(feature = "hydrate")]
 use crate::pages::list_reorder::{bump_reorder_generation, clear_item_shifts};
-#[cfg(feature = "hydrate")]
-use crate::pages::pointer_drag::passed_threshold;
 use crate::{
-    models::{ProgramEntryRef, ProgramRound, ProgramRoundLayout, WishlistItem},
+    models::{ProgramEntryRef, ProgramRound, WishlistItem},
     pages::wishlist::cards::{MedleyCardInner, SongCardBody},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
-/// Program entries of one category in display order: songs and medleys with their parts.
-pub(super) fn category_entries(
-    items: &[WishlistItem],
-    category_id: Option<uuid::Uuid>,
-) -> Vec<(ProgramEntryRef, Vec<WishlistItem>)> {
-    let mut sorted: Vec<WishlistItem> = items
-        .iter()
-        .filter(|item| entry_category(item) == category_id)
-        .cloned()
-        .collect();
-    sorted.sort_by_key(|item| (item.program_position, item.medley_position));
-    let mut entries: Vec<(ProgramEntryRef, Vec<WishlistItem>)> = Vec::new();
-    for item in sorted {
-        match item.medley_id {
-            Some(medley_id) => {
-                if let Some((_, songs)) = entries
-                    .iter_mut()
-                    .find(|(entry, _)| *entry == ProgramEntryRef::Medley(medley_id))
-                {
-                    songs.push(item);
-                } else {
-                    entries.push((ProgramEntryRef::Medley(medley_id), vec![item]));
-                }
-            }
-            None => entries.push((ProgramEntryRef::Song(item.id), vec![item])),
-        }
-    }
-    entries
-}
-
-fn entry_category(item: &WishlistItem) -> Option<uuid::Uuid> {
-    let category = if item.medley_id.is_some() {
-        &item.medley_category
-    } else {
-        &item.song_category
-    };
-    category.as_ref().map(|category| category.id)
-}
-
-/// Builds the layout of a category from the current signals, in round order.
-pub(super) fn category_layout(
-    items: &[WishlistItem],
-    rounds: &[ProgramRound],
-    category_id: Option<uuid::Uuid>,
-) -> Vec<ProgramRoundLayout> {
-    let entries = category_entries(items, category_id);
-    let mut category_rounds: Vec<&ProgramRound> = rounds
-        .iter()
-        .filter(|round| round.category_id == category_id)
-        .collect();
-    category_rounds.sort_by_key(|round| round.position);
-    category_rounds
-        .iter()
-        .map(|round| Some(round.id))
-        .chain(std::iter::once(None))
-        .map(|round_id| ProgramRoundLayout {
-            round_id,
-            entries: entries
-                .iter()
-                .filter(|(_, songs)| songs[0].round_id == round_id)
-                .map(|(entry, _)| *entry)
-                .collect(),
-        })
-        .collect()
-}
-
-fn category_round_ids(rounds: &[ProgramRound], category_id: Option<uuid::Uuid>) -> Vec<uuid::Uuid> {
-    let mut list: Vec<&ProgramRound> = rounds
-        .iter()
-        .filter(|round| round.category_id == category_id)
-        .collect();
-    list.sort_by_key(|round| round.position);
-    list.iter().map(|round| round.id).collect()
-}
-
-fn apply_round_order(rounds: &mut [ProgramRound], ordered: &[uuid::Uuid]) {
-    for round in rounds.iter_mut() {
-        if let Some(position) = ordered.iter().position(|id| *id == round.id) {
-            round.position = position as i32;
-        }
-    }
-}
-
-/// Moves `round_id` to `index` among the rounds of its category.
-fn move_round_to(
-    rounds: &mut [ProgramRound],
-    round_id: uuid::Uuid,
-    index: usize,
-) -> Option<uuid::Uuid> {
-    let category_id = rounds
-        .iter()
-        .find(|round| round.id == round_id)
-        .map(|round| round.category_id)?;
-    let mut ordered = category_round_ids(rounds, category_id);
-    let from = ordered.iter().position(|id| *id == round_id)?;
-    ordered.remove(from);
-    let index = index.min(ordered.len());
-    ordered.insert(index, round_id);
-    apply_round_order(rounds, &ordered);
-    category_id
-}
-
-/// Drops rounds of `category_id` that no longer hold an entry, then closes the gaps.
-fn drop_empty_rounds(
-    items: &[WishlistItem],
-    rounds: &mut Vec<ProgramRound>,
-    category_id: Option<uuid::Uuid>,
-) {
-    rounds.retain(|round| {
-        round.category_id != category_id || items.iter().any(|item| item.round_id == Some(round.id))
-    });
-    let ordered = category_round_ids(rounds, category_id);
-    apply_round_order(rounds, &ordered);
-}
-
-/// Moves every entry of `round_id` to "no round" and removes the round.
-#[cfg(feature = "hydrate")]
-fn dissolve_round(
-    items: &mut [WishlistItem],
-    rounds: &mut Vec<ProgramRound>,
-    round_id: uuid::Uuid,
-    category_id: Option<uuid::Uuid>,
-) {
-    let start_position = category_entries(items, category_id)
-        .into_iter()
-        .filter(|(_, songs)| songs[0].round_id.is_none())
-        .count() as i32;
-    let moving: Vec<ProgramEntryRef> = category_entries(items, category_id)
-        .into_iter()
-        .filter(|(_, songs)| songs[0].round_id == Some(round_id))
-        .map(|(entry, _)| entry)
-        .collect();
-    for (offset, entry) in moving.into_iter().enumerate() {
-        let position = start_position + offset as i32;
-        for item in items.iter_mut().filter(|item| match entry {
-            ProgramEntryRef::Song(id) => item.id == id,
-            ProgramEntryRef::Medley(id) => item.medley_id == Some(id),
-        }) {
-            item.round_id = None;
-            item.program_position = Some(position);
-        }
-    }
-    rounds.retain(|round| round.id != round_id);
-    let ordered = category_round_ids(rounds, category_id);
-    apply_round_order(rounds, &ordered);
-}
-
-pub(super) fn category_entry_slots(
-    items: &[WishlistItem],
-    rounds: &[ProgramRound],
-    category_id: Option<uuid::Uuid>,
-) -> Vec<(ProgramEntryRef, Option<uuid::Uuid>, usize)> {
-    category_layout(items, rounds, category_id)
-        .into_iter()
-        .flat_map(|group| {
-            group
-                .entries
-                .into_iter()
-                .enumerate()
-                .map(move |(index, entry)| (entry, group.round_id, index))
-        })
-        .collect()
-}
-
-fn entry_category_id(items: &[WishlistItem], entry: ProgramEntryRef) -> Option<Option<uuid::Uuid>> {
-    items.iter().find_map(|item| {
-        let matches = match entry {
-            ProgramEntryRef::Song(id) => item.id == id,
-            ProgramEntryRef::Medley(id) => item.medley_id == Some(id),
-        };
-        matches.then(|| entry_category(item))
-    })
-}
-
-/// Moves `entry` one step up or down inside its current round.
-pub(super) fn move_entry_by(
-    items: &mut [WishlistItem],
-    rounds: &[ProgramRound],
-    entry: ProgramEntryRef,
-    delta: i32,
-) -> bool {
-    let Some(category_id) = entry_category_id(items, entry) else {
-        return false;
-    };
-    let slots = category_entry_slots(items, rounds, category_id);
-    let Some(index) = slots.iter().position(|(current, _, _)| *current == entry) else {
-        return false;
-    };
-    let current_round = slots[index].1;
-    if current_round.is_none() {
-        return false;
-    }
-    let neighbour = if delta < 0 {
-        index
-            .checked_sub(1)
-            .and_then(|prev| slots.get(prev).copied())
-    } else {
-        slots.get(index + 1).copied()
-    };
-    let Some((_, target_round, target_index)) = neighbour else {
-        return false;
-    };
-    if target_round != current_round {
-        return false;
-    }
-    apply_drop(
-        items,
-        rounds,
-        category_id,
-        entry,
-        target_round,
-        target_index,
-    );
-    true
-}
-
-/// Appends `entry` to `round_id` (`None` = no round) of its category.
-pub(super) fn place_entry(
-    items: &mut [WishlistItem],
-    rounds: &[ProgramRound],
-    entry: ProgramEntryRef,
-    round_id: Option<uuid::Uuid>,
-) -> bool {
-    let Some(category_id) = entry_category_id(items, entry) else {
-        return false;
-    };
-    let current_round = category_entry_slots(items, rounds, category_id)
-        .into_iter()
-        .find(|(current, _, _)| *current == entry)
-        .map(|(_, round_id, _)| round_id);
-    if current_round == Some(round_id) {
-        return false;
-    }
-    apply_drop(items, rounds, category_id, entry, round_id, usize::MAX);
-    true
-}
-
-/// Applies a drop locally: moves `entry` into `round_id` at `index`.
-pub(super) fn apply_drop(
-    items: &mut [WishlistItem],
-    rounds: &[ProgramRound],
-    category_id: Option<uuid::Uuid>,
-    entry: ProgramEntryRef,
-    round_id: Option<uuid::Uuid>,
-    index: usize,
-) {
-    let mut layout = category_layout(items, rounds, category_id);
-    for group in layout.iter_mut() {
-        group.entries.retain(|existing| *existing != entry);
-    }
-    let Some(group) = layout.iter_mut().find(|group| group.round_id == round_id) else {
-        return;
-    };
-    let index = index.min(group.entries.len());
-    group.entries.insert(index, entry);
-    for group in &layout {
-        for (position, entry) in group.entries.iter().enumerate() {
-            for item in items.iter_mut().filter(|item| match entry {
-                ProgramEntryRef::Song(id) => item.id == *id,
-                ProgramEntryRef::Medley(id) => item.medley_id == Some(*id),
-            }) {
-                item.round_id = group.round_id;
-                item.program_position = Some(position as i32);
-            }
-        }
-    }
-}
+pub(super) use super::layout::category_entry_slots;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PlaceTarget {
@@ -303,6 +43,45 @@ pub(super) struct ProgramEntryActions {
     pub(super) move_entry: Callback<(ProgramEntryRef, i32)>,
     pub(super) open_place: Callback<ProgramEntryRef>,
     pub(super) place_entry: Callback<(ProgramEntryRef, PlaceTarget)>,
+}
+
+fn create_round_with_entry(
+    items: RwSignal<Vec<WishlistItem>>,
+    rounds: RwSignal<Vec<ProgramRound>>,
+    category_id: Option<uuid::Uuid>,
+    entry: ProgramEntryRef,
+    save_category: Callback<Option<uuid::Uuid>>,
+    save_error: RwSignal<Option<String>>,
+    reload: Callback<()>,
+) {
+    let previous = item_tops(&category_selector(category_id), ENTRY_ATTR);
+    leptos::task::spawn_local(async move {
+        match program_create_round(category_id, None).await {
+            Ok(round) => {
+                let round_id = round.id;
+                rounds.update(|rounds| rounds.push(round));
+                items.update(|items| {
+                    apply_drop(
+                        items,
+                        &rounds.get_untracked(),
+                        category_id,
+                        entry,
+                        Some(round_id),
+                        0,
+                    );
+                });
+                rounds.update(|rounds| {
+                    drop_empty_rounds(&items.get_untracked(), rounds, category_id);
+                });
+                animate_reorder(previous, None, ENTRY_ATTR);
+                save_category.run(category_id);
+            }
+            Err(error) => {
+                save_error.set(Some(error.to_string()));
+                reload.run(());
+            }
+        }
+    });
 }
 
 #[component]
@@ -364,142 +143,86 @@ pub(super) fn ProgramListing(
 
     #[cfg(feature = "hydrate")]
     {
-        let move_listener = window_event_listener(
-            leptos::ev::pointermove,
-            move |event: leptos::ev::PointerEvent| {
-                let Some(current) = drag.get_untracked() else {
-                    return;
-                };
-                if event.pointer_id() != current.pointer_id() {
-                    return;
+        listen_pointer_drag(
+            drag,
+            true,
+            move |next| {
+                if drag_snapshot.get_value().is_none() {
+                    drag_snapshot.set_value(Some((items.get_untracked(), rounds.get_untracked())));
+                    last_entry_target.set_value(None);
+                    last_round_index.set_value(None);
+                    last_round_dissolve.set_value(false);
                 }
-                let (start_x, start_y) = current.start();
-                let delta_x = event.client_x() - start_x;
-                let delta_y = event.client_y() - start_y;
-                let dragging = current.dragging() || passed_threshold(delta_x, delta_y);
-                if dragging {
-                    event.prevent_default();
-                    if drag_snapshot.get_value().is_none() {
-                        drag_snapshot
-                            .set_value(Some((items.get_untracked(), rounds.get_untracked())));
-                        last_entry_target.set_value(None);
-                        last_round_index.set_value(None);
-                        last_round_dissolve.set_value(false);
-                    }
-                    let next = current.moved(event.client_x(), event.client_y(), true);
-                    drag.set(Some(next));
-                    match next {
-                        ProgramDrag::Entry(entry_drag) => {
-                            if let Some(target) = drop_target_at(
-                                entry_drag.x,
-                                entry_drag.y,
-                                entry_drag.category_id,
-                                entry_drag.entry,
-                            ) {
-                                last_entry_target.set_value(Some(target));
-                                if !target.new_round {
-                                    let previous = item_tops(
-                                        &category_selector(entry_drag.category_id),
-                                        ENTRY_ATTR,
+                match next.payload {
+                    ProgramDragKind::Entry { entry, category_id } => {
+                        if let Some(target) = drop_target_at(next.x, next.y, category_id, entry) {
+                            last_entry_target.set_value(Some(target));
+                            if !target.new_round {
+                                let previous =
+                                    item_tops(&category_selector(category_id), ENTRY_ATTR);
+                                let before = items.get_untracked();
+                                items.update(|items| {
+                                    apply_drop(
+                                        items,
+                                        &rounds.get_untracked(),
+                                        category_id,
+                                        entry,
+                                        target.round_id,
+                                        target.index,
                                     );
-                                    let before = items.get_untracked();
-                                    items.update(|items| {
-                                        apply_drop(
-                                            items,
-                                            &rounds.get_untracked(),
-                                            entry_drag.category_id,
-                                            entry_drag.entry,
-                                            target.round_id,
-                                            target.index,
-                                        );
-                                    });
-                                    if items.get_untracked() != before {
-                                        animate_reorder(
-                                            previous,
-                                            Some(&entry_key(entry_drag.entry)),
-                                            ENTRY_ATTR,
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                        ProgramDrag::Round(round_drag) => {
-                            if drop_round_on_no_round(
-                                round_drag.x,
-                                round_drag.y,
-                                round_drag.category_id,
-                            ) {
-                                last_round_dissolve.set_value(true);
-                                if let Some((_, old_rounds)) = drag_snapshot.get_value()
-                                    && rounds.get_untracked() != old_rounds
-                                {
-                                    let previous = item_tops(
-                                        &category_selector(round_drag.category_id),
-                                        ROUND_ATTR,
-                                    );
-                                    rounds.set(old_rounds);
-                                    animate_reorder(
-                                        previous,
-                                        Some(&round_drag.round_id.to_string()),
-                                        ROUND_ATTR,
-                                    );
-                                }
-                            } else if let Some(index) = drop_round_index_at(
-                                round_drag.x,
-                                round_drag.y,
-                                round_drag.category_id,
-                                round_drag.round_id,
-                            ) {
-                                last_round_dissolve.set_value(false);
-                                last_round_index.set_value(Some(index));
-                                let previous = item_tops(
-                                    &category_selector(round_drag.category_id),
-                                    ROUND_ATTR,
-                                );
-                                let before = rounds.get_untracked();
-                                rounds.update(|rounds| {
-                                    move_round_to(rounds, round_drag.round_id, index);
                                 });
-                                if rounds.get_untracked() != before {
-                                    animate_reorder(
-                                        previous,
-                                        Some(&round_drag.round_id.to_string()),
-                                        ROUND_ATTR,
-                                    );
+                                if items.get_untracked() != before {
+                                    animate_reorder(previous, Some(&entry_key(entry)), ENTRY_ATTR);
                                 }
                             }
                         }
                     }
-                    preview_dragged_item(next);
-                    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-                    {
-                        let generation = crate::pages::list_reorder::reorder_generation();
-                        crate::pages::list_reorder::queue_microtask(move || {
-                            if crate::pages::list_reorder::reorder_generation() == generation
-                                && let Some(drag) = drag.get_untracked()
+                    ProgramDragKind::Round {
+                        round_id,
+                        category_id,
+                    } => {
+                        if drop_round_on_no_round(next.x, next.y, category_id) {
+                            last_round_dissolve.set_value(true);
+                            if let Some((_, old_rounds)) = drag_snapshot.get_value()
+                                && rounds.get_untracked() != old_rounds
                             {
-                                preview_dragged_item(drag);
+                                let previous =
+                                    item_tops(&category_selector(category_id), ROUND_ATTR);
+                                rounds.set(old_rounds);
+                                animate_reorder(previous, Some(&round_id.to_string()), ROUND_ATTR);
                             }
-                        });
+                        } else if let Some(index) =
+                            drop_round_index_at(next.x, next.y, category_id, round_id)
+                        {
+                            last_round_dissolve.set_value(false);
+                            last_round_index.set_value(Some(index));
+                            let previous = item_tops(&category_selector(category_id), ROUND_ATTR);
+                            let before = rounds.get_untracked();
+                            rounds.update(|rounds| {
+                                move_round_to(rounds, round_id, index);
+                            });
+                            if rounds.get_untracked() != before {
+                                animate_reorder(previous, Some(&round_id.to_string()), ROUND_ATTR);
+                            }
+                        }
                     }
+                }
+                preview_dragged_item(next);
+                #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+                {
+                    let generation = crate::pages::list_reorder::reorder_generation();
+                    crate::pages::list_reorder::queue_microtask(move || {
+                        if crate::pages::list_reorder::reorder_generation() == generation
+                            && let Some(drag) = drag.get_untracked()
+                        {
+                            preview_dragged_item(drag);
+                        }
+                    });
                 }
             },
-        );
-        let up_listener = window_event_listener(
-            leptos::ev::pointerup,
-            move |event: leptos::ev::PointerEvent| {
-                let Some(current) = drag.get_untracked() else {
-                    return;
-                };
-                if event.pointer_id() != current.pointer_id() {
-                    return;
-                }
-                drag.set(None);
+            move |current, x, y| {
                 bump_reorder_generation();
-                let category_id = match current {
-                    ProgramDrag::Entry(drag) => drag.category_id,
-                    ProgramDrag::Round(drag) => drag.category_id,
-                };
+                let category_id = current.payload.category_id();
                 let finish_preview = || {
                     clear_item_shifts(&category_selector(category_id), ENTRY_ATTR);
                     clear_item_shifts(&category_selector(category_id), ROUND_ATTR);
@@ -512,143 +235,96 @@ pub(super) fn ProgramListing(
                     }
                     finish_preview();
                 };
-                if !current.dragging() {
+                if !current.dragging {
                     drag_snapshot.set_value(None);
                     return;
                 }
-                if let ProgramDrag::Round(round_drag) = current {
-                    suppress_round_edit.set(true);
-                    if drop_round_on_no_round(
-                        event.client_x(),
-                        event.client_y(),
-                        round_drag.category_id,
-                    ) || last_round_dissolve.get_value()
-                    {
-                        restore_snapshot();
-                        let mut next_items = items.get_untracked();
-                        let mut next_rounds = rounds.get_untracked();
-                        dissolve_round(
-                            &mut next_items,
-                            &mut next_rounds,
-                            round_drag.round_id,
-                            round_drag.category_id,
-                        );
-                        items.set(next_items);
-                        rounds.set(next_rounds);
-                        save_category.run(round_drag.category_id);
-                        return;
-                    }
-                    let Some(index) = drop_round_index_at(
-                        event.client_x(),
-                        event.client_y(),
-                        round_drag.category_id,
-                        round_drag.round_id,
-                    )
-                    .or_else(|| last_round_index.get_value()) else {
-                        restore_snapshot();
-                        return;
-                    };
-                    let mut category_id = None;
-                    rounds.update(|rounds| {
-                        category_id = move_round_to(rounds, round_drag.round_id, index);
-                    });
-                    finish_preview();
-                    save_category.run(category_id);
-                    return;
-                }
-                let ProgramDrag::Entry(current) = current else {
-                    restore_snapshot();
-                    return;
-                };
-                let Some(target) = drop_target_at(
-                    event.client_x(),
-                    event.client_y(),
-                    current.category_id,
-                    current.entry,
-                )
-                .or_else(|| last_entry_target.get_value()) else {
-                    restore_snapshot();
-                    return;
-                };
-                if target.new_round {
-                    let category_id = current.category_id;
-                    let entry = current.entry;
-                    finish_preview();
-                    leptos::task::spawn_local(async move {
-                        match program_create_round(category_id, None).await {
-                            Ok(round) => {
-                                let round_id = round.id;
-                                rounds.update(|rounds| rounds.push(round));
-                                items.update(|items| {
-                                    apply_drop(
-                                        items,
-                                        &rounds.get_untracked(),
-                                        category_id,
-                                        entry,
-                                        Some(round_id),
-                                        0,
-                                    );
-                                });
-                                save_category.run(category_id);
-                                rounds.update(|rounds| {
-                                    drop_empty_rounds(&items.get_untracked(), rounds, category_id);
-                                });
-                            }
-                            Err(error) => {
-                                save_error.set(Some(error.to_string()));
-                                reload.run(());
-                            }
+                match current.payload {
+                    ProgramDragKind::Round {
+                        round_id,
+                        category_id,
+                    } => {
+                        suppress_round_edit.set(true);
+                        if drop_round_on_no_round(x, y, category_id)
+                            || last_round_dissolve.get_value()
+                        {
+                            restore_snapshot();
+                            let mut next_items = items.get_untracked();
+                            let mut next_rounds = rounds.get_untracked();
+                            dissolve_round(
+                                &mut next_items,
+                                &mut next_rounds,
+                                round_id,
+                                category_id,
+                            );
+                            items.set(next_items);
+                            rounds.set(next_rounds);
+                            save_category.run(category_id);
+                            return;
                         }
-                    });
-                    return;
+                        let Some(index) = drop_round_index_at(x, y, category_id, round_id)
+                            .or_else(|| last_round_index.get_value())
+                        else {
+                            restore_snapshot();
+                            return;
+                        };
+                        let mut category_id = None;
+                        rounds.update(|rounds| {
+                            category_id = move_round_to(rounds, round_id, index);
+                        });
+                        finish_preview();
+                        save_category.run(category_id);
+                    }
+                    ProgramDragKind::Entry { entry, category_id } => {
+                        let Some(target) = drop_target_at(x, y, category_id, entry)
+                            .or_else(|| last_entry_target.get_value())
+                        else {
+                            restore_snapshot();
+                            return;
+                        };
+                        if target.new_round {
+                            finish_preview();
+                            create_round_with_entry(
+                                items,
+                                rounds,
+                                category_id,
+                                entry,
+                                save_category,
+                                save_error,
+                                reload,
+                            );
+                            return;
+                        }
+                        items.update(|items| {
+                            apply_drop(
+                                items,
+                                &rounds.get_untracked(),
+                                category_id,
+                                entry,
+                                target.round_id,
+                                target.index,
+                            );
+                        });
+                        finish_preview();
+                        save_category.run(category_id);
+                        rounds.update(|rounds| {
+                            drop_empty_rounds(&items.get_untracked(), rounds, category_id);
+                        });
+                    }
                 }
-                items.update(|items| {
-                    apply_drop(
-                        items,
-                        &rounds.get_untracked(),
-                        current.category_id,
-                        current.entry,
-                        target.round_id,
-                        target.index,
-                    );
-                });
-                finish_preview();
-                save_category.run(current.category_id);
-                rounds.update(|rounds| {
-                    drop_empty_rounds(&items.get_untracked(), rounds, current.category_id);
-                });
+            },
+            move |current| {
+                bump_reorder_generation();
+                if let Some((old_items, old_rounds)) = drag_snapshot.get_value() {
+                    items.set(old_items);
+                    rounds.set(old_rounds);
+                }
+                let category_id = current.payload.category_id();
+                clear_item_shifts(&category_selector(category_id), ENTRY_ATTR);
+                clear_item_shifts(&category_selector(category_id), ROUND_ATTR);
+                drag_snapshot.set_value(None);
             },
         );
-        let cancel_listener = window_event_listener(
-            leptos::ev::pointercancel,
-            move |event: leptos::ev::PointerEvent| {
-                if drag
-                    .get_untracked()
-                    .is_some_and(|drag| drag.pointer_id() == event.pointer_id())
-                {
-                    let category_id = drag.get_untracked().map(|drag| match drag {
-                        ProgramDrag::Entry(drag) => drag.category_id,
-                        ProgramDrag::Round(drag) => drag.category_id,
-                    });
-                    drag.set(None);
-                    bump_reorder_generation();
-                    if let Some((old_items, old_rounds)) = drag_snapshot.get_value() {
-                        items.set(old_items);
-                        rounds.set(old_rounds);
-                    }
-                    if let Some(category_id) = category_id {
-                        clear_item_shifts(&category_selector(category_id), ENTRY_ATTR);
-                        clear_item_shifts(&category_selector(category_id), ROUND_ATTR);
-                    }
-                    drag_snapshot.set_value(None);
-                }
-            },
-        );
-        on_cleanup(move || {
-            move_listener.remove();
-            up_listener.remove();
-            cancel_listener.remove();
-        });
     }
 
     let on_move_round = Callback::new(move |(round_id, delta): (uuid::Uuid, i32)| {
@@ -708,34 +384,15 @@ pub(super) fn ProgramListing(
         };
         match target {
             PlaceTarget::NewRound => {
-                let previous = item_tops(&category_selector(category_id), ENTRY_ATTR);
-                leptos::task::spawn_local(async move {
-                    match program_create_round(category_id, None).await {
-                        Ok(round) => {
-                            let round_id = round.id;
-                            rounds.update(|rounds| rounds.push(round));
-                            items.update(|items| {
-                                apply_drop(
-                                    items,
-                                    &rounds.get_untracked(),
-                                    category_id,
-                                    entry,
-                                    Some(round_id),
-                                    0,
-                                );
-                            });
-                            rounds.update(|rounds| {
-                                drop_empty_rounds(&items.get_untracked(), rounds, category_id);
-                            });
-                            animate_reorder(previous, None, ENTRY_ATTR);
-                            save_category.run(category_id);
-                        }
-                        Err(error) => {
-                            save_error.set(Some(error.to_string()));
-                            reload.run(());
-                        }
-                    }
-                });
+                create_round_with_entry(
+                    items,
+                    rounds,
+                    category_id,
+                    entry,
+                    save_category,
+                    save_error,
+                    reload,
+                );
             }
             PlaceTarget::NoRound | PlaceTarget::Round(_) => {
                 let round_id = match target {
@@ -761,13 +418,10 @@ pub(super) fn ProgramListing(
         let Some(category_id) = entry_category_id(&items.get_untracked(), entry) else {
             return;
         };
-        let unassigned = items.get_untracked().iter().any(|item| {
-            let matches = match entry {
-                ProgramEntryRef::Song(id) => item.id == id,
-                ProgramEntryRef::Medley(id) => item.medley_id == Some(id),
-            };
-            matches && item.round_id.is_none()
-        });
+        let unassigned = items
+            .get_untracked()
+            .iter()
+            .any(|item| item_matches_entry(item, entry) && item.round_id.is_none());
         let has_rounds = rounds
             .get_untracked()
             .iter()
@@ -802,7 +456,7 @@ pub(super) fn ProgramListing(
             <super::entry::ProgramPlaceDialog items rounds/>
             <div
                 class="wishlist-category-groups"
-                class:is-pointer-dragging=move || drag.get().is_some_and(|drag| drag.dragging())
+                class:is-pointer-dragging=move || drag.get().is_some_and(|drag| drag.dragging)
             >
                 {groups
                     .into_iter()
@@ -844,14 +498,11 @@ fn ProgramCategory(
         list.sort_by_key(|round| round.position);
         list
     });
-    let category_key = category_id
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "none".to_string());
 
     view! {
         <section
             class="wishlist-category-group"
-            data-program-category=category_key
+            data-program-category=category_key(category_id)
             data-testid="program-category"
         >
             <div class="wishlist-category-header">

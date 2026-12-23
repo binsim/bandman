@@ -28,6 +28,7 @@ use crate::{
         dismissible::listen_dismiss, icons::EditIconButton, inline_edit::focus_first_field,
     },
     models::{Member, MemberRole, SongMetadataSelection, WishlistFeedback, WishlistItem},
+    pages::drag_session::{PointerDrag, listen_pointer_drag},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -507,9 +508,7 @@ fn MedleySongsEditor(
     );
     let rename_error = RwSignal::new(Option::<String>::None);
     let new_song_title = RwSignal::new(Option::<String>::None);
-    let drag_song_id = RwSignal::new(Option::<uuid::Uuid>::None);
-    let drag_pointer = RwSignal::new((0, 0));
-    let drag_grab = RwSignal::new((0, 0));
+    let drag = RwSignal::new(Option::<PointerDrag<uuid::Uuid>>::None);
     let edit_songs = Memo::new(move |_| {
         let all_items = items.get();
         edit_song_ids
@@ -528,43 +527,40 @@ fn MedleySongsEditor(
     });
     let finish_drag = move || {
         bump_song_drag_generation();
-        drag_song_id.set(None);
+        drag.set(None);
         clear_song_row_shifts();
     };
-    let pointer_move = window_event_listener(leptos::ev::pointermove, move |event| {
-        let Some(from) = drag_song_id.get_untracked() else {
-            return;
-        };
-        event.prevent_default();
-        drag_pointer.set((event.client_x(), event.client_y()));
-        if let Some(to_index) = dragged_song_insert_index(event.client_y(), from) {
-            let previous = song_row_tops();
-            let before = edit_song_ids.get_untracked();
-            edit_song_ids.update(|ids| move_song_to_index(ids, from, to_index));
-            if edit_song_ids.get_untracked() != before {
-                animate_song_reorder(previous, Some(from));
-            }
-        }
-        let pointer_y = event.client_y();
-        let (_, grab_y) = drag_grab.get_untracked();
-        update_dragged_preview(from, pointer_y, grab_y);
-        #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-        {
-            let generation = song_drag_generation();
-            queue_microtask(move || {
-                if song_drag_generation() == generation
-                    && drag_song_id.get_untracked() == Some(from)
-                {
-                    update_dragged_preview(from, pointer_y, grab_y);
+    listen_pointer_drag(
+        drag,
+        false,
+        move |current| {
+            let from = current.payload;
+            if let Some(to_index) = dragged_song_insert_index(current.y, from) {
+                let previous = song_row_tops();
+                let before = edit_song_ids.get_untracked();
+                edit_song_ids.update(|ids| move_song_to_index(ids, from, to_index));
+                if edit_song_ids.get_untracked() != before {
+                    animate_song_reorder(previous, Some(from));
                 }
-            });
-        }
-    });
-    let pointer_up = window_event_listener(leptos::ev::pointerup, move |_| finish_drag());
-    on_cleanup(move || {
-        pointer_move.remove();
-        pointer_up.remove();
-    });
+            }
+            update_dragged_preview(from, current.y, current.grab_y);
+            #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+            {
+                let generation = song_drag_generation();
+                queue_microtask(move || {
+                    if song_drag_generation() == generation
+                        && drag
+                            .get_untracked()
+                            .is_some_and(|drag| drag.payload == from)
+                    {
+                        update_dragged_preview(from, current.y, current.grab_y);
+                    }
+                });
+            }
+        },
+        move |_, _, _| finish_drag(),
+        move |_| finish_drag(),
+    );
     let cancel = Callback::new(move |_: ()| {
         rename_error.set(None);
         editing.set(false);
@@ -675,8 +671,7 @@ fn MedleySongsEditor(
             <p class="muted wishlist-medley-edit-hint-mobile">{move || tr!("wishlist-medley-edit-hint-mobile")}</p>
             <div
                 class="wishlist-medley-edit-list"
-                class:is-pointer-dragging=move || drag_song_id.get().is_some()
-                on:pointercancel=move |_| finish_drag()
+                class:is-pointer-dragging=move || drag.get().is_some()
             >
                 <For
                     each=move || edit_songs.get()
@@ -689,7 +684,9 @@ fn MedleySongsEditor(
                         view! {
                             <div
                                 class="wishlist-medley-edit-row"
-                                class:is-pointer-dragging=move || drag_song_id.get() == Some(song_id)
+                                class:is-pointer-dragging=move || {
+                                    drag.get().is_some_and(|drag| drag.payload == song_id)
+                                }
                                 data-medley-edit-song-id=song_id.to_string()
                                 data-song-name=title.clone()
                             >
@@ -704,10 +701,13 @@ fn MedleySongsEditor(
                                         event.prevent_default();
                                         let pointer = (event.client_x(), event.client_y());
                                         let origin = song_row_origin(song_id).unwrap_or(pointer);
-                                        drag_pointer.set(pointer);
-                                        drag_grab.set((pointer.0 - origin.0, pointer.1 - origin.1));
                                         bump_song_drag_generation();
-                                        drag_song_id.set(Some(song_id));
+                                        drag.set(Some(PointerDrag::begin(
+                                            song_id,
+                                            &event,
+                                            (pointer.0 - origin.0, pointer.1 - origin.1),
+                                            true,
+                                        )));
                                         update_dragged_preview(
                                             song_id,
                                             pointer.1,

@@ -35,30 +35,12 @@ pub(super) fn dragged_song_insert_index(y: i32, dragging: uuid::Uuid) -> Option<
     {
         let document = web_sys::window()?.document()?;
         let list = document.query_selector(LIST_SELECTOR).ok().flatten()?;
-        let mut insert_index = 0;
-        let mut child = list.first_element_child();
-        let pointer_y = f64::from(y);
-        use wasm_bindgen::JsCast;
-        while let Some(row) = child {
-            child = row.next_element_sibling();
-            let Some(song_id) = row
-                .get_attribute(ITEM_ATTR)
-                .and_then(|value| uuid::Uuid::parse_str(&value).ok())
-            else {
-                continue;
-            };
-            if song_id == dragging {
-                continue;
-            }
-            let row = row.dyn_into::<web_sys::HtmlElement>().ok()?;
-            let Some((_, top)) = item_origin(ITEM_ATTR, &song_id.to_string()) else {
-                continue;
-            };
-            if pointer_y > f64::from(top) + f64::from(row.offset_height()) / 2.0 {
-                insert_index += 1;
-            }
-        }
-        Some(insert_index)
+        Some(crate::pages::list_reorder::insert_index_in(
+            &list,
+            ITEM_ATTR,
+            y,
+            Some(&dragging.to_string()),
+        ))
     }
     #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
     {

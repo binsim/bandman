@@ -1,5 +1,6 @@
 use super::{
-    drag::{ProgramDrag, entry_key, start_entry_drag},
+    drag::{ProgramDrag, ProgramDragKind, entry_key, start_entry_drag},
+    layout::{entry_category, entry_round_id, entry_slot, item_matches_entry},
     listing::{PlaceTarget, ProgramEntryActions, ProgramEntryView, category_entry_slots},
 };
 use crate::{
@@ -29,40 +30,33 @@ pub(super) fn ProgramEntryRow(
         let key = key.clone();
         move || {
             drag.get().is_some_and(|drag| {
-                matches!(drag, ProgramDrag::Entry(drag) if drag.dragging && entry_key(drag.entry) == key)
+                drag.dragging
+                    && matches!(drag.payload, ProgramDragKind::Entry { entry, .. } if entry_key(entry) == key)
             })
         }
     };
-    let round_id = move || {
-        items.get().into_iter().find_map(|item| {
-            let matches = match entry {
-                ProgramEntryRef::Song(id) => item.id == id,
-                ProgramEntryRef::Medley(id) => item.medley_id == Some(id),
-            };
-            matches.then_some(item.round_id)
-        })
-    };
-    let slots = move || category_entry_slots(&items.get(), &rounds.get(), category_id);
-    let can_move_up = move || {
-        let slots = slots();
-        slots
-            .iter()
-            .position(|(current, _, _)| *current == entry)
-            .is_some_and(|index| {
-                index > 0 && slots[index - 1].1 == slots[index].1 && slots[index].1.is_some()
+    let round_id = move || entry_round_id(&items.get(), entry);
+    let can_move = move |delta: i32| {
+        let items = items.get();
+        let rounds = rounds.get();
+        let Some((index, round_id)) = entry_slot(&items, &rounds, category_id, entry) else {
+            return false;
+        };
+        if round_id.is_none() {
+            return false;
+        }
+        let neighbour = if delta < 0 {
+            index.checked_sub(1)
+        } else {
+            Some(index + 1)
+        };
+        neighbour
+            .and_then(|next| {
+                category_entry_slots(&items, &rounds, category_id)
+                    .get(next)
+                    .copied()
             })
-    };
-    let can_move_down = move || {
-        let slots = slots();
-        slots
-            .iter()
-            .position(|(current, _, _)| *current == entry)
-            .is_some_and(|index| {
-                slots
-                    .get(index + 1)
-                    .is_some_and(|(_, round_id, _)| *round_id == slots[index].1)
-                    && slots[index].1.is_some()
-            })
+            .is_some_and(|(_, neighbour_round, _)| neighbour_round == round_id)
     };
 
     view! {
@@ -104,7 +98,7 @@ pub(super) fn ProgramEntryRow(
                         type="button"
                         aria-label=move || tr!("program-entry-up")
                         title=move || tr!("program-entry-up")
-                        disabled=move || !can_move_up()
+                        disabled=move || !can_move(-1)
                         on:click=move |_| actions.move_entry.run((entry, -1))
                         data-testid="program-entry-up"
                     >
@@ -115,7 +109,7 @@ pub(super) fn ProgramEntryRow(
                         type="button"
                         aria-label=move || tr!("program-entry-down")
                         title=move || tr!("program-entry-down")
-                        disabled=move || !can_move_down()
+                        disabled=move || !can_move(1)
                         on:click=move |_| actions.move_entry.run((entry, 1))
                         data-testid="program-entry-down"
                     >
@@ -155,15 +149,9 @@ pub(super) fn ProgramPlaceDialog(
     on_cleanup(move || escape_listener.remove());
 
     let current_round = move || {
-        placing.get().and_then(|entry| {
-            items.get().into_iter().find_map(|item| {
-                let matches = match entry {
-                    ProgramEntryRef::Song(id) => item.id == id,
-                    ProgramEntryRef::Medley(id) => item.medley_id == Some(id),
-                };
-                matches.then_some(item.round_id)
-            })
-        })
+        placing
+            .get()
+            .and_then(|entry| entry_round_id(&items.get(), entry))
     };
     let category_rounds = move || {
         let Some(entry) = placing.get() else {
@@ -172,20 +160,8 @@ pub(super) fn ProgramPlaceDialog(
         let category_id = items
             .get()
             .into_iter()
-            .find_map(|item| {
-                let matches = match entry {
-                    ProgramEntryRef::Song(id) => item.id == id,
-                    ProgramEntryRef::Medley(id) => item.medley_id == Some(id),
-                };
-                matches.then(|| {
-                    if item.medley_id.is_some() {
-                        item.medley_category.as_ref().map(|category| category.id)
-                    } else {
-                        item.song_category.as_ref().map(|category| category.id)
-                    }
-                })
-            })
-            .flatten();
+            .find(|item| item_matches_entry(item, entry))
+            .and_then(|item| entry_category(&item));
         let mut list: Vec<ProgramRound> = rounds
             .get()
             .into_iter()

@@ -69,6 +69,40 @@ fn find_item(item_attr: &str, item_id: &str) -> Option<web_sys::Element> {
         .flatten()
 }
 
+/// Insert index among siblings that carry `item_attr`, skipping `skip_id`.
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+pub(crate) fn insert_index_in(
+    container: &web_sys::Element,
+    item_attr: &str,
+    y: i32,
+    skip_id: Option<&str>,
+) -> usize {
+    use wasm_bindgen::JsCast;
+
+    let mut index = 0;
+    let mut child = container.first_element_child();
+    while let Some(current) = child {
+        child = current.next_element_sibling();
+        let Some(item_id) = current.get_attribute(item_attr) else {
+            continue;
+        };
+        if skip_id == Some(item_id.as_str()) {
+            continue;
+        }
+        let Some((_, top)) = item_origin(item_attr, &item_id) else {
+            continue;
+        };
+        let height = current
+            .dyn_ref::<web_sys::HtmlElement>()
+            .map(|row| row.offset_height())
+            .unwrap_or(0);
+        if f64::from(y) > f64::from(top) + f64::from(height) / 2.0 {
+            index += 1;
+        }
+    }
+    index
+}
+
 pub(crate) fn item_origin(item_attr: &str, item_id: &str) -> Option<(i32, i32)> {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {

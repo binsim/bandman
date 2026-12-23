@@ -1,8 +1,11 @@
 use super::{
     api::{program_delete_round, program_rename_round},
-    drag::{DropTarget, ProgramDrag, drop_round_on_no_round, drop_target_at, start_round_drag},
+    drag::{
+        DropTarget, ProgramDrag, ProgramDragKind, category_key, drop_round_on_no_round,
+        drop_target_at, round_key, start_round_drag,
+    },
     entry::ProgramEntryRow,
-    listing::category_entries,
+    layout::category_entries,
 };
 use crate::{
     components::{
@@ -25,32 +28,36 @@ pub(super) fn ProgramRoundSection(
     on_layout_changed: Callback<()>,
 ) -> impl IntoView {
     let drag = expect_context::<RwSignal<Option<ProgramDrag>>>();
-    let round_key = round_id
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "none".to_string());
-    let category_key = category_id
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "none".to_string());
     let is_drop_target = move || {
-        drag.get().is_some_and(|drag| match drag {
-            ProgramDrag::Entry(drag) => {
-                drag.dragging
-                    && drag.category_id == category_id
-                    && drop_target_at(drag.x, drag.y, category_id, drag.entry).is_some_and(
-                        |target: DropTarget| !target.new_round && target.round_id == round_id,
-                    )
+        drag.get().is_some_and(|drag| {
+            if !drag.dragging {
+                return false;
             }
-            ProgramDrag::Round(drag) => {
-                round_id.is_none()
-                    && drag.dragging
-                    && drag.category_id == category_id
-                    && drop_round_on_no_round(drag.x, drag.y, category_id)
+            match drag.payload {
+                ProgramDragKind::Entry {
+                    entry,
+                    category_id: drag_category,
+                } => {
+                    drag_category == category_id
+                        && drop_target_at(drag.x, drag.y, category_id, entry).is_some_and(
+                            |target: DropTarget| !target.new_round && target.round_id == round_id,
+                        )
+                }
+                ProgramDragKind::Round {
+                    category_id: drag_category,
+                    ..
+                } => {
+                    round_id.is_none()
+                        && drag_category == category_id
+                        && drop_round_on_no_round(drag.x, drag.y, category_id)
+                }
             }
         })
     };
     let is_dragging = move || {
         drag.get().is_some_and(|drag| {
-            matches!(drag, ProgramDrag::Round(drag) if drag.dragging && Some(drag.round_id) == round_id)
+            drag.dragging
+                && matches!(drag.payload, ProgramDragKind::Round { round_id: dragged, .. } if Some(dragged) == round_id)
         })
     };
     // Entries react to drops, which update `items` locally before saving.
@@ -76,8 +83,8 @@ pub(super) fn ProgramRoundSection(
                 class:is-unassigned=round_id.is_none()
                 class:is-pointer-drop-target=is_drop_target
                 class:is-pointer-dragging=is_dragging
-                data-program-round=round_key.clone()
-                data-program-category=category_key.clone()
+                data-program-round=round_key(round_id)
+                data-program-category=category_key(category_id)
                 data-testid="program-round"
             >
                 <div class="program-round-body" data-reorder-preview="">
@@ -127,7 +134,8 @@ fn entry_dragging_in_category(
     category_id: Option<uuid::Uuid>,
 ) -> bool {
     drag.get().is_some_and(|drag| {
-        matches!(drag, ProgramDrag::Entry(drag) if drag.dragging && drag.category_id == category_id)
+        drag.dragging
+            && matches!(drag.payload, ProgramDragKind::Entry { category_id: drag_category, .. } if drag_category == category_id)
     })
 }
 
@@ -136,7 +144,8 @@ fn round_dragging_in_category(
     category_id: Option<uuid::Uuid>,
 ) -> bool {
     drag.get().is_some_and(|drag| {
-        matches!(drag, ProgramDrag::Round(drag) if drag.dragging && drag.category_id == category_id)
+        drag.dragging
+            && matches!(drag.payload, ProgramDragKind::Round { category_id: drag_category, .. } if drag_category == category_id)
     })
 }
 
@@ -331,15 +340,16 @@ fn ProgramRoundHeader(
 #[component]
 pub(super) fn ProgramNewRoundDrop(category_id: Option<uuid::Uuid>) -> impl IntoView {
     let drag = expect_context::<RwSignal<Option<ProgramDrag>>>();
-    let category_key = category_id
-        .map(|id| id.to_string())
-        .unwrap_or_else(|| "none".to_string());
     let is_drop_target = move || {
         drag.get().is_some_and(|drag| {
-            matches!(drag, ProgramDrag::Entry(drag) if drag.dragging
-                && drag.category_id == category_id
-                && drop_target_at(drag.x, drag.y, category_id, drag.entry)
-                    .is_some_and(|target: DropTarget| target.new_round))
+            drag.dragging
+                && matches!(
+                    drag.payload,
+                    ProgramDragKind::Entry { entry, category_id: drag_category }
+                        if drag_category == category_id
+                            && drop_target_at(drag.x, drag.y, category_id, entry)
+                                .is_some_and(|target: DropTarget| target.new_round)
+                )
         })
     };
     view! {
@@ -348,7 +358,7 @@ pub(super) fn ProgramNewRoundDrop(category_id: Option<uuid::Uuid>) -> impl IntoV
                 class="program-new-round"
                 class:is-pointer-drop-target=is_drop_target
                 data-program-new-round="true"
-                data-program-category=category_key.clone()
+                data-program-category=category_key(category_id)
                 data-testid="program-new-round-drop"
             >
                 {move || tr!("program-new-round-drop")}
