@@ -1,12 +1,18 @@
 import { test } from "@playwright/test";
-import { ADMIN_FILE, MEMBER_USERNAME, PARTICIPANT_USERNAME } from "./helpers";
+import {
+  ADMIN_FILE,
+  ADMIN_PASSWORD,
+  ADMIN_USERNAME,
+  MEMBER_USERNAME,
+  PARTICIPANT_USERNAME,
+} from "./helpers";
 import { cleanupWishlistTestData } from "./wishlist-fixtures";
 import { UUID } from "node:crypto";
 
 test("remove test users", async ({ browser }) => {
   const context = await browser.newContext();
-  const response = await context.request.post("/api/login_as_member", {
-    form: { name: "admin" },
+  const response = await context.request.post("/api/login", {
+    form: { name: ADMIN_USERNAME, password: ADMIN_PASSWORD },
   });
   if (!response.ok()) {
     throw new Error(

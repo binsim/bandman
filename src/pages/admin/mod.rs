@@ -1,9 +1,11 @@
 mod create_member;
+mod setup_link;
 mod song_metadata;
 
 use crate::{
     models::{Member, MemberRole},
     pages::admin::create_member::CreateMemberForm,
+    pages::admin::setup_link::SetupLinkButton,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -87,7 +89,7 @@ pub fn AdminPage() -> impl IntoView {
                     <section>
                         <h1>{tr!("admin-title")}</h1>
                         <p class="form-error" data-testid="admin-access-denied">{tr!("admin-access-denied-title")}</p>
-                        <a class="btn btn-primary" href="/login">{move || tr!("nav-login")}</a>
+                        <a class="btn btn-primary" href=move || crate::auth::login_href("/admin")>{move || tr!("nav-login")}</a>
                     </section>
                 }.into_any()
             }}
@@ -453,9 +455,11 @@ fn MemberRow(
             <td data-label=move || tr!("admin-column-last-login")>{last_login}</td>
             <td class="admin-actions">
                 <MemberRowActions
+                    member_id
                     member_name=name_input
                     is_current_member
                     pending
+                    active
                     dirty
                     confirming_delete
                     on_save=save_details
@@ -470,9 +474,11 @@ fn MemberRow(
 
 #[component]
 fn MemberRowActions(
+    member_id: Uuid,
     member_name: RwSignal<String>,
     is_current_member: bool,
     pending: RwSignal<bool>,
+    active: RwSignal<bool>,
     dirty: Memo<bool>,
     confirming_delete: RwSignal<bool>,
     on_save: Callback<()>,
@@ -499,6 +505,7 @@ fn MemberRowActions(
             >
                 {move || tr!("admin-reset")}
             </button>
+            <SetupLinkButton member_id pending active is_current_member />
             {if is_current_member {
                 ().into_any()
             } else {

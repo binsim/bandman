@@ -28,13 +28,14 @@ test.describe("theme and language", () => {
 
   test("switches UI language to German and back", async ({ page }) => {
     await gotoHydrated(page, "/login");
+    await expect(page).toHaveURL(/\/$/);
     await page.getByTestId(USER_ICON).click();
     await page.getByTestId("lang-de").click();
-    await expect(page.getByTestId("login-title")).toHaveText("Wer bist du?");
+    await expect(page.locator("h1")).toHaveText("Programm");
     await expect(page.locator("html")).toHaveAttribute("lang", "de");
 
     await page.getByTestId("lang-en").click();
-    await expect(page.getByTestId("login-title")).toHaveText("Who are you?");
+    await expect(page.locator("h1")).toHaveText("Program");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
   });
 

@@ -2,6 +2,11 @@ pub mod member;
 pub mod song_metadata;
 pub mod wishlist;
 
+#[cfg(feature = "ssr")]
+pub(crate) mod credentials;
+
+#[cfg(feature = "ssr")]
+pub use credentials::{BootstrapError, BootstrapStatus};
 pub use member::{Member, MemberRole};
 pub use song_metadata::{
     SONG_LABEL_COLORS, SongCategory, SongLabel, SongMetadataAssignment, SongMetadataOptions,

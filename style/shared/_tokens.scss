@@ -12,6 +12,8 @@
   --color-accent-hover: #0a6352;
   --color-accent-soft: rgba(14, 124, 102, 0.12);
   --color-danger: #b42318;
+  --color-warning: #b54708;
+  --color-success: #067647;
   --color-shadow: rgba(21, 32, 43, 0.08);
   --color-topbar: rgba(247, 250, 251, 0.92);
 }
@@ -28,13 +30,15 @@
   --color-accent-hover: #45c9ab;
   --color-accent-soft: rgba(45, 184, 154, 0.16);
   --color-danger: #f97066;
+  --color-warning: #fdb022;
+  --color-success: #47cd89;
   --color-shadow: rgba(0, 0, 0, 0.35);
   --color-topbar: rgba(15, 20, 25, 0.92);
 }
 
 :root {
-  --font-display: "Sora", system-ui, sans-serif;
-  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-display: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", sans-serif;
   --radius-sm: 0.4rem;
   --radius-md: 0.75rem;
   --radius-lg: 1.25rem;
