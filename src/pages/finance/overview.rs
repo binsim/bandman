@@ -55,10 +55,7 @@ pub fn FinanceOverviewPanel(
 }
 
 #[component]
-fn OverviewLoaded(
-    data: FinanceOverview,
-    current_member: Member,
-) -> impl IntoView {
+fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoView {
     let open_payouts = data.open_payouts.clone();
     let mut gigs = Vec::new();
     let mut expenses = Vec::new();

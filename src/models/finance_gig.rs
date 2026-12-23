@@ -1,14 +1,14 @@
 use super::MemberRole;
 #[cfg(feature = "ssr")]
-use super::finance_expense::validate_description;
-#[cfg(feature = "ssr")]
 use super::finance_carry::apply_gig_balances;
 #[cfg(feature = "ssr")]
-use super::finance_split::{SplitCost, SplitPerson, SplitRepayment, split_gig, year_totals};
+use super::finance_expense::validate_description;
 #[cfg(feature = "ssr")]
-use std::collections::HashMap;
+use super::finance_split::{SplitCost, SplitPerson, SplitRepayment, split_gig, year_totals};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "ssr")]
+use std::collections::HashMap;
 use uuid::Uuid;
 
 #[cfg(feature = "ssr")]
@@ -190,10 +190,7 @@ impl FinanceGig {
                 fee_cents: detail.fee_cents,
                 deduction_cents: detail.deduction_cents,
                 unpaid: detail.fee_cents.is_some()
-                    && detail
-                        .claims
-                        .iter()
-                        .any(|claim| claim.paid_cents.is_none()),
+                    && detail.claims.iter().any(|claim| claim.paid_cents.is_none()),
             });
         }
 
@@ -1032,10 +1029,7 @@ async fn add_carry_only_claims(
 }
 
 #[cfg(feature = "ssr")]
-async fn load_payouts(
-    pool: &PgPool,
-    gig_id: Uuid,
-) -> Result<Vec<(Uuid, i64)>, FinanceGigError> {
+async fn load_payouts(pool: &PgPool, gig_id: Uuid) -> Result<Vec<(Uuid, i64)>, FinanceGigError> {
     Ok(sqlx::query_as::<_, (Uuid, i64)>(
         "SELECT member_id, amount_cents FROM finance_gig_payouts WHERE gig_id = $1",
     )

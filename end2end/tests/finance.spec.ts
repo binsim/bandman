@@ -21,7 +21,9 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function dueInputValue(row: ReturnType<Page["getByTestId"]>): Promise<string> {
+async function dueInputValue(
+  row: ReturnType<Page["getByTestId"]>,
+): Promise<string> {
   const text = await row.getByTestId("finance-payout-due").innerText();
   return text.replace(/[^\d.,-]/g, "").replace(",", ".");
 }
@@ -144,7 +146,9 @@ test.describe("GbR finances", () => {
       const adminClaim = page
         .getByTestId("finance-claim-row")
         .filter({ hasText: "Admin" });
-      await expect(participantClaim.getByTestId("finance-payout-due")).toBeVisible();
+      await expect(
+        participantClaim.getByTestId("finance-payout-due"),
+      ).toBeVisible();
       await expect(adminClaim.getByTestId("finance-payout-due")).toBeVisible();
 
       await participantClaim
@@ -161,7 +165,9 @@ test.describe("GbR finances", () => {
       await expect(
         participantClaim.getByTestId("finance-payout-settled"),
       ).toBeVisible();
-      await expect(adminClaim.getByTestId("finance-payout-settled")).toBeVisible();
+      await expect(
+        adminClaim.getByTestId("finance-payout-settled"),
+      ).toBeVisible();
 
       await page.locator("a.finance-back").click();
       await expect(

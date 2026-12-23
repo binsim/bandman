@@ -90,13 +90,7 @@ pub fn split_gig(
             .position(|partner| partner.id == person.id)
             .map(|index| repayment_shares[index])
             .unwrap_or(0);
-        claims.push(claim_for(
-            person,
-            share,
-            repayment_share,
-            costs,
-            repayments,
-        ));
+        claims.push(claim_for(person, share, repayment_share, costs, repayments));
     }
 
     for cost in costs {
