@@ -260,12 +260,16 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     const songLine = getSongRow(page, dummyTitle);
 
     const deleteButton = page.getByTestId("wishlist-delete");
+    const programButton = page.getByTestId("wishlist-move-to-program");
     const pdfPanel = page.getByTestId("wishlist-pdf-panel");
     const deleteBox = await deleteButton.boundingBox();
+    const programBox = await programButton.boundingBox();
     const pdfBox = await pdfPanel.boundingBox();
     expect(deleteBox).not.toBeNull();
+    expect(programBox).not.toBeNull();
     expect(pdfBox).not.toBeNull();
-    expect(deleteBox!.y).toBeGreaterThan(pdfBox!.y);
+    expect(programBox!.y).toBeGreaterThan(pdfBox!.y);
+    expect(deleteBox!.y).toBeGreaterThan(programBox!.y);
 
     await deleteButton.click();
     const deletePopup = page.getByTestId("delete-confirmation-popup");

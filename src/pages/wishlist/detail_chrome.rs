@@ -54,7 +54,7 @@ pub(super) fn MoveToProgramButton(
     view! {
         <section class="wishlist-issue-sidebar-section wishlist-program-panel">
             <button
-                class="btn btn-primary btn-sm"
+                class="btn btn-primary btn-sm wishlist-program-button"
                 type="button"
                 data-testid="wishlist-move-to-program"
                 disabled=move || pending.get()
