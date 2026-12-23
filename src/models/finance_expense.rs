@@ -202,14 +202,20 @@ impl FinanceExpense {
 }
 
 #[cfg(feature = "ssr")]
-pub(crate) fn validate_description(value: &str) -> Result<String, FinanceExpenseError> {
+pub(crate) fn trimmed_short_text(value: &str) -> Option<String> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 80 || value.chars().any(char::is_control) {
-        return Err(FinanceExpenseError::Invalid(
-            "Enter a description with 1 to 80 characters",
-        ));
+        None
+    } else {
+        Some(value.to_string())
     }
-    Ok(value.to_string())
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) fn validate_description(value: &str) -> Result<String, FinanceExpenseError> {
+    trimmed_short_text(value).ok_or(FinanceExpenseError::Invalid(
+        "Enter a description with 1 to 80 characters",
+    ))
 }
 
 #[cfg(feature = "ssr")]

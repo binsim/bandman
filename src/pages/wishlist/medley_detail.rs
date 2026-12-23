@@ -5,9 +5,7 @@ use super::{
         wishlist_disband_medley, wishlist_list, wishlist_rename_medley, wishlist_update_medley,
         wishlist_update_medley_labels,
     },
-    detail_chrome::{
-        ConfirmDeleteDialog, WishlistDiscussionPanel, WishlistPdfPanel, member_initial,
-    },
+    detail_chrome::{WishlistDiscussionPanel, WishlistPdfPanel, member_initial},
     grouping::sort_wishlist_items,
     labels_panel::WishlistLabelsPanel,
     medley::{MedleyNewSongForm, WishlistSongPicker},
@@ -196,23 +194,21 @@ pub(super) fn WishlistMedleyDetail(
                 </Show>
             </aside>
         </div>
-        <Show when=move || confirm_disband.get()>
-            <ConfirmDeleteDialog
-                popup_test_id="medley-delete-confirmation"
-                dialog_test_id="medley-delete-confirmation-dialog"
-                title=Signal::derive(move || tr!("wishlist-medley-disband-title").to_string())
-                message=Signal::derive(move || {
-                    tr!("wishlist-medley-disband-confirm", {"name" => medley_name.get()}).to_string()
-                })
-                confirm_label=Signal::derive(move || tr!("wishlist-medley-disband").to_string())
-                confirm_test_id="medley-confirm-delete-button"
-                cancel_test_id="medley-cancel-delete-button"
-                pending=pending.into()
-                error=error.into()
-                on_confirm=disband
-                on_cancel=Callback::new(move |_| confirm_disband.set(false))
-            />
-        </Show>
+        <crate::components::confirm_dialog::ConfirmDeleteDialog
+            open=confirm_disband
+            pending
+            title=Signal::derive(move || tr!("wishlist-medley-disband-title").to_string())
+            message=Signal::derive(move || {
+                tr!("wishlist-medley-disband-confirm", {"name" => medley_name.get()}).to_string()
+            })
+            confirm_label=Signal::derive(move || tr!("wishlist-medley-disband").to_string())
+            error=Signal::derive(move || error.get())
+            on_confirm=disband
+            popup_test_id="medley-delete-confirmation"
+            dialog_test_id="medley-delete-confirmation-dialog"
+            confirm_test_id="medley-confirm-delete-button"
+            cancel_test_id="medley-cancel-delete-button"
+        />
     }
 }
 

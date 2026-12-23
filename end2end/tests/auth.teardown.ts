@@ -23,7 +23,7 @@ test("remove test users", async ({ browser }) => {
 
   await context.storageState({ path: ADMIN_FILE });
   await cleanupWishlistTestData(context.request);
-  await cleanupFinanceTestData(context.request);
+  await cleanupFinanceTestData(context.request, undefined, { allYears: true });
 
   const repsonseJson = await (
     await context.request.post("/api/admin_list_members")

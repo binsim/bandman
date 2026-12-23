@@ -333,11 +333,7 @@ fn map_member_delete_error(error: sqlx::Error) -> MemberError {
 
 #[cfg(feature = "ssr")]
 pub(crate) fn validate_member_name(name: &str) -> Result<String, MemberError> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
-        return Err(MemberError::InvalidName);
-    }
-    Ok(name.to_string())
+    super::finance_expense::trimmed_short_text(name).ok_or(MemberError::InvalidName)
 }
 
 #[cfg(all(test, feature = "ssr"))]

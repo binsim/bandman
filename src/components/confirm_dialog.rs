@@ -11,10 +11,15 @@ pub fn ConfirmDeleteDialog(
     dialog_test_id: &'static str,
     confirm_test_id: &'static str,
     cancel_test_id: &'static str,
+    #[prop(optional)] confirm_label: Option<Signal<String>>,
+    #[prop(optional)] error: Option<Signal<Option<String>>>,
+    #[prop(optional)] popup_test_id: Option<&'static str>,
 ) -> impl IntoView {
+    let confirm_label =
+        confirm_label.unwrap_or_else(|| Signal::derive(move || tr!("admin-delete")));
     view! {
         <Show when=move || open.get()>
-            <div class="admin-delete-backdrop">
+            <div class="admin-delete-backdrop" attr:data-testid=popup_test_id>
                 <section
                     class="admin-delete-dialog"
                     data-testid=dialog_test_id
@@ -30,6 +35,11 @@ pub fn ConfirmDeleteDialog(
                     <div class="admin-delete-dialog-content">
                         <h2>{move || title.get()}</h2>
                         <p>{move || message.get()}</p>
+                        <Show when=move || error.is_some_and(|error| error.get().is_some())>
+                            <p class="form-error" role="alert">
+                                {move || error.and_then(|error| error.get()).unwrap_or_default()}
+                            </p>
+                        </Show>
                         <div class="admin-delete-dialog-actions">
                             <button
                                 class="btn btn-ghost btn-danger btn-sm"
@@ -38,7 +48,7 @@ pub fn ConfirmDeleteDialog(
                                 on:click=move |_| on_confirm.run(())
                                 disabled=move || pending.get()
                             >
-                                {move || tr!("admin-delete")}
+                                {move || confirm_label.get()}
                             </button>
                             <button
                                 class="btn btn-ghost btn-sm"

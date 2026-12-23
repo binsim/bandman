@@ -29,19 +29,6 @@ pub struct PersonClaim {
     pub claim_cents: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GigSplit {
-    pub member_share_cents: i64,
-    pub claims: Vec<PersonClaim>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct YearTotals {
-    pub income_cents: i64,
-    pub expense_cents: i64,
-    pub result_cents: i64,
-}
-
 /// Splits one gig. Gig costs are shared by everyone who takes part.
 /// Repayments of GbR expenses are paid only by the partners.
 pub fn split_gig(
@@ -50,7 +37,7 @@ pub fn split_gig(
     members: &[SplitPerson],
     costs: &[SplitCost],
     repayments: &[SplitRepayment],
-) -> Result<GigSplit, &'static str> {
+) -> Result<Vec<PersonClaim>, &'static str> {
     if partners.is_empty() {
         return Err("A gig needs at least one GbR partner");
     }
@@ -73,15 +60,6 @@ pub fn split_gig(
     sort_people(&mut participants);
     let shared_shares = split_evenly(shared_pot, participants.len());
     let repayment_shares = split_evenly(repayment_total, partners.len());
-    let member_share_cents = members
-        .first()
-        .and_then(|member| {
-            participants
-                .iter()
-                .position(|person| person.id == member.id)
-                .map(|index| shared_shares[index])
-        })
-        .unwrap_or(0);
 
     let mut claims = Vec::new();
     for (person, share) in participants.iter().zip(shared_shares) {
@@ -109,27 +87,35 @@ pub fn split_gig(
             .then_with(|| left.member_id.cmp(&right.member_id))
     });
 
-    Ok(GigSplit {
-        member_share_cents,
-        claims,
-    })
+    Ok(claims)
 }
 
-pub fn year_totals(
-    fees: impl IntoIterator<Item = i64>,
-    gig_deductions: impl IntoIterator<Item = i64>,
-    expenses: impl IntoIterator<Item = i64>,
-) -> YearTotals {
-    let income_cents = fees.into_iter().sum();
-    let expense_cents = gig_deductions.into_iter().sum::<i64>() + expenses.into_iter().sum::<i64>();
-    YearTotals {
-        income_cents,
-        expense_cents,
-        result_cents: income_cents - expense_cents,
+pub fn member_take_cents(
+    fee_cents: i64,
+    partners: &[SplitPerson],
+    members: &[SplitPerson],
+    cost_total: i64,
+) -> Result<i64, &'static str> {
+    if partners.is_empty() {
+        return Err("A gig needs at least one GbR partner");
     }
+    let mut partners = partners.to_vec();
+    let mut members = members.to_vec();
+    sort_people(&mut partners);
+    sort_people(&mut members);
+    let mut participants = partners;
+    participants.extend(members.iter().cloned());
+    sort_people(&mut participants);
+    let shares = split_evenly(fee_cents - cost_total, participants.len());
+    Ok(participants
+        .iter()
+        .zip(shares)
+        .filter(|(person, _)| members.iter().any(|member| member.id == person.id))
+        .map(|(_, share)| share)
+        .sum())
 }
 
-pub fn split_evenly(total: i64, count: usize) -> Vec<i64> {
+pub(crate) fn split_evenly(total: i64, count: usize) -> Vec<i64> {
     if count == 0 {
         return Vec::new();
     }
@@ -138,6 +124,30 @@ pub fn split_evenly(total: i64, count: usize) -> Vec<i64> {
     let remainder = total.rem_euclid(count);
     (0..count)
         .map(|index| if index < remainder { base + 1 } else { base })
+        .collect()
+}
+
+pub(crate) fn sort_people(people: &mut [SplitPerson]) {
+    people.sort_by(|left, right| {
+        left.name
+            .to_lowercase()
+            .cmp(&right.name.to_lowercase())
+            .then_with(|| left.id.cmp(&right.id))
+    });
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) fn people_for(
+    participants: &[(Uuid, String, bool)],
+    partners: bool,
+) -> Vec<SplitPerson> {
+    participants
+        .iter()
+        .filter(|item| item.2 == partners)
+        .map(|item| SplitPerson {
+            id: item.0,
+            name: item.1.clone(),
+        })
         .collect()
 }
 
@@ -186,15 +196,6 @@ fn add_missing_reimbursement(claims: &mut Vec<PersonClaim>, member_id: Uuid, amo
     });
 }
 
-fn sort_people(people: &mut [SplitPerson]) {
-    people.sort_by(|left, right| {
-        left.name
-            .to_lowercase()
-            .cmp(&right.name.to_lowercase())
-            .then_with(|| left.id.cmp(&right.id))
-    });
-}
-
 fn sum_amounts(values: impl IntoIterator<Item = i64>) -> Result<i64, &'static str> {
     values.into_iter().try_fold(0_i64, |sum, value| {
         if value < 0 {
@@ -223,7 +224,7 @@ mod tests {
         let clara = person("Clara");
         let david = person("David");
         let emil = person("Emil");
-        let split = split_gig(
+        let claims = split_gig(
             100_000,
             &[anna.clone(), ben.clone(), clara.clone(), david.clone()],
             &[emil.clone()],
@@ -244,21 +245,17 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(split.member_share_cents, 17_000);
-        assert_eq!(share(&split, anna.id), 17_000);
-        assert_eq!(repayment_share(&split, anna.id), 1_000);
-        assert_eq!(repayment_share(&split, emil.id), 0);
-        assert_eq!(claim(&split, anna.id), 30_000);
-        assert_eq!(claim(&split, ben.id), 21_000);
-        assert_eq!(claim(&split, clara.id), 16_000);
-        assert_eq!(claim(&split, david.id), 16_000);
-        assert_eq!(claim(&split, emil.id), 17_000);
+        assert_eq!(share(&claims, emil.id), 17_000);
+        assert_eq!(share(&claims, anna.id), 17_000);
+        assert_eq!(repayment_share(&claims, anna.id), 1_000);
+        assert_eq!(repayment_share(&claims, emil.id), 0);
+        assert_eq!(claim(&claims, anna.id), 30_000);
+        assert_eq!(claim(&claims, ben.id), 21_000);
+        assert_eq!(claim(&claims, clara.id), 16_000);
+        assert_eq!(claim(&claims, david.id), 16_000);
+        assert_eq!(claim(&claims, emil.id), 17_000);
         assert_eq!(
-            split
-                .claims
-                .iter()
-                .map(|item| item.claim_cents)
-                .sum::<i64>(),
+            claims.iter().map(|item| item.claim_cents).sum::<i64>(),
             100_000
         );
     }
@@ -267,7 +264,7 @@ mod tests {
     fn members_share_gig_costs_when_they_take_part() {
         let anna = person("Anna");
         let emil = person("Emil");
-        let split = split_gig(
+        let claims = split_gig(
             10_000,
             &[anna.clone()],
             &[emil.clone()],
@@ -279,16 +276,20 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(split.member_share_cents, 4_000);
-        assert_eq!(claim(&split, anna.id), 6_000);
-        assert_eq!(claim(&split, emil.id), 4_000);
+        assert_eq!(share(&claims, emil.id), 4_000);
+        assert_eq!(claim(&claims, anna.id), 6_000);
+        assert_eq!(claim(&claims, emil.id), 4_000);
+        assert_eq!(
+            member_take_cents(10_000, &[anna], &[emil.clone()], 2_000).unwrap(),
+            4_000
+        );
     }
 
     #[test]
     fn splits_without_members_and_keeps_cash_costs() {
         let anna = person("Anna");
         let ben = person("Ben");
-        let split = split_gig(
+        let claims = split_gig(
             10_000,
             &[anna.clone(), ben.clone()],
             &[],
@@ -300,15 +301,10 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(claim(&split, anna.id), 4_500);
-        assert_eq!(claim(&split, ben.id), 4_500);
+        assert_eq!(claim(&claims, anna.id), 4_500);
+        assert_eq!(claim(&claims, ben.id), 4_500);
         assert_eq!(
-            split
-                .claims
-                .iter()
-                .map(|item| item.claim_cents)
-                .sum::<i64>()
-                + 1_000,
+            claims.iter().map(|item| item.claim_cents).sum::<i64>() + 1_000,
             10_000
         );
     }
@@ -320,7 +316,7 @@ mod tests {
 
         let anna = person("Anna");
         let ben = person("Ben");
-        let split = split_gig(
+        let claims = split_gig(
             100,
             &[anna.clone(), ben.clone()],
             &[],
@@ -331,8 +327,8 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert_eq!(claim(&split, anna.id), 200);
-        assert_eq!(claim(&split, ben.id), -100);
+        assert_eq!(claim(&claims, anna.id), 200);
+        assert_eq!(claim(&claims, ben.id), -100);
     }
 
     #[test]
@@ -340,7 +336,7 @@ mod tests {
         let anna = person("Anna");
         let ben = person("Ben");
         let emil = person("Emil");
-        let split = split_gig(
+        let claims = split_gig(
             3_000,
             &[anna.clone(), ben.clone()],
             &[emil.clone()],
@@ -355,50 +351,34 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(share(&split, emil.id), 333);
-        assert_eq!(repayment_share(&split, emil.id), 0);
-        assert_eq!(claim(&split, emil.id), 333);
-        assert_eq!(share(&split, anna.id), 334);
-        assert_eq!(repayment_share(&split, anna.id), 250);
-        assert_eq!(claim(&split, anna.id), 2_584);
-        assert_eq!(share(&split, ben.id), 333);
-        assert_eq!(repayment_share(&split, ben.id), 250);
-        assert_eq!(claim(&split, ben.id), 83);
+        assert_eq!(share(&claims, emil.id), 333);
+        assert_eq!(repayment_share(&claims, emil.id), 0);
+        assert_eq!(claim(&claims, emil.id), 333);
+        assert_eq!(share(&claims, anna.id), 334);
+        assert_eq!(repayment_share(&claims, anna.id), 250);
+        assert_eq!(claim(&claims, anna.id), 2_584);
+        assert_eq!(share(&claims, ben.id), 333);
+        assert_eq!(repayment_share(&claims, ben.id), 250);
+        assert_eq!(claim(&claims, ben.id), 83);
         assert_eq!(
-            split
-                .claims
-                .iter()
-                .map(|item| item.claim_cents)
-                .sum::<i64>(),
+            claims.iter().map(|item| item.claim_cents).sum::<i64>(),
             3_000
         );
     }
 
-    #[test]
-    fn year_totals_do_not_count_repayments_twice() {
-        let totals = year_totals([100_000], [35_000], [12_000]);
-        assert_eq!(totals.income_cents, 100_000);
-        assert_eq!(totals.expense_cents, 47_000);
-        assert_eq!(totals.result_cents, 53_000);
+    fn claim(claims: &[PersonClaim], id: Uuid) -> i64 {
+        person_claim(claims, id).claim_cents
     }
 
-    fn claim(split: &GigSplit, id: Uuid) -> i64 {
-        person_claim(split, id).claim_cents
+    fn share(claims: &[PersonClaim], id: Uuid) -> i64 {
+        person_claim(claims, id).share_cents
     }
 
-    fn share(split: &GigSplit, id: Uuid) -> i64 {
-        person_claim(split, id).share_cents
+    fn repayment_share(claims: &[PersonClaim], id: Uuid) -> i64 {
+        person_claim(claims, id).repayment_share_cents
     }
 
-    fn repayment_share(split: &GigSplit, id: Uuid) -> i64 {
-        person_claim(split, id).repayment_share_cents
-    }
-
-    fn person_claim(split: &GigSplit, id: Uuid) -> &PersonClaim {
-        split
-            .claims
-            .iter()
-            .find(|item| item.member_id == id)
-            .unwrap()
+    fn person_claim(claims: &[PersonClaim], id: Uuid) -> &PersonClaim {
+        claims.iter().find(|item| item.member_id == id).unwrap()
     }
 }

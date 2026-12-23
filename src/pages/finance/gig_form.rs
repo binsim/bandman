@@ -3,7 +3,7 @@ use super::money::{input_amount, parse_money, today};
 use crate::models::{GigCostDraft, GigDraft, GigFormData, GigRepaymentDraft, MemberRole};
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::{use_navigate, use_params_map};
+use leptos_router::hooks::use_navigate;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -16,10 +16,7 @@ struct CostRow {
 
 #[component]
 pub fn FinanceGigEditPage() -> impl IntoView {
-    let params = use_params_map();
-    let gig_id = Memo::new(move |_| {
-        params.with(|params| params.get("id").and_then(|id| Uuid::parse_str(&id).ok()))
-    });
+    let gig_id = super::detail::finance_route_id();
     view! {
         <super::FinanceGate>
             {move || match gig_id.get() {
@@ -32,7 +29,7 @@ pub fn FinanceGigEditPage() -> impl IntoView {
                         </section>
                     </section>
                 }.into_any(),
-                None => view! { <p class="form-error">{move || tr!("finance-not-found")}</p> }.into_any(),
+                None => view! { <super::FinanceNotFound/> }.into_any(),
             }}
         </super::FinanceGate>
     }
@@ -48,7 +45,7 @@ pub(super) fn GigFormLoader(gig_id: Option<Uuid>) -> impl IntoView {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match data.get() {
                 Some(Ok(data)) => view! { <GigForm data/> }.into_any(),
-                Some(Err(error)) => view! { <p class="form-error" role="alert">{error.to_string()}</p> }.into_any(),
+                Some(Err(error)) => super::detail::finance_fetch_view(error),
                 None => ().into_any(),
             }}
         </Suspense>

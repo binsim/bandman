@@ -3,15 +3,12 @@ use super::money::{input_amount, parse_money, today};
 use crate::models::{ExpenseDraft, ExpenseFormData, Member};
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::{use_navigate, use_params_map};
+use leptos_router::hooks::use_navigate;
 use uuid::Uuid;
 
 #[component]
 pub fn FinanceExpenseEditPage() -> impl IntoView {
-    let params = use_params_map();
-    let expense_id = Memo::new(move |_| {
-        params.with(|params| params.get("id").and_then(|id| Uuid::parse_str(&id).ok()))
-    });
+    let expense_id = super::detail::finance_route_id();
     let member = expect_context::<Resource<Option<Member>>>();
     view! {
         <super::FinanceGate>
@@ -25,7 +22,7 @@ pub fn FinanceExpenseEditPage() -> impl IntoView {
                         </section>
                     </section>
                 }.into_any(),
-                _ => view! { <p class="form-error">{move || tr!("finance-not-found")}</p> }.into_any(),
+                _ => view! { <super::FinanceNotFound/> }.into_any(),
             }}
         </super::FinanceGate>
     }
@@ -43,7 +40,7 @@ pub(super) fn ExpenseFormLoader(expense_id: Option<Uuid>, current_member: Member
                 Some(Ok(data)) => view! {
                     <ExpenseForm data current_member=current_member.clone()/>
                 }.into_any(),
-                Some(Err(error)) => view! { <p class="form-error" role="alert">{error.to_string()}</p> }.into_any(),
+                Some(Err(error)) => super::detail::finance_fetch_view(error),
                 None => ().into_any(),
             }}
         </Suspense>

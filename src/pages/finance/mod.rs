@@ -1,11 +1,14 @@
 mod api;
+mod detail;
 mod dialog;
 mod expense_detail;
 mod expense_form;
 mod gig_detail;
 mod gig_form;
+mod gig_settlement;
 mod money;
 mod overview;
+mod overview_summary;
 
 use crate::models::Member;
 use leptos::prelude::*;
@@ -100,6 +103,8 @@ fn FinanceOverviewPage(
         </section>
     }
 }
+
+pub use detail::FinanceNotFound;
 
 #[component]
 pub fn FinanceAccessDenied() -> impl IntoView {

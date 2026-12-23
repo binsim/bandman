@@ -1,4 +1,5 @@
-use crate::models::{format_euro, parse_euro_cents};
+use crate::models::format_euro;
+pub use crate::models::parse_euro_cents as parse_money;
 use chrono::NaiveDate;
 use leptos::prelude::*;
 use leptos_fluent::I18n;
@@ -39,8 +40,4 @@ pub fn input_amount(cents: i64) -> String {
     format_euro(cents, german_ui())
         .trim_end_matches(" €")
         .to_string()
-}
-
-pub fn parse_money(input: &str) -> Option<i64> {
-    parse_euro_cents(input)
 }

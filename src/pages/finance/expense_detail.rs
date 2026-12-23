@@ -1,24 +1,22 @@
 use super::api::{finance_delete_expense, finance_expense};
+use super::detail::{FinanceDetailHeader, finance_route_id};
 use super::money::{format_date, money};
 use crate::components::confirm_dialog::ConfirmDeleteDialog;
 use crate::models::ExpenseDetail;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::components::A;
-use leptos_router::hooks::{use_navigate, use_params_map};
+use leptos_router::hooks::use_navigate;
 use uuid::Uuid;
 
 #[component]
 pub fn FinanceExpenseDetailPage() -> impl IntoView {
-    let params = use_params_map();
-    let expense_id = Memo::new(move |_| {
-        params.with(|params| params.get("id").and_then(|id| Uuid::parse_str(&id).ok()))
-    });
+    let expense_id = finance_route_id();
     view! {
         <super::FinanceGate>
             {move || match expense_id.get() {
                 Some(id) => view! { <ExpenseDetailLoader expense_id=id/> }.into_any(),
-                None => view! { <super::FinanceAccessDenied/> }.into_any(),
+                None => view! { <super::FinanceNotFound/> }.into_any(),
             }}
         </super::FinanceGate>
     }
@@ -34,7 +32,7 @@ fn ExpenseDetailLoader(expense_id: Uuid) -> impl IntoView {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match expense.get() {
                 Some(Ok(detail)) => view! { <ExpenseDetailView detail/> }.into_any(),
-                Some(Err(error)) => view! { <p class="form-error" role="alert">{error.to_string()}</p> }.into_any(),
+                Some(Err(error)) => super::detail::finance_fetch_view(error),
                 None => ().into_any(),
             }}
         </Suspense>
@@ -71,23 +69,15 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
 
     view! {
         <section class="finance-detail" data-testid="finance-expense-detail">
-            <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
-            <div class="finance-detail-header">
-                <div>
-                    <h1>{detail.description.clone()}</h1>
-                    <p class="muted">{format_date(detail.spent_on)}</p>
-                </div>
-                <div class="finance-detail-actions">
-                    <a class="btn btn-ghost" href=format!("/finance/expense/{expense_id}/edit") data-testid="finance-edit-expense">
-                        {move || tr!("finance-edit")}
-                    </a>
-                    <button class="btn btn-ghost btn-danger" type="button" data-testid="finance-delete-expense"
-                        disabled=delete_locked
-                        on:click=move |_| confirming.set(true)>
-                        {move || tr!("finance-delete")}
-                    </button>
-                </div>
-            </div>
+            <FinanceDetailHeader
+                title=detail.description.clone()
+                date=detail.spent_on
+                edit_href=format!("/finance/expense/{expense_id}/edit")
+                edit_test_id="finance-edit-expense"
+                delete_test_id="finance-delete-expense"
+                delete_disabled=delete_locked
+                on_delete=Callback::new(move |_| confirming.set(true))
+            />
             <section class="card finance-expense-summary">
                 <p class="muted">{move || tr!("finance-amount")}</p>
                 <p class="finance-result">{money(detail.amount_cents)}</p>

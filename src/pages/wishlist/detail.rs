@@ -345,14 +345,12 @@ fn WishlistDetailLoaded(
                     </Show>
                 </aside>
             </div>
-            <Show when=move || confirm_delete.get()>
-                <DeleteConfirmationForm
-                    item_id=id
-                    item_name=item.get().title
-                    confirm_delete
-                    on_deleted
-                />
-            </Show>
+            <DeleteConfirmationForm
+                item_id=id
+                item_name=item.get().title
+                confirm_delete
+                on_deleted
+            />
         }
         .into_any()
     };

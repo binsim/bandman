@@ -1,24 +1,23 @@
 use super::api::{finance_delete_gig, finance_gig, finance_save_gig_payouts};
-use super::money::{format_date, input_amount, money, parse_money, signed_money};
+use super::detail::{FinanceDetailHeader, finance_route_id};
+use super::gig_settlement::{ClaimGroup, OpenExpenses};
+use super::money::{input_amount, money, parse_money, signed_money};
 use crate::components::confirm_dialog::ConfirmDeleteDialog;
-use crate::models::{GigClaim, GigDetail, GigPayoutDraft};
+use crate::models::{GigDetail, GigPayoutDraft};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::components::A;
-use leptos_router::hooks::{use_navigate, use_params_map};
+use leptos_router::hooks::use_navigate;
 use uuid::Uuid;
 
 #[component]
 pub fn FinanceGigDetailPage() -> impl IntoView {
-    let params = use_params_map();
-    let gig_id = Memo::new(move |_| {
-        params.with(|params| params.get("id").and_then(|id| Uuid::parse_str(&id).ok()))
-    });
+    let gig_id = finance_route_id();
     view! {
         <super::FinanceGate>
             {move || match gig_id.get() {
                 Some(id) => view! { <GigDetailLoader gig_id=id/> }.into_any(),
-                None => view! { <super::FinanceAccessDenied/> }.into_any(),
+                None => view! { <super::FinanceNotFound/> }.into_any(),
             }}
         </super::FinanceGate>
     }
@@ -35,7 +34,7 @@ fn GigDetailLoader(gig_id: Uuid) -> impl IntoView {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match gig.get() {
                 Some(Ok(detail)) => view! { <GigDetailView detail version/> }.into_any(),
-                Some(Err(error)) => view! { <p class="form-error" role="alert">{error.to_string()}</p> }.into_any(),
+                Some(Err(error)) => super::detail::finance_fetch_view(error),
                 None => ().into_any(),
             }}
         </Suspense>
@@ -50,7 +49,20 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
     let gig_id = detail.id;
     let costs = detail.costs.clone();
     let repayments = detail.repayments.clone();
+    let open_expenses = detail.open_expenses.clone();
     let fee_cents = detail.fee_cents;
+    let gbr_claims = detail
+        .claims
+        .iter()
+        .filter(|claim| claim.is_partner)
+        .cloned()
+        .collect::<Vec<_>>();
+    let member_claims = detail
+        .claims
+        .iter()
+        .filter(|claim| !claim.is_partner)
+        .cloned()
+        .collect::<Vec<_>>();
     let sum_cents =
         fee_cents.unwrap_or(0) - costs.iter().map(|cost| cost.amount_cents).sum::<i64>();
     let payouts = RwSignal::new(
@@ -110,22 +122,15 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
 
     view! {
         <section class="finance-detail" data-testid="finance-gig-detail">
-            <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
-            <div class="finance-detail-header">
-                <div>
-                    <h1>{detail.name.clone()}</h1>
-                    <p class="muted">{format_date(detail.played_on)}</p>
-                </div>
-                <div class="finance-detail-actions">
-                    <a class="btn btn-ghost" href=format!("/finance/gig/{gig_id}/edit") data-testid="finance-edit-gig">
-                        {move || tr!("finance-edit")}
-                    </a>
-                    <button class="btn btn-ghost btn-danger" type="button" data-testid="finance-delete-gig"
-                        on:click=move |_| confirming.set(true)>
-                        {move || tr!("finance-delete")}
-                    </button>
-                </div>
-            </div>
+            <FinanceDetailHeader
+                title=detail.name.clone()
+                date=detail.played_on
+                edit_href=format!("/finance/gig/{gig_id}/edit")
+                edit_test_id="finance-edit-gig"
+                delete_test_id="finance-delete-gig"
+                delete_disabled=false
+                on_delete=Callback::new(move |_| confirming.set(true))
+            />
             {if let Some(fee_cents) = fee_cents {
                 view! {
                     <section class="card finance-lines" data-testid="finance-gig-summary">
@@ -167,9 +172,13 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                             </section>
                         }
                     })}
+                    <OpenExpenses expenses=open_expenses.clone()/>
                     <section class="card finance-settlements" data-testid="finance-claims">
                         <h2>{move || tr!("finance-claims")}</h2>
-                        {detail.claims.iter().map(|claim| view! { <ClaimRow claim=claim.clone() payouts/> }).collect_view()}
+                        <ClaimGroup title=tr!("finance-claims-gbr") test_id="finance-claims-gbr" claims=gbr_claims payouts/>
+                        {(!member_claims.is_empty()).then(|| view! {
+                            <ClaimGroup title=tr!("finance-claims-members") test_id="finance-claims-members" claims=member_claims payouts/>
+                        })}
                         <div class="finance-form-actions">
                             <button class="btn btn-primary" type="button" data-testid="finance-save-payouts"
                                 disabled=move || pending.get()
@@ -185,6 +194,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                         <p class="finance-hint">{move || tr!("finance-fee-missing")}</p>
                         <p class="muted">{move || tr!("finance-settlement-later")}</p>
                     </section>
+                    <OpenExpenses expenses=open_expenses/>
                 }.into_any()
             }}
             <Show when=move || error.get().is_some()>
@@ -204,77 +214,5 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                 cancel_test_id="finance-cancel-delete"
             />
         </section>
-    }
-}
-
-#[component]
-fn ClaimRow(claim: GigClaim, payouts: RwSignal<Vec<(Uuid, String)>>) -> impl IntoView {
-    let member_id = claim.member_id;
-    let paid = Memo::new(move |_| {
-        payouts.with(|items| {
-            items
-                .iter()
-                .find(|(id, _)| *id == member_id)
-                .map(|(_, amount)| amount.clone())
-                .unwrap_or_default()
-        })
-    });
-    let open_cents = Memo::new({
-        let due_cents = claim.due_cents;
-        move |_| parse_money(&paid.get()).map(|paid_cents| due_cents - paid_cents)
-    });
-
-    view! {
-        <div class="finance-settlement" data-testid="finance-claim-row">
-            <h3>{claim.name}</h3>
-            {(claim.claim_cents != 0 || claim.carry_cents == 0).then(|| view! {
-                <p>
-                    <span>{move || tr!("finance-share-calculated")}</span>
-                    <strong>{money(claim.share_cents)}</strong>
-                </p>
-            })}
-            {(claim.carry_cents != 0).then(|| view! {
-                <p>
-                    <span>{move || tr!("finance-carry")}</span>
-                    <strong>{signed_money(claim.carry_cents)}</strong>
-                </p>
-            })}
-            {(claim.repayment_share_cents > 0).then(|| view! {
-                <p>
-                    <span>{move || tr!("finance-expenses")}</span>
-                    <strong>{signed_money(-claim.repayment_share_cents)}</strong>
-                </p>
-            })}
-            {(claim.reimbursement_cents > 0).then(|| view! {
-                <p>
-                    <span>{move || tr!("finance-reimbursement")}</span>
-                    <strong>{money(claim.reimbursement_cents)}</strong>
-                </p>
-            })}
-            <p class="finance-line-total">
-                <span>{move || tr!("finance-payout")}</span>
-                <strong data-testid="finance-payout-due">{money(claim.due_cents)}</strong>
-            </p>
-            <label class="finance-payout-paid">
-                <span>{move || tr!("finance-paid-out")}</span>
-                <input class="input" inputmode="decimal" data-testid="finance-payout-amount"
-                    prop:value=move || paid.get()
-                    on:input=move |event| {
-                        let value = event_target_value(&event);
-                        payouts.update(|items| {
-                            if let Some((_, amount)) = items.iter_mut().find(|(id, _)| *id == member_id) {
-                                *amount = value;
-                            }
-                        });
-                    }/>
-            </label>
-            {move || match open_cents.get() {
-                Some(0) => view! { <p class="finance-settled" data-testid="finance-payout-settled">{tr!("finance-payout-settled")}</p> }.into_any(),
-                Some(open) => view! {
-                    <p class="finance-hint" data-testid="finance-payout-open">{tr!("finance-payout-open", {"amount" => money(open)})}</p>
-                }.into_any(),
-                None => ().into_any(),
-            }}
-        </div>
     }
 }

@@ -1,0 +1,221 @@
+use super::finance_gig::{FinanceGigError, GigCostDraft, GigDraft};
+use super::finance_split::{member_take_cents, people_for};
+use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
+
+pub(super) async fn insert_current_partners(
+    transaction: &mut Transaction<'_, Postgres>,
+    gig_id: Uuid,
+) -> Result<(), FinanceGigError> {
+    let inserted = sqlx::query(
+        r#"
+        INSERT INTO finance_gig_participants (gig_id, member_id, is_partner)
+        SELECT $1, id, TRUE
+        FROM members
+        WHERE active = TRUE AND role IN ('admin', 'participant')
+        "#,
+    )
+    .bind(gig_id)
+    .execute(&mut **transaction)
+    .await?;
+    if inserted.rows_affected() == 0 {
+        Err(FinanceGigError::Invalid(
+            "A gig needs at least one GbR partner",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) async fn replace_member_shares(
+    transaction: &mut Transaction<'_, Postgres>,
+    gig_id: Uuid,
+    member_ids: &[Uuid],
+) -> Result<(), FinanceGigError> {
+    let existing = sqlx::query_scalar::<_, Uuid>(
+        "SELECT member_id FROM finance_gig_participants WHERE gig_id = $1 AND is_partner = FALSE",
+    )
+    .bind(gig_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    sqlx::query("DELETE FROM finance_gig_participants WHERE gig_id = $1 AND is_partner = FALSE")
+        .bind(gig_id)
+        .execute(&mut **transaction)
+        .await?;
+    for member_id in member_ids {
+        let allowed: bool = sqlx::query_scalar(
+            r#"
+            SELECT EXISTS(
+                SELECT 1 FROM members
+                WHERE id = $1 AND role = 'member' AND (active = TRUE OR $1 = ANY($2))
+            )
+            "#,
+        )
+        .bind(member_id)
+        .bind(&existing)
+        .fetch_one(&mut **transaction)
+        .await?;
+        if !allowed {
+            return Err(FinanceGigError::Invalid(
+                "Choose valid members for this gig",
+            ));
+        }
+        sqlx::query(
+            "INSERT INTO finance_gig_participants (gig_id, member_id, is_partner) VALUES ($1, $2, FALSE)",
+        )
+        .bind(gig_id)
+        .bind(member_id)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn replace_costs(
+    transaction: &mut Transaction<'_, Postgres>,
+    gig_id: Uuid,
+    costs: &[GigCostDraft],
+) -> Result<(), FinanceGigError> {
+    sqlx::query("DELETE FROM finance_gig_costs WHERE gig_id = $1")
+        .bind(gig_id)
+        .execute(&mut **transaction)
+        .await?;
+    for cost in costs {
+        if let Some(paid_by) = cost.paid_by {
+            ensure_person(transaction, paid_by).await?;
+        }
+        sqlx::query(
+            r#"
+            INSERT INTO finance_gig_costs (id, gig_id, description, amount_cents, paid_by)
+            VALUES ($1, $2, $3, $4, $5)
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(gig_id)
+        .bind(cost.description.trim())
+        .bind(cost.amount_cents)
+        .bind(cost.paid_by)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn replace_repayments(
+    transaction: &mut Transaction<'_, Postgres>,
+    gig_id: Uuid,
+    draft: &GigDraft,
+) -> Result<(), FinanceGigError> {
+    let mut expense_ids: Vec<Uuid> = draft
+        .repayments
+        .iter()
+        .map(|item| item.expense_id)
+        .collect();
+    expense_ids.sort();
+    expense_ids.dedup();
+    if expense_ids.len() != draft.repayments.len() {
+        return Err(FinanceGigError::Invalid(
+            "Each expense can be repaid only once per gig",
+        ));
+    }
+    if !expense_ids.is_empty() {
+        sqlx::query("SELECT id FROM finance_expenses WHERE id = ANY($1) ORDER BY id FOR UPDATE")
+            .bind(&expense_ids)
+            .fetch_all(&mut **transaction)
+            .await?;
+    }
+
+    sqlx::query("DELETE FROM finance_repayments WHERE gig_id = $1")
+        .bind(gig_id)
+        .execute(&mut **transaction)
+        .await?;
+
+    let Some(fee_cents) = draft.fee_cents else {
+        return Ok(());
+    };
+
+    let repayment_total: i64 = draft.repayments.iter().map(|item| item.amount_cents).sum();
+    let cost_total: i64 = draft.costs.iter().map(|cost| cost.amount_cents).sum();
+    let participants = sqlx::query_as::<_, (Uuid, String, bool)>(
+        r#"
+        SELECT p.member_id, m.name, p.is_partner
+        FROM finance_gig_participants p
+        JOIN members m ON m.id = p.member_id
+        WHERE p.gig_id = $1
+        "#,
+    )
+    .bind(gig_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let member_take = member_take_cents(
+        fee_cents,
+        &people_for(&participants, true),
+        &people_for(&participants, false),
+        cost_total,
+    )
+    .map_err(FinanceGigError::Invalid)?;
+    if repayment_total > fee_cents - cost_total - member_take {
+        return Err(FinanceGigError::Invalid(
+            "Repayments cannot be higher than the fee after costs",
+        ));
+    }
+
+    for repayment in &draft.repayments {
+        let open_cents: Option<i64> = sqlx::query_scalar(
+            r#"
+            SELECT (e.amount_cents - COALESCE(SUM(r.amount_cents), 0))::BIGINT
+            FROM finance_expenses e
+            LEFT JOIN finance_repayments r ON r.expense_id = e.id
+            WHERE e.id = $1
+            GROUP BY e.id
+            "#,
+        )
+        .bind(repayment.expense_id)
+        .fetch_optional(&mut **transaction)
+        .await?;
+        let Some(open_cents) = open_cents else {
+            return Err(FinanceGigError::Invalid("Choose an existing expense"));
+        };
+        if repayment.amount_cents > open_cents {
+            return Err(FinanceGigError::Invalid(
+                "A repayment cannot be higher than the open amount",
+            ));
+        }
+        sqlx::query(
+            "INSERT INTO finance_repayments (gig_id, expense_id, amount_cents) VALUES ($1, $2, $3)",
+        )
+        .bind(gig_id)
+        .bind(repayment.expense_id)
+        .bind(repayment.amount_cents)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn lock_gig(
+    transaction: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<(), FinanceGigError> {
+    let found: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM finance_gigs WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut **transaction)
+            .await?;
+    found.map(|_| ()).ok_or(FinanceGigError::NotFound)
+}
+
+async fn ensure_person(
+    transaction: &mut Transaction<'_, Postgres>,
+    member_id: Uuid,
+) -> Result<(), FinanceGigError> {
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM members WHERE id = $1)")
+        .bind(member_id)
+        .fetch_one(&mut **transaction)
+        .await?;
+    if exists {
+        Ok(())
+    } else {
+        Err(FinanceGigError::Invalid("Choose who paid this cost"))
+    }
+}

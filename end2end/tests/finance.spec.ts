@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   ADMIN_FILE,
   MEMBER_FILE,
@@ -12,7 +12,10 @@ import {
   createExpense,
   createGig,
   currentMemberId,
+  deleteGig,
   FINANCE_TEST_PREFIX,
+  gigDueCents,
+  payoutInput,
 } from "./finance-fixtures";
 
 const EXPENSE_CENTS = 8_000;
@@ -26,14 +29,10 @@ function entryName(kind: string, createdNames: string[]): string {
 }
 
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-async function dueInputValue(
-  row: ReturnType<Page["getByTestId"]>,
-): Promise<string> {
-  const text = await row.getByTestId("finance-payout-due").innerText();
-  return text.replace(/[^\d.,-]/g, "").replace(",", ".");
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 test.describe("Finance access", () => {
@@ -121,7 +120,19 @@ test.describe("GbR finances", () => {
         .getByTestId("finance-repayment-row")
         .filter({ hasText: expenseName }),
     ).toBeVisible();
+    await expect(page.getByTestId("finance-claims-gbr")).toBeVisible();
+    await expect(
+      page
+        .getByTestId("finance-gig-open-expense-row")
+        .filter({ hasText: expenseName }),
+    ).toContainText(/50[.,]00 €/);
     await page.getByTestId("finance-back").click();
+    await expect(
+      page
+        .getByTestId("finance-expense-row")
+        .filter({ hasText: expenseName })
+        .getByTestId("finance-open-hint"),
+    ).toContainText(/50[.,]00 €/);
     await expect(
       page
         .getByTestId("finance-gig-row")
@@ -158,10 +169,14 @@ test.describe("GbR finances", () => {
       .filter({ hasText: "Admin" });
     await participantClaim
       .getByTestId("finance-payout-amount")
-      .fill(await dueInputValue(participantClaim));
+      .fill(
+        payoutInput(
+          await gigDueCents(page.request, gigId, PARTICIPANT_USERNAME),
+        ),
+      );
     await adminClaim
       .getByTestId("finance-payout-amount")
-      .fill(await dueInputValue(adminClaim));
+      .fill(payoutInput(await gigDueCents(page.request, gigId, "Admin")));
     await page.getByTestId("finance-save-payouts").click();
     await expect(page.getByTestId("finance-save-payouts")).toBeEnabled();
     await reloadHydrated(page);
@@ -172,15 +187,15 @@ test.describe("GbR finances", () => {
       adminClaim.getByTestId("finance-payout-settled"),
     ).toBeVisible();
 
-    await page.getByTestId("finance-back").click();
-    const expenseRow = page
-      .getByTestId("finance-expense-row")
-      .filter({ hasText: expenseName });
-    await expect(expenseRow.getByTestId("finance-open-hint")).toContainText(
-      /50[.,]00 €/,
-    );
+    await gotoHydrated(page, "/finance");
+    await expect(
+      page
+        .getByTestId("finance-expense-row")
+        .filter({ hasText: expenseName })
+        .getByTestId("finance-open-hint"),
+    ).toContainText(/50[.,]00 €/);
 
-    await expenseRow.click();
+    await gotoHydrated(page, `/finance/expense/${expenseId}`);
     await expect(page.getByTestId("finance-progress-text")).toContainText(
       /30[.,]00 €/,
     );
@@ -189,18 +204,8 @@ test.describe("GbR finances", () => {
     );
     await expect(page.getByTestId("finance-delete-expense")).toBeDisabled();
 
-    await page.getByTestId("finance-back").click();
-    await page
-      .getByTestId("finance-gig-row")
-      .filter({ hasText: gigName })
-      .click();
-    await page.getByTestId("finance-delete-gig").click();
-    await page.getByTestId("finance-confirm-delete").click();
-    await expect(page.getByTestId("finance-page")).toBeVisible();
-    await page
-      .getByTestId("finance-expense-row")
-      .filter({ hasText: expenseName })
-      .click();
+    await deleteGig(page.request, gigId);
+    await reloadHydrated(page);
     await page.getByTestId("finance-delete-expense").click();
     await page.getByTestId("finance-confirm-delete").click();
     await expect(page.getByTestId("finance-page")).toBeVisible();
