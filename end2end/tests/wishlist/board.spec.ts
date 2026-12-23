@@ -269,10 +269,11 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     ).toContainText(/song/i);
 
     await gotoHydrated(page, "/wishlist");
-    await expect(async () => {
-      await page.getByTestId("filter-feedback-needed").click();
-      await expect(getSongRow(page, heavyCrossTitle)).toBeHidden();
-    }).toPass();
+    await expect(
+      getSongRow(page, heavyCrossTitle).getByTestId("wishlist-own-feedback"),
+    ).toBeVisible();
+    await page.getByTestId("filter-feedback-needed").click();
+    await expect(getSongRow(page, heavyCrossTitle)).toBeHidden();
 
     await page.getByTestId("filter-all-songs").click();
     await expect(getSongRow(page, heavyCrossTitle)).toBeVisible();
