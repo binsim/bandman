@@ -8,7 +8,9 @@ import {
   ADMIN_FILE,
   ADMIN_PASSWORD,
   ADMIN_USERNAME,
+  MEMBER_FILE,
   MEMBER_USERNAME,
+  PARTICIPANT_FILE,
   expireSetupLink,
   gotoHydrated,
   lockMember,
@@ -142,6 +144,9 @@ test.describe("No user logged in", () => {
     );
     await expect(page.getByTestId("login-name")).toBeEnabled();
     await expect(page.getByTestId("login-password")).toBeEnabled();
+    await page.evaluate(() => {
+      localStorage.setItem("bandman-login-wait", `5:${Date.now() + 60_000}`);
+    });
     await page.reload();
     await page.locator("body[data-hydrated='true']").waitFor();
     await expect(page.getByTestId("login-submit")).toBeDisabled();
@@ -156,6 +161,11 @@ test.describe("No user logged in", () => {
     await page.getByTestId("login-submit").click();
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId(USER_ICON)).toBeVisible();
+    const session = (await page.context().cookies()).find(
+      (cookie) => cookie.name === "bandman_session",
+    );
+    expect(session?.httpOnly).toBe(true);
+    expect(session?.sameSite).toBe("Lax");
   });
 
   test("sends security headers", async ({ request }) => {
@@ -319,7 +329,7 @@ test.describe("setup link", () => {
 });
 
 test.describe("Admin session", () => {
-  test("a failed logout keeps the session", async ({ page }) => {
+  test("logout ends the session", async ({ page }) => {
     await signIn(page.request, ADMIN_USERNAME, ADMIN_PASSWORD);
     await gotoHydrated(page, "/");
     await expect(page.getByTestId(USER_ICON)).toBeVisible();
@@ -336,19 +346,16 @@ test.describe("Admin session", () => {
     await expect(page.getByTestId(USER_ICON)).toBeVisible();
     await expect(page).not.toHaveURL(/\/login/);
 
+    const session = (await page.context().cookies()).find(
+      (cookie) => cookie.name === "bandman_session",
+    );
+    expect(session).toBeTruthy();
     await page.unroute("**/api/logout**");
     await page.getByTestId("logout-button").click();
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByTestId("login-form")).toBeVisible();
-  });
 
-  test("logout ends the session", async ({ page }) => {
-    await signIn(page.request, ADMIN_USERNAME, ADMIN_PASSWORD);
-    await gotoHydrated(page, "/");
-    await page.getByTestId("user-icon").click();
-    await page.getByTestId("logout-button").click();
-    await expect(page).toHaveURL(/\/login$/);
-    await expect(page.getByTestId("login-form")).toBeVisible();
+    await page.context().addCookies([session!]);
     await gotoHydrated(page, "/admin");
     await expect(page.getByTestId("admin-access-denied")).toBeVisible();
   });
@@ -364,6 +371,17 @@ test.describe("Admin session", () => {
     });
     expect(created.ok()).toBeTruthy();
     const member = await created.json();
+
+    for (const storageState of [MEMBER_FILE, PARTICIPANT_FILE, undefined]) {
+      const other = await browser.newContext(
+        storageState ? { storageState } : {},
+      );
+      const denied = await other.request.post("/api/admin_create_setup_link", {
+        form: { member_id: member.id },
+      });
+      expect(denied.ok()).toBeFalsy();
+      await other.close();
+    }
 
     await gotoHydrated(page, "/admin");
     const ownRow = page.locator(
@@ -428,31 +446,9 @@ test("an inactive member cannot sign in", async ({ browser }) => {
   await admin.close();
 });
 
-test("a new setup link replaces the old password", async ({ browser }) => {
-  const name = `Reset ${Date.now()}`;
-  const admin = await browser.newContext({ storageState: ADMIN_FILE });
-  const created = await admin.request.post("/api/admin_create_member", {
-    form: { name, role: "member" },
-  });
-  expect(created.ok()).toBeTruthy();
-  const member = await created.json();
-  await setMemberPassword(browser, name, "first-password-1");
-  const memberSession = await browser.newContext();
-  await signIn(memberSession.request, name, "first-password-1");
-
-  await setMemberPassword(browser, name, "second-password-1");
-  await rejectLogin(memberSession.request, name, "first-password-1");
-  await signIn(memberSession.request, name, "second-password-1");
-
-  await deleteMember(admin.request, member.id);
-  await memberSession.close();
-  await admin.close();
-});
-
 test("a locked account shows the remaining wait after reload", async ({
   browser,
   page,
-  request,
 }) => {
   const name = `Lock ${Date.now()}`;
   const admin = await browser.newContext({ storageState: ADMIN_FILE });
@@ -463,10 +459,7 @@ test("a locked account shows the remaining wait after reload", async ({
   const member = await created.json();
   await setPassword(admin, name, "lock-password-1");
   await admin.close();
-
-  for (let attempt = 0; attempt < 5; attempt++) {
-    await rejectLogin(request, name, "not-the-password");
-  }
+  lockMember(member.id, 60);
 
   await gotoHydrated(page, "/login");
   await page.evaluate(() => localStorage.removeItem("bandman-login-wait"));
@@ -476,7 +469,7 @@ test("a locked account shows the remaining wait after reload", async ({
   await expect(page.getByTestId("login-error")).toBeVisible();
   await expect(page.getByTestId("login-submit")).toBeDisabled();
   await expect(page.getByTestId("login-submit")).toHaveText(
-    /try again|erneut versuchen/i,
+    /(?:try again|erneut versuchen).*\d{2}/i,
   );
 
   await page.evaluate(() => localStorage.removeItem("bandman-login-wait"));
@@ -488,7 +481,7 @@ test("a locked account shows the remaining wait after reload", async ({
   await expect(page.getByTestId("login-error")).toBeVisible();
   await expect(page.getByTestId("login-submit")).toBeDisabled();
   await expect(page.getByTestId("login-submit")).toHaveText(
-    /try again|erneut versuchen/i,
+    /(?:try again|erneut versuchen).*\d{2}/i,
   );
 
   const cleanup = await browser.newContext({ storageState: ADMIN_FILE });

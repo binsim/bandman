@@ -100,6 +100,13 @@ lto = true
 codegen-units = 1
 panic = "abort"
 
+# Debug Argon2 makes every login wait on an unoptimized hash.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
+
 [package.metadata.leptos]
 output-name = "bandman"
 site-root = "target/site"
