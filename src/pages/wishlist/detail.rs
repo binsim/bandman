@@ -1,6 +1,9 @@
 use super::{
+    api::wishlist_move_to_program,
     api::{wishlist_create_medley, wishlist_list},
-    detail_chrome::{WishlistDiscussionPanel, WishlistPdfPanel, member_initial},
+    detail_chrome::{
+        MoveToProgramButton, WishlistDiscussionPanel, WishlistPdfPanel, member_initial,
+    },
     labels_panel::WishlistLabelsPanel,
     medley::WishlistSongPicker,
     medley_detail::{WishlistMedleyDetail, medley_error_message, medley_name_taken},
@@ -160,33 +163,36 @@ fn WishlistDetailLoaded(
                 .filter(|candidate| candidate.medley_id.is_none() && candidate.id != id)
                 .collect::<Vec<_>>()
         });
-        let create_medley = Callback::new(move |_| {
-            if medley_pending.get() {
-                return;
-            }
-            let ids = selected_ids.get();
-            let name = medley_name.get();
-            if medley_name_taken(&items.get_untracked(), &name, None) {
-                medley_error.set(Some(tr!("wishlist-duplicate-medley")));
-                return;
-            }
-            medley_pending.set(true);
-            medley_error.set(None);
-            let category_id = item
-                .get()
-                .song_category
-                .as_ref()
-                .map(|category| category.id);
+        let create_medley = Callback::new({
             let navigate = navigate.clone();
-            leptos::task::spawn_local(async move {
-                match wishlist_create_medley(ids, name, category_id).await {
-                    Ok(medley_id) => {
-                        navigate(&format!("/wishlist/medley/{medley_id}"), Default::default())
-                    }
-                    Err(message) => medley_error.set(Some(medley_error_message(message))),
+            move |_| {
+                if medley_pending.get() {
+                    return;
                 }
-                medley_pending.set(false);
-            });
+                let ids = selected_ids.get();
+                let name = medley_name.get();
+                if medley_name_taken(&items.get_untracked(), &name, None) {
+                    medley_error.set(Some(tr!("wishlist-duplicate-medley")));
+                    return;
+                }
+                medley_pending.set(true);
+                medley_error.set(None);
+                let category_id = item
+                    .get()
+                    .song_category
+                    .as_ref()
+                    .map(|category| category.id);
+                let navigate = navigate.clone();
+                leptos::task::spawn_local(async move {
+                    match wishlist_create_medley(ids, name, category_id).await {
+                        Ok(medley_id) => {
+                            navigate(&format!("/wishlist/medley/{medley_id}"), Default::default())
+                        }
+                        Err(message) => medley_error.set(Some(medley_error_message(message))),
+                    }
+                    medley_pending.set(false);
+                });
+            }
         });
         let on_labels_saved = on_updated;
         let save_labels = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
@@ -231,6 +237,26 @@ fn WishlistDetailLoaded(
         });
         let discussion_initial = member_initial(&member.name);
         let reviews_member = member.clone();
+        let move_pending = RwSignal::new(false);
+        let move_error = RwSignal::new(Option::<String>::None);
+        let move_to_program = Callback::new({
+            let navigate = navigate.clone();
+            move |_: ()| {
+                if move_pending.get_untracked() {
+                    return;
+                }
+                move_pending.set(true);
+                move_error.set(None);
+                let navigate = navigate.clone();
+                leptos::task::spawn_local(async move {
+                    match wishlist_move_to_program(id).await {
+                        Ok(()) => navigate("/", Default::default()),
+                        Err(message) => move_error.set(Some(message.to_string())),
+                    }
+                    move_pending.set(false);
+                });
+            }
+        });
         view! {
             <a class="wishlist-detail-back" href="/wishlist">{move || tr!("wishlist-back-to-board")}</a>
             <header class="wishlist-issue-heading">
@@ -331,6 +357,15 @@ fn WishlistDetailLoaded(
                         on_change=save_labels
                     />
                     <WishlistPdfPanel />
+                    <Show when=move || item.get().medley_id.is_none()>
+                        <MoveToProgramButton
+                            name=Signal::derive(move || item.get().title)
+                            is_medley=false
+                            on_confirm=move_to_program
+                            pending=move_pending
+                            error=move_error
+                        />
+                    </Show>
                     <Show when=move || can_edit>
                         <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
                             <button

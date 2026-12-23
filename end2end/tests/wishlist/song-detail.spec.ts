@@ -3,6 +3,7 @@ import { gotoHydrated, reloadHydrated } from "../helpers";
 import {
   baseURL,
   createSong as createSongThroughApi,
+  moveSongToCategory,
   testRunId,
   wishlistRoles,
   type CreatedSong,
@@ -12,7 +13,6 @@ import {
   chooseFeedback,
   feedbackMemberName,
   getSongRow,
-  moveWishlistItemToCategory,
   openSongDetails,
   toggleDetailLabel,
 } from "./ui";
@@ -21,13 +21,13 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
   const { role } = tools;
 
   test("Song metadata can be changed and cleared", async ({ page }) => {
-    const { categoryId, categoryName, labelIds, labelNames } = tools.fixtures();
+    const { categoryId, labelIds, labelNames } = tools.fixtures();
     const title = `Editable metadata ${role} ${testRunId}`;
-    await tools.createSong(page.request, { title });
+    const song = await tools.createSong(page.request, { title });
+    await moveSongToCategory(page.request, song.id, categoryId);
     await gotoHydrated(page, "/wishlist");
     const songline = getSongRow(page, title);
 
-    await moveWishlistItemToCategory(page, songline, categoryId, categoryName);
     await openSongDetails(page, songline);
     const labelsPanel = page.getByTestId("wishlist-song-labels-panel");
     await expect(labelsPanel).toBeVisible();
@@ -260,12 +260,16 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     const songLine = getSongRow(page, dummyTitle);
 
     const deleteButton = page.getByTestId("wishlist-delete");
+    const programButton = page.getByTestId("wishlist-move-to-program");
     const pdfPanel = page.getByTestId("wishlist-pdf-panel");
     const deleteBox = await deleteButton.boundingBox();
+    const programBox = await programButton.boundingBox();
     const pdfBox = await pdfPanel.boundingBox();
     expect(deleteBox).not.toBeNull();
+    expect(programBox).not.toBeNull();
     expect(pdfBox).not.toBeNull();
-    expect(deleteBox!.y).toBeGreaterThan(pdfBox!.y);
+    expect(programBox!.y).toBeGreaterThan(pdfBox!.y);
+    expect(deleteBox!.y).toBeGreaterThan(programBox!.y);
 
     await deleteButton.click();
     const deletePopup = page.getByTestId("delete-confirmation-popup");

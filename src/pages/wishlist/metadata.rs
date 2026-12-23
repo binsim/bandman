@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use leptos_fluent::tr;
 
 #[component]
-pub(super) fn SongMetadataBadges(assignment: Signal<SongMetadataAssignment>) -> impl IntoView {
+pub(crate) fn SongMetadataBadges(assignment: Signal<SongMetadataAssignment>) -> impl IntoView {
     view! {
         <Show when=move || !assignment.get().labels.is_empty()>
             <div class="wishlist-metadata-badges">

@@ -272,8 +272,13 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(
       getSongRow(page, heavyCrossTitle).getByTestId("wishlist-own-feedback"),
     ).toBeVisible();
-    await page.getByTestId("filter-feedback-needed").click();
-    await expect(getSongRow(page, heavyCrossTitle)).toBeHidden();
+    const needsFeedback = page.getByTestId("filter-feedback-needed");
+    await expect(async () => {
+      if ((await needsFeedback.getAttribute("aria-pressed")) !== "true") {
+        await needsFeedback.click();
+      }
+      await expect(getSongRow(page, heavyCrossTitle)).toBeHidden();
+    }).toPass();
 
     await page.getByTestId("filter-all-songs").click();
     await expect(getSongRow(page, heavyCrossTitle)).toBeVisible();

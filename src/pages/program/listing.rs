@@ -1,0 +1,304 @@
+use super::api::{program_create_round, program_save_layout};
+use super::drag::ENTRY_ATTR;
+use super::listing_drag::{dissolve_and_save, install_program_drag};
+use super::{
+    category::ProgramCategory,
+    drag::{ProgramDrag, ROUND_ATTR, category_selector},
+    layout::{
+        apply_drop, category_layout, category_round_ids, drop_empty_rounds, entry_category_id,
+        item_matches_entry, move_entry_by, move_round_to, place_entry,
+    },
+};
+use crate::models::{ProgramEntryRef, ProgramRound, WishlistItem};
+use crate::pages::list_reorder::{animate_reorder, item_tops};
+use leptos::prelude::*;
+use leptos_fluent::tr;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum PlaceTarget {
+    NoRound,
+    Round(uuid::Uuid),
+    NewRound,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ProgramEntryActions {
+    pub(super) move_entry: Callback<(ProgramEntryRef, i32)>,
+    pub(super) open_place: Callback<ProgramEntryRef>,
+    pub(super) place_entry: Callback<(ProgramEntryRef, PlaceTarget)>,
+}
+
+pub(super) fn create_round_with_entry(
+    items: RwSignal<Vec<WishlistItem>>,
+    rounds: RwSignal<Vec<ProgramRound>>,
+    category_id: Option<uuid::Uuid>,
+    entry: ProgramEntryRef,
+    save_category: Callback<Option<uuid::Uuid>>,
+    save_error: RwSignal<Option<String>>,
+    reload: Callback<()>,
+) {
+    let previous = item_tops(&category_selector(category_id), ENTRY_ATTR);
+    leptos::task::spawn_local(async move {
+        match program_create_round(category_id, None).await {
+            Ok(round) => {
+                let round_id = round.id;
+                rounds.update(|rounds| rounds.push(round));
+                items.update(|items| {
+                    apply_drop(
+                        items,
+                        &rounds.get_untracked(),
+                        category_id,
+                        entry,
+                        Some(round_id),
+                        0,
+                    );
+                });
+                commit_entry_change(items, rounds, category_id, previous, save_category);
+            }
+            Err(error) => {
+                save_error.set(Some(error.to_string()));
+                reload.run(());
+            }
+        }
+    });
+}
+
+fn commit_entry_change(
+    items: RwSignal<Vec<WishlistItem>>,
+    rounds: RwSignal<Vec<ProgramRound>>,
+    category_id: Option<uuid::Uuid>,
+    previous: Vec<(String, f64)>,
+    save_category: Callback<Option<uuid::Uuid>>,
+) {
+    rounds.update(|rounds| {
+        drop_empty_rounds(&items.get_untracked(), rounds, category_id);
+    });
+    animate_reorder(previous, None, ENTRY_ATTR);
+    save_category.run(category_id);
+}
+
+fn queued_category_save(
+    items: RwSignal<Vec<WishlistItem>>,
+    rounds: RwSignal<Vec<ProgramRound>>,
+    save_error: RwSignal<Option<String>>,
+    reload: Callback<()>,
+) -> Callback<Option<uuid::Uuid>> {
+    // Saves run one after another, each with the latest layout, so a fast second
+    // change cannot be overwritten by the response of an earlier save.
+    let save_running = StoredValue::new(false);
+    let save_queued = StoredValue::new(Vec::<Option<uuid::Uuid>>::new());
+    let save_category = StoredValue::new(None::<Callback<Option<uuid::Uuid>>>);
+    save_category.set_value(Some(Callback::new(
+        move |category_id: Option<uuid::Uuid>| {
+            if save_running.get_value() {
+                save_queued.update_value(|queued| {
+                    if !queued.contains(&category_id) {
+                        queued.push(category_id);
+                    }
+                });
+                return;
+            }
+            save_running.set_value(true);
+            let layout =
+                category_layout(&items.get_untracked(), &rounds.get_untracked(), category_id);
+            save_error.set(None);
+            leptos::task::spawn_local(async move {
+                if let Err(error) = program_save_layout(category_id, Some(layout)).await {
+                    save_error.set(Some(error.to_string()));
+                    reload.run(());
+                }
+                save_running.set_value(false);
+                let next = save_queued.get_value();
+                save_queued.set_value(Vec::new());
+                if let Some(save) = save_category.get_value() {
+                    for category_id in next {
+                        save.run(category_id);
+                    }
+                }
+            });
+        },
+    )));
+    Callback::new(move |category_id: Option<uuid::Uuid>| {
+        if let Some(save) = save_category.get_value() {
+            save.run(category_id);
+        }
+    })
+}
+
+#[component]
+pub(super) fn ProgramListing(
+    items: RwSignal<Vec<WishlistItem>>,
+    rounds: RwSignal<Vec<ProgramRound>>,
+    categories: Vec<crate::models::SongCategory>,
+    reload: Callback<()>,
+) -> impl IntoView {
+    let drag = RwSignal::new(Option::<ProgramDrag>::None);
+    provide_context(drag);
+    let suppress_round_edit = RwSignal::new(false);
+    provide_context(suppress_round_edit);
+    let save_error = RwSignal::new(Option::<String>::None);
+    let save_category = queued_category_save(items, rounds, save_error, reload);
+    install_program_drag(
+        drag,
+        items,
+        rounds,
+        suppress_round_edit,
+        save_category,
+        save_error,
+        reload,
+    );
+
+    let on_move_round = Callback::new(move |(round_id, delta): (uuid::Uuid, i32)| {
+        let mut category_id = None;
+        let mut moved = false;
+        let previous = rounds
+            .get_untracked()
+            .iter()
+            .find(|round| round.id == round_id)
+            .map(|round| item_tops(&category_selector(round.category_id), ROUND_ATTR))
+            .unwrap_or_default();
+        rounds.update(|rounds| {
+            let Some(round) = rounds.iter().find(|round| round.id == round_id) else {
+                return;
+            };
+            category_id = round.category_id;
+            let Some(index) = category_round_ids(rounds, category_id)
+                .iter()
+                .position(|id| *id == round_id)
+            else {
+                return;
+            };
+            let target = index as i32 + delta;
+            if target < 0 || target as usize >= category_round_ids(rounds, category_id).len() {
+                return;
+            }
+            move_round_to(rounds, round_id, target as usize);
+            moved = true;
+        });
+        if moved {
+            animate_reorder(previous, None, ROUND_ATTR);
+            save_category.run(category_id);
+        }
+    });
+    let on_dissolve_round = Callback::new(move |round_id: uuid::Uuid| {
+        let Some(category_id) = rounds
+            .get_untracked()
+            .iter()
+            .find(|round| round.id == round_id)
+            .map(|round| round.category_id)
+        else {
+            return;
+        };
+        dissolve_and_save(items, rounds, round_id, category_id, save_category);
+    });
+    let on_move_entry = Callback::new(move |(entry, delta): (ProgramEntryRef, i32)| {
+        let Some(category_id) = entry_category_id(&items.get_untracked(), entry) else {
+            return;
+        };
+        let previous = item_tops(&category_selector(category_id), ENTRY_ATTR);
+        let mut moved = false;
+        items.update(|items| {
+            moved = move_entry_by(items, &rounds.get_untracked(), entry, delta);
+        });
+        if moved {
+            commit_entry_change(items, rounds, category_id, previous, save_category);
+        }
+    });
+    let placing = RwSignal::new(None::<ProgramEntryRef>);
+    let on_place_entry = Callback::new(move |(entry, target): (ProgramEntryRef, PlaceTarget)| {
+        placing.set(None);
+        let Some(category_id) = entry_category_id(&items.get_untracked(), entry) else {
+            return;
+        };
+        match target {
+            PlaceTarget::NewRound => {
+                create_round_with_entry(
+                    items,
+                    rounds,
+                    category_id,
+                    entry,
+                    save_category,
+                    save_error,
+                    reload,
+                );
+            }
+            PlaceTarget::NoRound | PlaceTarget::Round(_) => {
+                let round_id = match target {
+                    PlaceTarget::Round(round_id) => Some(round_id),
+                    _ => None,
+                };
+                let previous = item_tops(&category_selector(category_id), ENTRY_ATTR);
+                let mut moved = false;
+                items.update(|items| {
+                    moved = place_entry(items, &rounds.get_untracked(), entry, round_id);
+                });
+                if moved {
+                    commit_entry_change(items, rounds, category_id, previous, save_category);
+                }
+            }
+        }
+    });
+    let on_open_place = Callback::new(move |entry: ProgramEntryRef| {
+        let Some(category_id) = entry_category_id(&items.get_untracked(), entry) else {
+            return;
+        };
+        let unassigned = items
+            .get_untracked()
+            .iter()
+            .any(|item| item_matches_entry(item, entry) && item.round_id.is_none());
+        let has_rounds = rounds
+            .get_untracked()
+            .iter()
+            .any(|round| round.category_id == category_id);
+        if unassigned && !has_rounds {
+            on_place_entry.run((entry, PlaceTarget::NewRound));
+        } else {
+            placing.set(Some(entry));
+        }
+    });
+    provide_context(ProgramEntryActions {
+        move_entry: on_move_entry,
+        open_place: on_open_place,
+        place_entry: on_place_entry,
+    });
+    provide_context(placing);
+
+    let mut groups: Vec<(Option<crate::models::SongCategory>, String)> = categories
+        .into_iter()
+        .map(|category| (Some(category.clone()), category.name))
+        .collect();
+    groups.push((None, tr!("wishlist-uncategorized")));
+
+    view! {
+        <Show when=move || save_error.get().is_some()>
+            <p class="form-error" role="alert">{move || save_error.get().unwrap_or_default()}</p>
+        </Show>
+        <section class="card wishlist-listing">
+            <Show when=move || items.get().is_empty()>
+                <p class="wishlist-empty" data-testid="program-empty">{move || tr!("program-empty")}</p>
+            </Show>
+            <super::entry::ProgramPlaceDialog items rounds/>
+            <div
+                class="wishlist-category-groups"
+                class:is-pointer-dragging=move || drag.get().is_some_and(|drag| drag.dragging)
+            >
+                {groups
+                    .into_iter()
+                    .map(|(category, name)| {
+                        let category_id = category.map(|category| category.id);
+                        view! {
+                            <ProgramCategory
+                                category_id
+                                name
+                                items
+                                rounds
+                                on_move_round
+                                on_dissolve_round
+                            />
+                        }
+                    })
+                    .collect_view()}
+            </div>
+        </section>
+    }
+}
