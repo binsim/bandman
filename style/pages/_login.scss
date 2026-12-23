@@ -23,3 +23,131 @@
   color: var(--color-text-muted);
   margin-bottom: var(--space-5);
 }
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+
+  .field-label {
+    display: block;
+    margin-bottom: var(--space-2);
+    font-weight: 500;
+  }
+}
+
+.login-password-field {
+  position: relative;
+
+  .input {
+    padding-right: 2.75rem;
+  }
+
+  .input::-ms-reveal {
+    display: none;
+  }
+}
+
+.login-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 0.35rem;
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  transform: translateY(-50%);
+  cursor: pointer;
+
+  svg {
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+
+  .eye-slash-hidden {
+    display: none;
+  }
+
+  &:hover {
+    color: var(--color-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+.login-help {
+  margin: var(--space-4) 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+
+.form-success {
+  color: var(--color-accent);
+  font-size: 0.9rem;
+}
+
+.password-strength {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.password-strength-bar {
+  height: 0.4rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--color-border);
+}
+
+.password-strength-fill {
+  display: block;
+  height: 100%;
+  width: 33%;
+  background: var(--color-danger);
+}
+
+.password-strength[data-level="fair"] .password-strength-fill {
+  width: 66%;
+  background: var(--color-warning);
+}
+
+.password-strength[data-level="strong"] .password-strength-fill {
+  width: 100%;
+  background: var(--color-success);
+}
+
+.password-strength-label {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.password-strength[data-level="weak"] .password-strength-label {
+  color: var(--color-danger);
+}
+
+.password-strength[data-level="fair"] .password-strength-label {
+  color: var(--color-warning);
+}
+
+.password-strength[data-level="strong"] .password-strength-label {
+  color: var(--color-success);
+}
+
+.password-strength-rules {
+  margin: 0;
+  padding-left: 1.1rem;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+}
+
+.password-strength-rules .met {
+  color: var(--color-success);
+}

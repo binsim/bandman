@@ -3,6 +3,11 @@ pub mod program;
 pub mod song_metadata;
 pub mod wishlist;
 
+#[cfg(feature = "ssr")]
+pub(crate) mod credentials;
+
+#[cfg(feature = "ssr")]
+pub use credentials::{BootstrapError, BootstrapStatus};
 pub use member::{Member, MemberRole};
 pub use program::{ProgramData, ProgramEntryRef, ProgramRound, ProgramRoundLayout};
 pub use song_metadata::{

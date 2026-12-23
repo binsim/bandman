@@ -21,17 +21,51 @@ home-lead = Manage wishes, rehearsal plans, and the live program — together.
 
 ## Login
 login-eyebrow = Bandman
-login-title = Who are you?
-login-lead = Pick your name to join the session. No password needed.
-login-name-label = Member
-login-placeholder = Select your name…
-login-submit = Continue
+login-title = Sign in
+login-lead = Sign in with your name and password.
+login-name-label = Name
+login-password-label = Password
+login-submit = Sign in
 login-submitting = Signing in…
-login-loading = Loading members…
-login-load-error = Could not load members. Is the database running?
-login-empty = No active members yet. Ask an admin to add someone.
-login-error-empty = Please choose your name.
-login-error-generic = Login failed. Try again.
+login-error-empty = Enter your name and password.
+login-error-generic = Name or password is incorrect. After several failed attempts, wait a moment.
+login-error-unavailable = Sign-in is not available right now. Try again later.
+login-wait = Try again in { $seconds } s
+login-show-password = Show password
+login-help = No password yet, or forgot it? Ask an admin for a setup link.
+
+## Setup link
+setup-title = Choose a password
+setup-loading = Checking link…
+setup-greeting = Hello { $name }, please choose a password.
+setup-password-label = New password
+setup-confirm-label = Repeat password
+setup-submit = Save password
+setup-submitting = Saving…
+setup-invalid = This setup link is invalid or has expired.
+setup-mismatch = The passwords do not match.
+setup-too-short = Use 10 to 128 characters.
+setup-error-generic = The password could not be saved. Try again.
+password-strength-weak = Weak
+password-strength-fair = Valid, but simple
+password-strength-strong = Good
+password-rule-length = 10 to 128 characters
+password-rule-strong-length = 15 or more characters
+password-rule-unique = 8 different characters
+
+## Account
+account-menu = Change password
+account-password-title = Change password
+account-password-lead = Your other sessions will be signed out.
+account-current-label = Current password
+account-new-label = New password
+account-confirm-label = Repeat new password
+account-password-submit = Change password
+account-password-submitting = Saving…
+account-password-success = Password changed. Other sessions were signed out.
+account-error-current = The current password is incorrect.
+account-error-locked = The current password is incorrect, or there were too many attempts. Try again in { $seconds } s.
+account-error-generic = The password could not be changed. Try again.
 
 ## Stubs
 stub-coming-soon = This page is not built yet.
@@ -79,6 +113,11 @@ admin-song-category-delete-title = Delete category?
 admin-song-label-delete-title = Delete label?
 admin-cancel = Cancel
 admin-error-role = Select a valid role.
+admin-setup-link = Setup link
+admin-setup-link-hint = This signs the member out everywhere and makes the current password invalid. Create the link only if you will send it to that member personally. It works once and expires after 48 hours.
+admin-setup-link-confirm = Create link
+admin-setup-link-copy = Copy
+admin-setup-link-copied = Copied
 admin-song-options-loading = Loading song categories and labels…
 admin-song-categories-title = Song categories
 admin-song-categories-description = Organize songs and medleys into categories on the wishlist.

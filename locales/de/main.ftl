@@ -21,17 +21,51 @@ home-lead = Wünsche, Probenpläne und das Live-Programm — gemeinsam.
 
 ## Login
 login-eyebrow = Bandman
-login-title = Wer bist du?
-login-lead = Wähle deinen Namen, um die Sitzung zu starten. Kein Passwort nötig.
-login-name-label = Mitglied
-login-placeholder = Namen wählen…
-login-submit = Weiter
+login-title = Anmelden
+login-lead = Melde dich mit deinem Namen und Passwort an.
+login-name-label = Name
+login-password-label = Passwort
+login-submit = Anmelden
 login-submitting = Anmeldung…
-login-loading = Mitglieder werden geladen…
-login-load-error = Mitglieder konnten nicht geladen werden. Läuft die Datenbank?
-login-empty = Noch keine aktiven Mitglieder. Bitte einen Admin bitten, jemanden anzulegen.
-login-error-empty = Bitte wähle deinen Namen.
-login-error-generic = Anmeldung fehlgeschlagen. Bitte erneut versuchen.
+login-error-empty = Bitte Name und Passwort eingeben.
+login-error-generic = Name oder Passwort falsch. Nach mehreren Fehlversuchen bitte kurz warten.
+login-error-unavailable = Anmeldung gerade nicht möglich. Bitte später erneut versuchen.
+login-wait = Erneut versuchen in { $seconds } s
+login-show-password = Passwort anzeigen
+login-help = Noch kein Passwort oder vergessen? Bitte einen Admin um einen Anmeldelink.
+
+## Setup link
+setup-title = Passwort festlegen
+setup-loading = Link wird geprüft…
+setup-greeting = Hallo { $name }, bitte lege ein Passwort fest.
+setup-password-label = Neues Passwort
+setup-confirm-label = Passwort wiederholen
+setup-submit = Passwort speichern
+setup-submitting = Speichern…
+setup-invalid = Dieser Anmeldelink ist ungültig oder abgelaufen.
+setup-mismatch = Die Passwörter stimmen nicht überein.
+setup-too-short = Das Passwort muss 10 bis 128 Zeichen lang sein.
+setup-error-generic = Das Passwort konnte nicht gespeichert werden. Bitte erneut versuchen.
+password-strength-weak = Unsicher
+password-strength-fair = Gültig, aber einfach
+password-strength-strong = Gut
+password-rule-length = 10 bis 128 Zeichen
+password-rule-strong-length = 15 oder mehr Zeichen
+password-rule-unique = 8 verschiedene Zeichen
+
+## Account
+account-menu = Passwort ändern
+account-password-title = Passwort ändern
+account-password-lead = Andere Anmeldungen werden danach beendet.
+account-current-label = Aktuelles Passwort
+account-new-label = Neues Passwort
+account-confirm-label = Neues Passwort wiederholen
+account-password-submit = Passwort ändern
+account-password-submitting = Speichern…
+account-password-success = Passwort geändert. Andere Anmeldungen wurden beendet.
+account-error-current = Das aktuelle Passwort ist falsch.
+account-error-locked = Aktuelles Passwort falsch oder zu viele Versuche. Bitte in { $seconds } s erneut versuchen.
+account-error-generic = Das Passwort konnte nicht geändert werden. Bitte erneut versuchen.
 
 ## Stubs
 stub-coming-soon = Diese Seite ist noch nicht gebaut.
@@ -79,6 +113,11 @@ admin-song-category-delete-title = Kategorie löschen?
 admin-song-label-delete-title = Label löschen?
 admin-cancel = Abbrechen
 admin-error-role = Wähle eine gültige Rolle.
+admin-setup-link = Anmeldelink
+admin-setup-link-hint = Das Mitglied wird überall abgemeldet, und das bisherige Passwort gilt nicht mehr. Erstelle den Link nur, wenn du ihn persönlich an dieses Mitglied schickst. Er gilt 48 Stunden und funktioniert nur einmal.
+admin-setup-link-confirm = Link erstellen
+admin-setup-link-copy = Kopieren
+admin-setup-link-copied = Kopiert
 admin-song-options-loading = Song-Kategorien und Labels werden geladen…
 admin-song-categories-title = Song-Kategorien
 admin-song-categories-description = Songs und Medleys in der Wunschliste organisieren.

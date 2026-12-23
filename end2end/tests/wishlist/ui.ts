@@ -38,13 +38,13 @@ export function feedbackMemberName(role: WishlistRole): string {
 
 export async function chooseFeedback(page: Page, value: string): Promise<void> {
   await page.getByTestId("wishlist-feedback-select").click();
-  await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.url().includes("/api/wishlist_set_feedback") && response.ok(),
-    ),
-    page.getByTestId(`wishlist-feedback-option-${value}`).click(),
-  ]);
+  const saved = page.waitForResponse(
+    (result) =>
+      result.url().includes("/api/wishlist_set_feedback") &&
+      result.request().method() === "POST",
+  );
+  await page.getByTestId(`wishlist-feedback-option-${value}`).click();
+  expect((await saved).ok()).toBeTruthy();
 }
 
 export async function openAddSongDialog(page: Page): Promise<void> {

@@ -269,6 +269,9 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     ).toContainText(/song/i);
 
     await gotoHydrated(page, "/wishlist");
+    await expect(
+      getSongRow(page, heavyCrossTitle).getByTestId("wishlist-own-feedback"),
+    ).toBeVisible();
     const needsFeedback = page.getByTestId("filter-feedback-needed");
     await expect(async () => {
       if ((await needsFeedback.getAttribute("aria-pressed")) !== "true") {

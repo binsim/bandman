@@ -30,7 +30,7 @@ pub fn ProgramPage() -> impl IntoView {
                         <section>
                             <h1>{tr!("nav-program")}</h1>
                             <p>{tr!("program-sign-in")}</p>
-                            <a class="btn btn-primary" href="/login">{move || tr!("nav-login")}</a>
+                            <a class="btn btn-primary" href=move || crate::auth::login_href("/")>{move || tr!("nav-login")}</a>
                         </section>
                     }.into_any(),
                 }}

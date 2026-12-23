@@ -1,11 +1,13 @@
 use crate::components::layout::AppShell;
 use crate::components::theme::{ThemeRoot, provide_theme};
 use crate::pages::{
+    account::ChangePasswordPage,
     admin::AdminPage,
     finance::FinancePage,
     login::LoginPage,
     plan::PlanPage,
     program::ProgramPage,
+    setup::SetupPage,
     wishlist::{WishlistMedleyDetailPage, WishlistPage, WishlistSongDetailPage},
 };
 use leptos::prelude::*;
@@ -29,12 +31,6 @@ pub fn shell(options: LeptosOptions) -> impl IntoView {
                 <HydrationScripts options/>
                 <MetaTags/>
                 <link rel="stylesheet" href=stylesheet_href/>
-                <link rel="preconnect" href="https://fonts.googleapis.com"/>
-                <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous"/>
-                <link
-                    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Sora:wght@500;600;700&display=swap"
-                    rel="stylesheet"
-                />
             </head>
             <body>
                 <App/>
@@ -90,6 +86,9 @@ pub fn App() -> impl IntoView {
                         }>
                             <Route path=StaticSegment("") view=ProgramPage/>
                             <Route path=StaticSegment("login") view=LoginPage/>
+                            <Route path=StaticSegment("setup") view=SetupPage/>
+                            <Route path=(StaticSegment("setup"), ParamSegment("token")) view=SetupPage/>
+                            <Route path=(StaticSegment("account"), StaticSegment("password")) view=ChangePasswordPage/>
                             <Route path=StaticSegment("wishlist") view=WishlistPage/>
                             <Route path=(StaticSegment("wishlist"), StaticSegment("song"), ParamSegment("id")) view=WishlistSongDetailPage/>
                             <Route path=(StaticSegment("wishlist"), StaticSegment("medley"), ParamSegment("id")) view=WishlistMedleyDetailPage/>

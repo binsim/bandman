@@ -1,3 +1,4 @@
+pub mod account;
 pub mod admin;
 pub(crate) mod drag_session;
 pub mod finance;
@@ -7,4 +8,5 @@ pub mod login;
 pub mod plan;
 pub(crate) mod pointer_drag;
 pub mod program;
+pub mod setup;
 pub mod wishlist;

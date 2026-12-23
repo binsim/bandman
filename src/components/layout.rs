@@ -91,12 +91,16 @@ fn Navigation(role: MemberRole, navigation_open: bool) -> impl IntoView {
 }
 #[component]
 fn LoginButton() -> impl IntoView {
-    let pathname = use_location().pathname;
+    let location = use_location();
 
     view! {
-        <Show when=move || pathname.get() != "/login">
+        <Show when=move || location.pathname.get() != "/login">
             <div class="user-icon-container">
-                <A href="/login" attr:class="btn btn-primary btn-sm" attr:data-testid="login-btn">
+                <A
+                    href=move || crate::auth::login_href(&location.pathname.get())
+                    attr:class="btn btn-primary btn-sm"
+                    attr:data-testid="login-btn"
+                >
                     {move || tr!("nav-login")}
                 </A>
             </div>
@@ -111,14 +115,16 @@ fn UserIcon(member: Member, menu_open: RwSignal<bool>, nav_open: RwSignal<bool>)
     let logout_action = Action::new(move |_| {
         let auth_revision = auth_revision;
         async move {
-            if logout().await.is_ok() {
+            let signed_out = logout().await.is_ok();
+            if signed_out {
                 auth_revision.update(|revision| *revision += 1);
             }
+            signed_out
         }
     });
 
     Effect::new(move |_| {
-        if logout_action.version().get() > 0 {
+        if logout_action.value().get() == Some(true) {
             leptos_router::hooks::use_navigate()("/login", Default::default());
         }
     });
@@ -136,6 +142,9 @@ fn UserIcon(member: Member, menu_open: RwSignal<bool>, nav_open: RwSignal<bool>)
             </section>
             <hr/>
             <section>
+            <A href="/account/password" attr:class="btn btn-ghost btn-sm" attr:data-testid="change-password-link">
+                {move || tr!("account-menu")}
+            </A>
             <button
                 type="button"
                 class="btn btn-ghost btn-sm"
