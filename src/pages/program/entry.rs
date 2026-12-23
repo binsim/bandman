@@ -1,7 +1,8 @@
 use super::{
+    category::ProgramEntryView,
     drag::{ProgramDrag, ProgramDragKind, entry_key, start_entry_drag},
-    layout::{entry_category, entry_round_id, entry_slot, item_matches_entry},
-    listing::{PlaceTarget, ProgramEntryActions, ProgramEntryView, category_entry_slots},
+    layout::{can_move_entry, category_rounds, entry_category, entry_round_id, item_matches_entry},
+    listing::{PlaceTarget, ProgramEntryActions},
 };
 use crate::{
     components::{
@@ -36,28 +37,7 @@ pub(super) fn ProgramEntryRow(
         }
     };
     let round_id = move || entry_round_id(&items.get(), entry);
-    let can_move = move |delta: i32| {
-        let items = items.get();
-        let rounds = rounds.get();
-        let Some((index, round_id)) = entry_slot(&items, &rounds, category_id, entry) else {
-            return false;
-        };
-        if round_id.is_none() {
-            return false;
-        }
-        let neighbour = if delta < 0 {
-            index.checked_sub(1)
-        } else {
-            Some(index + 1)
-        };
-        neighbour
-            .and_then(|next| {
-                category_entry_slots(&items, &rounds, category_id)
-                    .get(next)
-                    .copied()
-            })
-            .is_some_and(|(_, neighbour_round, _)| neighbour_round == round_id)
-    };
+    let can_move = move |delta: i32| can_move_entry(&items.get(), &rounds.get(), entry, delta);
 
     view! {
         <div
@@ -142,18 +122,17 @@ pub(super) fn ProgramPlaceDialog(
     let actions = expect_context::<ProgramEntryActions>();
     let close = move |_| placing.set(None);
     let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape" {
+        if event.key() == "Escape" && placing.get().is_some() {
             placing.set(None);
         }
     });
     on_cleanup(move || escape_listener.remove());
-
     let current_round = move || {
         placing
             .get()
             .and_then(|entry| entry_round_id(&items.get(), entry))
     };
-    let category_rounds = move || {
+    let rounds_in_category = move || {
         let Some(entry) = placing.get() else {
             return Vec::new();
         };
@@ -162,13 +141,7 @@ pub(super) fn ProgramPlaceDialog(
             .into_iter()
             .find(|item| item_matches_entry(item, entry))
             .and_then(|item| entry_category(&item));
-        let mut list: Vec<ProgramRound> = rounds
-            .get()
-            .into_iter()
-            .filter(|round| round.category_id == category_id)
-            .collect();
-        list.sort_by_key(|round| round.position);
-        list
+        category_rounds(&rounds.get(), category_id)
     };
 
     view! {
@@ -214,7 +187,7 @@ pub(super) fn ProgramPlaceDialog(
                             </button>
                         </Show>
                         <For
-                            each=category_rounds
+                            each=rounds_in_category
                             key=|round| round.id
                             children=move |round| {
                                 let round_id = round.id;

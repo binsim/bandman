@@ -207,15 +207,47 @@ impl<'r> FromRow<'r, PgRow> for WishlistItem {
     }
 }
 
-/// Songs that are still wishes: neither the song nor its medley is in the program.
 #[cfg(feature = "ssr")]
-pub(crate) const WISHLIST_ONLY: &str =
-    "item.program_position IS NULL AND medley.program_position IS NULL";
+const WISHLIST_SONGS_SQL: &str = "SELECT item.id, item.proposed_by, membership.medley_id, membership.position AS medley_position,
+                NULLIF(count(membership.wishlist_item_id) OVER (PARTITION BY membership.medley_id), 0) AS medley_size,
+                medley.created_by AS medley_created_by, medley_creator.name AS medley_created_by_name,
+                medley.name AS medley_name,
+                item_category.id AS song_category_id, item_category.name AS song_category_name,
+                medley_category.id AS medley_category_id, medley_category.name AS medley_category_name,
+                item.title, item.artist, item.link, item.tempo, item.musical_key,
+                item.link_title, item.targets, item.category, item.proposed_by_name, item.created_at,
+                COALESCE(medley.program_position, item.program_position) AS program_position,
+                COALESCE(medley.round_id, item.round_id) AS round_id
+            FROM wishlist_items AS item
+            LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
+            LEFT JOIN wishlist_medleys AS medley ON medley.id = membership.medley_id
+            LEFT JOIN members AS medley_creator ON medley_creator.id = medley.created_by
+            LEFT JOIN wishlist_categories AS item_category ON item_category.id = item.song_category_id
+            LEFT JOIN wishlist_categories AS medley_category ON medley_category.id = medley.song_category_id
+            WHERE item.program_position IS NULL AND medley.program_position IS NULL
+            ORDER BY COALESCE(lower(medley.name), lower(item.title)),
+                membership.position NULLS FIRST, lower(item.title), item.title";
 
-/// Songs that are in the program, either directly or through their medley.
 #[cfg(feature = "ssr")]
-pub(crate) const PROGRAM_ONLY: &str =
-    "(item.program_position IS NOT NULL OR medley.program_position IS NOT NULL)";
+const PROGRAM_SONGS_SQL: &str = "SELECT item.id, item.proposed_by, membership.medley_id, membership.position AS medley_position,
+                NULLIF(count(membership.wishlist_item_id) OVER (PARTITION BY membership.medley_id), 0) AS medley_size,
+                medley.created_by AS medley_created_by, medley_creator.name AS medley_created_by_name,
+                medley.name AS medley_name,
+                item_category.id AS song_category_id, item_category.name AS song_category_name,
+                medley_category.id AS medley_category_id, medley_category.name AS medley_category_name,
+                item.title, item.artist, item.link, item.tempo, item.musical_key,
+                item.link_title, item.targets, item.category, item.proposed_by_name, item.created_at,
+                COALESCE(medley.program_position, item.program_position) AS program_position,
+                COALESCE(medley.round_id, item.round_id) AS round_id
+            FROM wishlist_items AS item
+            LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
+            LEFT JOIN wishlist_medleys AS medley ON medley.id = membership.medley_id
+            LEFT JOIN members AS medley_creator ON medley_creator.id = medley.created_by
+            LEFT JOIN wishlist_categories AS item_category ON item_category.id = item.song_category_id
+            LEFT JOIN wishlist_categories AS medley_category ON medley_category.id = medley.song_category_id
+            WHERE item.program_position IS NOT NULL OR medley.program_position IS NOT NULL
+            ORDER BY COALESCE(medley.program_position, item.program_position),
+                membership.position NULLS FIRST, lower(item.title)";
 
 /// Rejects songs that are in the program. Used by actions that only exist on the wishlist.
 #[cfg(feature = "ssr")]
@@ -226,13 +258,13 @@ pub(crate) async fn ensure_items_in_wishlist<'e, E>(
 where
     E: sqlx::PgExecutor<'e>,
 {
-    // PROGRAM_ONLY is a constant defined above; no user input enters the SQL.
-    let in_program: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+    let in_program: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM wishlist_items AS item
             LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
             LEFT JOIN wishlist_medleys AS medley ON medley.id = membership.medley_id
-            WHERE item.id = ANY($1) AND {PROGRAM_ONLY})"
-    )))
+            WHERE item.id = ANY($1)
+              AND (item.program_position IS NOT NULL OR medley.program_position IS NOT NULL))",
+    )
     .bind(item_ids)
     .fetch_one(executor)
     .await?;
@@ -267,13 +299,7 @@ where
 #[cfg(feature = "ssr")]
 impl WishlistItem {
     pub async fn list(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
-        let mut items = Self::list_where(
-            pool,
-            WISHLIST_ONLY,
-            "COALESCE(lower(medley.name), lower(item.title)),
-                membership.position NULLS FIRST, lower(item.title), item.title",
-        )
-        .await?;
+        let mut items = Self::load_songs(pool, WISHLIST_SONGS_SQL).await?;
 
         let feedback = sqlx::query_as::<_, (Uuid, Uuid, String, String)>(
             r#"
@@ -305,38 +331,13 @@ impl WishlistItem {
         Ok(items)
     }
 
-    /// Loads songs matching `filter` (see `WISHLIST_ONLY` / `PROGRAM_ONLY`) with their
-    /// medley, category and label data. Feedback is left empty; `list` adds it.
-    pub(crate) async fn list_where(
-        pool: &PgPool,
-        filter: &str,
-        order: &str,
-    ) -> Result<Vec<Self>, WishlistError> {
-        // `filter` and `order` are constants from this crate; no user input enters the SQL.
-        let mut items = sqlx::query_as::<_, Self>(sqlx::AssertSqlSafe(format!(
-            r#"
-            SELECT item.id, item.proposed_by, membership.medley_id, membership.position AS medley_position,
-                NULLIF(count(membership.wishlist_item_id) OVER (PARTITION BY membership.medley_id), 0) AS medley_size,
-                medley.created_by AS medley_created_by, medley_creator.name AS medley_created_by_name,
-                medley.name AS medley_name,
-                item_category.id AS song_category_id, item_category.name AS song_category_name,
-                medley_category.id AS medley_category_id, medley_category.name AS medley_category_name,
-                item.title, item.artist, item.link, item.tempo, item.musical_key,
-                item.link_title, item.targets, item.category, item.proposed_by_name, item.created_at,
-                COALESCE(medley.program_position, item.program_position) AS program_position,
-                COALESCE(medley.round_id, item.round_id) AS round_id
-            FROM wishlist_items AS item
-            LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
-            LEFT JOIN wishlist_medleys AS medley ON medley.id = membership.medley_id
-            LEFT JOIN members AS medley_creator ON medley_creator.id = medley.created_by
-            LEFT JOIN wishlist_categories AS item_category ON item_category.id = item.song_category_id
-            LEFT JOIN wishlist_categories AS medley_category ON medley_category.id = medley.song_category_id
-            WHERE {filter}
-            ORDER BY {order}
-            "#,
-        )))
-        .fetch_all(pool)
-        .await?;
+    /// Program songs with medley, category and label data. Feedback stays empty.
+    pub(crate) async fn list_program(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
+        Self::load_songs(pool, PROGRAM_SONGS_SQL).await
+    }
+
+    async fn load_songs(pool: &PgPool, sql: &'static str) -> Result<Vec<Self>, WishlistError> {
+        let mut items = sqlx::query_as::<_, Self>(sql).fetch_all(pool).await?;
 
         let labels = sqlx::query_as::<_, (Uuid, Uuid, String, String)>(
             r#"

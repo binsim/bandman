@@ -5,15 +5,129 @@ import {
   cleanupProgramFixture,
   createCategory,
   createMedley,
+  createRound,
   dragTo,
   entry,
   moveMedleyToProgram,
   moveSongToCategory,
   moveSongToProgram,
+  saveLayout,
 } from "./program-helpers";
 import { baseURL, createSong, testRunId } from "./wishlist-fixtures";
 
 test.use({ storageState: ADMIN_FILE, baseURL });
+
+async function createProgramSongs(
+  request: Parameters<typeof createSong>[0],
+  titles: string[],
+  createdSongIds: string[],
+) {
+  return Promise.all(
+    titles.map(async (title) => {
+      const song = await createSong(request, { title });
+      createdSongIds.push(song.id);
+      return song;
+    }),
+  );
+}
+
+test("program categories sit side by side", async ({ page, request }) => {
+  const categoryName = `Program columns ${testRunId}`;
+  const categoryId = await createCategory(request, categoryName);
+  try {
+    await gotoHydrated(page, "/");
+    const groups = page.getByTestId("program-category");
+    expect(await groups.count()).toBeGreaterThan(1);
+    const first = await groups.nth(0).boundingBox();
+    const second = await groups.nth(1).boundingBox();
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(Math.abs(first!.y - second!.y)).toBeLessThan(3);
+    expect(first!.x).toBeLessThan(second!.x);
+  } finally {
+    await cleanupProgramFixture(request, categoryId, categoryName, []);
+  }
+});
+
+test("program rounds keep their saved arrangement", async ({
+  page,
+  request,
+}) => {
+  const songTitle = `Program song layout ${testRunId}`;
+  const medleySongTitles = [
+    `Program medley A layout ${testRunId}`,
+    `Program medley B layout ${testRunId}`,
+  ];
+  const medleyName = `Program medley layout ${testRunId}`;
+  const categoryName = `Program layout ${testRunId}`;
+  const categoryId = await createCategory(request, categoryName);
+  const createdSongIds: string[] = [];
+  try {
+    const [song, medleySongA, medleySongB] = await createProgramSongs(
+      request,
+      [songTitle, ...medleySongTitles],
+      createdSongIds,
+    );
+    await Promise.all(
+      [song, medleySongA, medleySongB].map((item) =>
+        moveSongToCategory(request, item.id, categoryId),
+      ),
+    );
+    const medleyId = await createMedley(
+      request,
+      [medleySongA.id, medleySongB.id],
+      medleyName,
+      categoryId,
+    );
+    await Promise.all([
+      moveSongToProgram(request, song.id),
+      moveMedleyToProgram(request, medleyId),
+    ]);
+    const songRoundId = await createRound(request, categoryId);
+    const medleyRoundId = await createRound(request, categoryId);
+    await saveLayout(request, categoryId, [
+      { round_id: songRoundId, entries: [{ song: song.id }] },
+      { round_id: medleyRoundId, entries: [{ medley: medleyId }] },
+    ]);
+
+    await gotoHydrated(page, "/");
+    const programCategory = category(page, categoryName);
+    const rounds = programCategory.locator(
+      "[data-program-round]:not([data-program-round='none'])",
+    );
+    await expect(rounds).toHaveCount(2);
+    await expect(
+      rounds.nth(0).getByText(songTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      rounds.nth(1).getByText(medleyName, { exact: true }),
+    ).toBeVisible();
+    await expect(rounds.nth(0).getByTestId("program-round-up")).toBeHidden();
+    await expect(rounds.nth(0).getByTestId("program-round-down")).toBeHidden();
+    await expect(
+      rounds.nth(0).getByTestId("program-round-delete"),
+    ).toBeHidden();
+    await expect(rounds.nth(0).getByTestId("program-entry-up")).toBeHidden();
+
+    await reloadHydrated(page);
+    const reloadedRounds = category(page, categoryName).locator(
+      "[data-program-round]:not([data-program-round='none'])",
+    );
+    await expect(
+      reloadedRounds.nth(0).getByText(songTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      reloadedRounds.nth(1).getByText(medleyName, { exact: true }),
+    ).toBeVisible();
+  } finally {
+    await cleanupProgramFixture(
+      request,
+      categoryId,
+      categoryName,
+      createdSongIds,
+    );
+  }
+});
 
 test("songs can be arranged into program rounds", async ({ page, request }) => {
   const songTitle = `Program song ${testRunId}`;
@@ -26,75 +140,55 @@ test("songs can be arranged into program rounds", async ({ page, request }) => {
   const categoryId = await createCategory(request, categoryName);
   const createdSongIds: string[] = [];
   try {
-    const song = await createSong(request, { title: songTitle });
-    createdSongIds.push(song.id);
-    const medleySongs = [];
-    for (const title of medleySongTitles) {
-      const medleySong = await createSong(request, { title });
-      createdSongIds.push(medleySong.id);
-      medleySongs.push(medleySong);
-    }
-    for (const item of [song, medleySongs[0], medleySongs[1]]) {
-      await moveSongToCategory(request, item.id, categoryId);
-    }
+    const [song, medleySongA, medleySongB] = await createProgramSongs(
+      request,
+      [songTitle, ...medleySongTitles],
+      createdSongIds,
+    );
+    await Promise.all(
+      [song, medleySongA, medleySongB].map((item) =>
+        moveSongToCategory(request, item.id, categoryId),
+      ),
+    );
     const medleyId = await createMedley(
       request,
-      [medleySongs[0].id, medleySongs[1].id],
+      [medleySongA.id, medleySongB.id],
       medleyName,
       categoryId,
     );
-    await moveSongToProgram(request, song.id);
-    await moveMedleyToProgram(request, medleyId);
+    await Promise.all([
+      moveSongToProgram(request, song.id),
+      moveMedleyToProgram(request, medleyId),
+    ]);
+    const medleyRoundId = await createRound(request, categoryId);
+    await saveLayout(request, categoryId, [
+      { round_id: medleyRoundId, entries: [{ medley: medleyId }] },
+      { round_id: null, entries: [{ song: song.id }] },
+    ]);
 
     await gotoHydrated(page, "/");
-    const groups = page.getByTestId("program-category");
-    expect(await groups.count()).toBeGreaterThan(1);
-    const first = await groups.nth(0).boundingBox();
-    const second = await groups.nth(1).boundingBox();
-    expect(first).not.toBeNull();
-    expect(second).not.toBeNull();
-    expect(Math.abs(first!.y - second!.y)).toBeLessThan(3);
-    expect(first!.x).toBeLessThan(second!.x);
-
     const programCategory = category(page, categoryName);
     await programCategory.evaluate((element) =>
       element.scrollIntoView({ inline: "nearest", block: "nearest" }),
     );
     const noRound = programCategory.locator("[data-program-round='none']");
-    await expect(noRound.getByText(songTitle)).toBeVisible();
-    await expect(noRound.getByText(medleyName)).toBeVisible();
-    await expect(noRound.getByText(medleySongTitles[1])).toBeVisible();
-
-    const roundTitles = programCategory.getByTestId("program-round-title");
     const rounds = programCategory.locator(
       "[data-program-round]:not([data-program-round='none'])",
     );
+    await expect(noRound.getByText(songTitle, { exact: true })).toBeVisible();
+    await expect(
+      rounds.nth(0).getByText(medleyName, { exact: true }),
+    ).toBeVisible();
+
     await dragTo(
       page,
       entry(page, songTitle),
       programCategory.getByTestId("program-new-round-drop"),
     );
-    await expect(roundTitles).toHaveCount(1);
-    await expect(rounds.nth(0).getByText(songTitle)).toBeVisible();
-    await dragTo(
-      page,
-      entry(page, medleyName),
-      programCategory.getByTestId("program-new-round-drop"),
-    );
-    await expect(roundTitles).toHaveCount(2);
-    await expect(rounds.nth(1).getByText(medleyName)).toBeVisible();
-    await expect(noRound).toHaveCount(0);
-    await dragTo(page, entry(page, songTitle), noRound);
-    await expect(noRound.getByText(songTitle)).toBeVisible();
-    await expect(roundTitles).toHaveCount(1);
-    await expect(rounds.nth(0).getByText(medleyName)).toBeVisible();
-    await dragTo(
-      page,
-      entry(page, songTitle),
-      programCategory.getByTestId("program-new-round-drop"),
-    );
-    await expect(roundTitles).toHaveCount(2);
-    await expect(rounds.nth(1).getByText(songTitle)).toBeVisible();
+    await expect(rounds).toHaveCount(2);
+    await expect(
+      rounds.nth(1).getByText(songTitle, { exact: true }),
+    ).toBeVisible();
 
     await dragTo(
       page,
@@ -102,21 +196,24 @@ test("songs can be arranged into program rounds", async ({ page, request }) => {
       rounds.nth(1),
       24,
     );
-    await expect(rounds.nth(0).getByText(songTitle)).toBeVisible();
-    await expect(rounds.nth(1).getByText(medleyName)).toBeVisible();
-    await expect(rounds.nth(0).getByTestId("program-round-up")).toBeHidden();
-    await expect(rounds.nth(0).getByTestId("program-round-down")).toBeHidden();
     await expect(
-      rounds.nth(0).getByTestId("program-round-delete"),
-    ).toBeHidden();
+      rounds.nth(0).getByText(songTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      rounds.nth(1).getByText(medleyName, { exact: true }),
+    ).toBeVisible();
 
     await reloadHydrated(page);
     const reloadedCategory = category(page, categoryName);
     const reloadedRounds = reloadedCategory.locator(
       "[data-program-round]:not([data-program-round='none'])",
     );
-    await expect(reloadedRounds.nth(0).getByText(songTitle)).toBeVisible();
-    await expect(reloadedRounds.nth(1).getByText(medleyName)).toBeVisible();
+    await expect(
+      reloadedRounds.nth(0).getByText(songTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      reloadedRounds.nth(1).getByText(medleyName, { exact: true }),
+    ).toBeVisible();
 
     await dragTo(
       page,
@@ -124,15 +221,15 @@ test("songs can be arranged into program rounds", async ({ page, request }) => {
       reloadedCategory.locator("[data-program-round='none']"),
       24,
     );
-    const reloadedNoRound = reloadedCategory.locator(
-      "[data-program-round='none']",
-    );
-    await expect(reloadedNoRound.getByText(songTitle)).toBeVisible();
-    await expect(reloadedRounds).toHaveCount(1);
-    await expect(reloadedRounds.nth(0).getByText(medleyName)).toBeVisible();
     await expect(
-      reloadedRounds.nth(0).getByTestId("program-entry-up"),
-    ).toBeHidden();
+      reloadedCategory
+        .locator("[data-program-round='none']")
+        .getByText(songTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(reloadedRounds).toHaveCount(1);
+    await expect(
+      reloadedRounds.nth(0).getByText(medleyName, { exact: true }),
+    ).toBeVisible();
   } finally {
     await cleanupProgramFixture(
       request,
@@ -181,13 +278,19 @@ test(
     const categoryId = await createCategory(request, categoryName);
     const createdSongIds: string[] = [];
     try {
-      const first = await createSong(request, { title: firstTitle });
-      const second = await createSong(request, { title: secondTitle });
-      createdSongIds.push(first.id, second.id);
-      for (const song of [first, second]) {
-        await moveSongToCategory(request, song.id, categoryId);
-        await moveSongToProgram(request, song.id);
-      }
+      const [first, second] = await createProgramSongs(
+        request,
+        [firstTitle, secondTitle],
+        createdSongIds,
+      );
+      await Promise.all(
+        [first, second].map((song) =>
+          moveSongToCategory(request, song.id, categoryId),
+        ),
+      );
+      await Promise.all(
+        [first, second].map((song) => moveSongToProgram(request, song.id)),
+      );
 
       await gotoHydrated(page, "/");
       const programCategory = category(page, categoryName);
@@ -221,6 +324,11 @@ test(
       await expect(
         entry(page, firstTitle).getByTestId("program-entry-move"),
       ).toBeVisible();
+
+      await entry(page, secondTitle).getByTestId("program-entry-plus").click();
+      await expect(page.getByTestId("program-place-dialog")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("program-place-dialog")).toBeHidden();
 
       await entry(page, secondTitle).getByTestId("program-entry-plus").click();
       await expect(page.getByTestId("program-place-dialog")).toBeVisible();

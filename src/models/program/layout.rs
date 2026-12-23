@@ -66,19 +66,7 @@ pub async fn delete_round(pool: &PgPool, round_id: Uuid) -> Result<(), ProgramEr
     .await?
     .ok_or(ProgramError::NotFound)?;
 
-    let offset: i32 = sqlx::query_scalar(
-        "SELECT COALESCE(MAX(program_position), -1) + 1 FROM (
-            SELECT program_position FROM wishlist_items
-            WHERE program_position IS NOT NULL AND round_id IS NULL
-                AND song_category_id IS NOT DISTINCT FROM $1
-            UNION ALL
-            SELECT program_position FROM wishlist_medleys
-            WHERE round_id IS NULL AND song_category_id IS NOT DISTINCT FROM $1
-         ) AS unassigned",
-    )
-    .bind(category_id)
-    .fetch_one(&mut *transaction)
-    .await?;
+    let offset = super::next_unassigned_position(&mut transaction, category_id).await?;
     // Shift first so the entries keep their order once ON DELETE SET NULL clears the round.
     for sql in [
         "UPDATE wishlist_items SET program_position = program_position + $1 WHERE round_id = $2",

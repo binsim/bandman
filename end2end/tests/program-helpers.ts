@@ -4,6 +4,9 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
+import { moveSongToCategory } from "./wishlist-fixtures";
+
+export { moveSongToCategory };
 
 export function category(page: Page, name: string) {
   return page
@@ -26,17 +29,6 @@ export async function createCategory(
   });
   expect(response.ok(), await response.text()).toBeTruthy();
   return ((await response.json()) as { id: string }).id;
-}
-
-export async function moveSongToCategory(
-  request: APIRequestContext,
-  itemId: string,
-  categoryId: string,
-): Promise<void> {
-  const moved = await request.post("/api/wishlist_move_category", {
-    form: { item_id: itemId, category_id: categoryId },
-  });
-  expect(moved.ok(), await moved.text()).toBeTruthy();
 }
 
 export async function createMedley(
@@ -73,6 +65,56 @@ export async function moveMedleyToProgram(
 ): Promise<void> {
   const response = await request.post("/api/wishlist_move_medley_to_program", {
     form: { medley_id: medleyId },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+}
+
+export type ProgramLayoutEntry = { song: string } | { medley: string };
+
+export type ProgramLayoutRound = {
+  round_id: string | null;
+  entries: ProgramLayoutEntry[];
+};
+
+export async function createRound(
+  request: APIRequestContext,
+  categoryId: string,
+): Promise<string> {
+  const response = await request.post("/api/program_create_round", {
+    form: { category_id: categoryId },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  return ((await response.json()) as { id: string }).id;
+}
+
+export async function saveLayout(
+  request: APIRequestContext,
+  categoryId: string,
+  rounds: ProgramLayoutRound[],
+): Promise<void> {
+  const body = new URLSearchParams();
+  body.set("category_id", categoryId);
+  rounds.forEach((round, roundIndex) => {
+    if (round.round_id) {
+      body.set(`rounds[${roundIndex}][round_id]`, round.round_id);
+    }
+    round.entries.forEach((entry, entryIndex) => {
+      if ("song" in entry) {
+        body.set(
+          `rounds[${roundIndex}][entries][${entryIndex}][Song]`,
+          entry.song,
+        );
+      } else {
+        body.set(
+          `rounds[${roundIndex}][entries][${entryIndex}][Medley]`,
+          entry.medley,
+        );
+      }
+    });
+  });
+  const response = await request.post("/api/program_save_layout", {
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    data: body.toString(),
   });
   expect(response.ok(), await response.text()).toBeTruthy();
 }

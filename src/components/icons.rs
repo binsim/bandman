@@ -1,7 +1,7 @@
 use leptos::prelude::*;
 
 #[component]
-pub fn EditIcon() -> impl IntoView {
+fn StrokeIcon(children: Children) -> impl IntoView {
     view! {
         <svg
             aria-hidden="true"
@@ -12,120 +12,81 @@ pub fn EditIcon() -> impl IntoView {
             stroke-linecap="round"
             stroke-linejoin="round"
         >
+            {children()}
+        </svg>
+    }
+}
+
+#[component]
+pub fn EditIcon() -> impl IntoView {
+    view! {
+        <StrokeIcon>
             <path d="M12 20h9"/>
             <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
-        </svg>
+        </StrokeIcon>
     }
 }
 
 #[component]
 pub fn LinkIcon() -> impl IntoView {
     view! {
-        <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-        >
+        <StrokeIcon>
             <path d="M14 5h5v5"/>
             <path d="M19 5 10 14"/>
             <path d="M17 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h5"/>
-        </svg>
+        </StrokeIcon>
     }
 }
 
 #[component]
 pub fn ChevronUpIcon() -> impl IntoView {
     view! {
-        <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-        >
+        <StrokeIcon>
             <path d="m6 15 6-6 6 6"/>
-        </svg>
+        </StrokeIcon>
     }
 }
 
 #[component]
 pub fn ChevronDownIcon() -> impl IntoView {
     view! {
-        <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-        >
+        <StrokeIcon>
             <path d="m6 9 6 6 6-6"/>
-        </svg>
+        </StrokeIcon>
     }
 }
 
 #[component]
 pub fn MoveIcon() -> impl IntoView {
     view! {
-        <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-        >
+        <StrokeIcon>
             <path d="M8 7 4 12l4 5"/>
             <path d="m16 7 4 5-4 5"/>
             <path d="M4 12h16"/>
-        </svg>
+        </StrokeIcon>
     }
 }
 
 #[component]
 pub fn PlusIcon() -> impl IntoView {
     view! {
-        <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-        >
+        <StrokeIcon>
             <path d="M12 5v14"/>
             <path d="M5 12h14"/>
-        </svg>
+        </StrokeIcon>
     }
 }
 
 #[component]
 pub fn TrashIcon() -> impl IntoView {
     view! {
-        <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-        >
+        <StrokeIcon>
             <path d="M3 6h18"/>
             <path d="M8 6V4h8v2"/>
             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
             <path d="M10 11v6"/>
             <path d="M14 11v6"/>
-        </svg>
+        </StrokeIcon>
     }
 }
 

@@ -222,9 +222,10 @@ export async function deleteWishlistFixtures(
     storageState: ADMIN_FILE,
   });
   try {
-    const wishlist = await wishlistList(adminContext.request);
-    const programResponse =
-      await adminContext.request.post("/api/program_list");
+    const [wishlist, programResponse] = await Promise.all([
+      wishlistList(adminContext.request),
+      adminContext.request.post("/api/program_list"),
+    ]);
     if (!programResponse.ok()) {
       throw new Error(
         `Could not list program: ${await programResponse.text()}`,

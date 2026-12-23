@@ -10,7 +10,7 @@ use super::song_metadata::SongCategory;
 use super::wishlist::WishlistItem;
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ssr")]
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 #[cfg(feature = "ssr")]
@@ -83,13 +83,7 @@ impl FromRow<'_, sqlx::postgres::PgRow> for ProgramRound {
 
 #[cfg(feature = "ssr")]
 pub async fn list(pool: &PgPool) -> Result<(Vec<WishlistItem>, Vec<ProgramRound>), ProgramError> {
-    let items = WishlistItem::list_where(
-        pool,
-        super::wishlist::PROGRAM_ONLY,
-        "COALESCE(medley.program_position, item.program_position),
-            membership.position NULLS FIRST, lower(item.title)",
-    )
-    .await?;
+    let items = WishlistItem::list_program(pool).await?;
     let rounds = list_rounds(pool).await?;
     Ok((items, rounds))
 }
@@ -101,6 +95,27 @@ pub async fn list_rounds(pool: &PgPool) -> Result<Vec<ProgramRound>, ProgramErro
          ORDER BY position, created_at",
     )
     .fetch_all(pool)
+    .await?)
+}
+
+/// Next free position in the "no round" area of a category.
+#[cfg(feature = "ssr")]
+pub(crate) async fn next_unassigned_position(
+    connection: &mut PgConnection,
+    category_id: Option<Uuid>,
+) -> Result<i32, ProgramError> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(MAX(program_position), -1) + 1 FROM (
+            SELECT program_position, song_category_id FROM wishlist_items
+            WHERE program_position IS NOT NULL AND round_id IS NULL
+            UNION ALL
+            SELECT program_position, song_category_id FROM wishlist_medleys
+            WHERE round_id IS NULL
+         ) AS unassigned
+         WHERE song_category_id IS NOT DISTINCT FROM $1",
+    )
+    .bind(category_id)
+    .fetch_one(connection)
     .await?)
 }
 

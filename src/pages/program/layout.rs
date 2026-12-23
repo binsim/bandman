@@ -73,13 +73,8 @@ pub(super) fn category_layout(
     category_id: Option<uuid::Uuid>,
 ) -> Vec<ProgramRoundLayout> {
     let entries = category_entries(items, category_id);
-    let mut category_rounds: Vec<&ProgramRound> = rounds
-        .iter()
-        .filter(|round| round.category_id == category_id)
-        .collect();
-    category_rounds.sort_by_key(|round| round.position);
-    category_rounds
-        .iter()
+    category_rounds(rounds, category_id)
+        .into_iter()
         .map(|round| Some(round.id))
         .chain(std::iter::once(None))
         .map(|round_id| ProgramRoundLayout {
@@ -93,16 +88,27 @@ pub(super) fn category_layout(
         .collect()
 }
 
+pub(super) fn category_rounds(
+    rounds: &[ProgramRound],
+    category_id: Option<uuid::Uuid>,
+) -> Vec<ProgramRound> {
+    let mut list: Vec<ProgramRound> = rounds
+        .iter()
+        .filter(|round| round.category_id == category_id)
+        .cloned()
+        .collect();
+    list.sort_by_key(|round| round.position);
+    list
+}
+
 pub(super) fn category_round_ids(
     rounds: &[ProgramRound],
     category_id: Option<uuid::Uuid>,
 ) -> Vec<uuid::Uuid> {
-    let mut list: Vec<&ProgramRound> = rounds
-        .iter()
-        .filter(|round| round.category_id == category_id)
-        .collect();
-    list.sort_by_key(|round| round.position);
-    list.iter().map(|round| round.id).collect()
+    category_rounds(rounds, category_id)
+        .into_iter()
+        .map(|round| round.id)
+        .collect()
 }
 
 fn apply_round_order(rounds: &mut [ProgramRound], ordered: &[uuid::Uuid]) {
@@ -146,7 +152,6 @@ pub(super) fn drop_empty_rounds(
 }
 
 /// Moves every entry of `round_id` to "no round" and removes the round.
-#[cfg(any(test, feature = "hydrate"))]
 pub(super) fn dissolve_round(
     items: &mut [WishlistItem],
     rounds: &mut Vec<ProgramRound>,
@@ -194,17 +199,14 @@ pub(super) fn category_entry_slots(
         .collect()
 }
 
-pub(super) fn entry_slot(
+pub(super) fn can_move_entry(
     items: &[WishlistItem],
     rounds: &[ProgramRound],
-    category_id: Option<uuid::Uuid>,
     entry: ProgramEntryRef,
-) -> Option<(usize, Option<uuid::Uuid>)> {
-    category_entry_slots(items, rounds, category_id)
-        .into_iter()
-        .enumerate()
-        .find(|(_, (current, _, _))| *current == entry)
-        .map(|(index, (_, round_id, _))| (index, round_id))
+    delta: i32,
+) -> bool {
+    let mut next = items.to_vec();
+    move_entry_by(&mut next, rounds, entry, delta)
 }
 
 /// Moves `entry` one step up or down inside its current round.
@@ -299,106 +301,5 @@ pub(super) fn apply_drop(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::models::WishlistCategory;
-
-    fn song(id: u128, position: i32, round_id: Option<uuid::Uuid>) -> WishlistItem {
-        WishlistItem {
-            id: uuid::Uuid::from_u128(id),
-            proposed_by_id: None,
-            medley_id: None,
-            medley_position: None,
-            medley_size: None,
-            medley_created_by_id: None,
-            medley_created_by: None,
-            medley_name: None,
-            title: format!("Song {id}"),
-            artist: None,
-            link: None,
-            link_title: None,
-            tempo: None,
-            musical_key: None,
-            targets: Vec::new(),
-            category: WishlistCategory::Song,
-            song_category: None,
-            labels: Vec::new(),
-            medley_category: None,
-            medley_labels: Vec::new(),
-            feedback: Vec::new(),
-            proposed_by: String::new(),
-            created_at: chrono::Utc::now(),
-            program_position: Some(position),
-            round_id,
-        }
-    }
-
-    fn round(id: u128, position: i32) -> ProgramRound {
-        ProgramRound {
-            id: uuid::Uuid::from_u128(id),
-            category_id: None,
-            name: None,
-            position,
-        }
-    }
-
-    fn song_entry(id: u128) -> ProgramEntryRef {
-        ProgramEntryRef::Song(uuid::Uuid::from_u128(id))
-    }
-
-    #[test]
-    fn drop_moves_a_song_into_a_round() {
-        let round_id = uuid::Uuid::from_u128(10);
-        let mut items = vec![song(1, 0, None), song(2, 1, None)];
-        let rounds = vec![round(10, 0)];
-
-        apply_drop(&mut items, &rounds, None, song_entry(1), Some(round_id), 0);
-
-        assert_eq!(items[0].round_id, Some(round_id));
-        assert_eq!(items[0].program_position, Some(0));
-        assert_eq!(items[1].round_id, None);
-        assert_eq!(
-            category_layout(&items, &rounds, None)[0].entries,
-            vec![song_entry(1)]
-        );
-    }
-
-    #[test]
-    fn empty_round_is_removed_after_its_last_song_leaves() {
-        let round_id = uuid::Uuid::from_u128(10);
-        let mut items = vec![song(1, 0, Some(round_id))];
-        let mut rounds = vec![round(10, 0)];
-
-        apply_drop(&mut items, &rounds, None, song_entry(1), None, 0);
-        drop_empty_rounds(&items, &mut rounds, None);
-
-        assert!(rounds.is_empty());
-        assert_eq!(items[0].round_id, None);
-    }
-
-    #[test]
-    fn dissolving_a_round_appends_its_songs_to_no_round() {
-        let round_id = uuid::Uuid::from_u128(10);
-        let mut items = vec![song(1, 0, None), song(2, 0, Some(round_id))];
-        let mut rounds = vec![round(10, 0)];
-
-        dissolve_round(&mut items, &mut rounds, round_id, None);
-
-        assert!(rounds.is_empty());
-        assert_eq!(items[0].program_position, Some(0));
-        assert_eq!(items[1].round_id, None);
-        assert_eq!(items[1].program_position, Some(1));
-    }
-
-    #[test]
-    fn songs_can_swap_order_inside_a_round() {
-        let round_id = uuid::Uuid::from_u128(10);
-        let mut items = vec![song(1, 0, Some(round_id)), song(2, 1, Some(round_id))];
-        let rounds = vec![round(10, 0)];
-
-        assert!(move_entry_by(&mut items, &rounds, song_entry(1), 1));
-        assert_eq!(items[0].program_position, Some(1));
-        assert_eq!(items[1].program_position, Some(0));
-        assert!(!move_entry_by(&mut items, &rounds, song_entry(2), -1));
-    }
-}
+#[path = "layout_tests.rs"]
+mod tests;
