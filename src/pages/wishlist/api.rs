@@ -146,6 +146,26 @@ pub(super) async fn wishlist_rename_medley(
         .map_err(|error| ServerFnError::new(error.to_string()))
 }
 
+#[server(WishlistMoveToProgram, "/api")]
+pub(super) async fn wishlist_move_to_program(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    crate::models::program::move_song(&pool, item_id)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(WishlistMoveMedleyToProgram, "/api")]
+pub(super) async fn wishlist_move_medley_to_program(
+    medley_id: uuid::Uuid,
+) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    crate::models::program::move_medley(&pool, medley_id)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
 #[server(WishlistUpdateMedleyLabels, "/api")]
 pub(super) async fn wishlist_update_medley_labels(
     medley_id: uuid::Uuid,

@@ -52,3 +52,10 @@ docker compose up -d
 Before publishing, replace the development database credentials and `SESSION_SECRET` in
 `.env` with secure values. PostgreSQL is bound to localhost; it is available to the app
 over Docker's internal network.
+
+## TODO
+
+- [ ] Program page: live sync of the current song. When a member switches the current
+  song, all connected members switch too (WebSocket).
+- [ ] Program page: PDF upload per member and song.
+- [ ] Program page: edit song details directly in the program.

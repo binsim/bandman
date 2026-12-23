@@ -7,7 +7,7 @@ Each subdirectory is one app route. Stub UIs exist so routing and nav work; impl
 | [home](home/)         | `/`         | Minimal               |
 | [login](login/)       | `/login`    | **Done** (foundation) |
 | [wishlist](wishlist/) | `/wishlist` | Planned               |
-| [program](program/)   | `/program`  | Planned               |
+| [program](program/)   | `/`         | Step 1 done           |
 | [plan](plan/)         | `/plan`     | Planned               |
 | [finance](finance/)   | `/finance`  | Deferred              |
 | [admin](admin/)       | `/admin`    | Planned               |

@@ -1,14 +1,15 @@
 mod add_dialog;
 mod api;
+pub(crate) mod cards;
 mod detail;
 mod detail_chrome;
-mod grouping;
+pub(crate) mod grouping;
 mod labels_panel;
 mod listing;
 mod medley;
 mod medley_detail;
 mod medley_song_drag;
-mod metadata;
+pub(crate) mod metadata;
 mod modify_song;
 mod page;
 mod song_category;

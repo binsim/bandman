@@ -45,13 +45,13 @@ export function medleySongTitleFor(role: WishlistRole, index: number): string {
 }
 
 export const testSongTitlePattern =
-  /^(?:Heavy Cross .+|Medley Song (?:Member|Participant|Admin) .+|TestSong (?:Member|Participant|Admin) .+|Metadata song (?:Member|Participant|Admin) .+|Column song (?:Member|Participant|Admin) .+|Existing category song (?:Member|Participant|Admin) .+|Editable metadata (?:Member|Participant|Admin) .+|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) .+|Medley source (?:Member|Participant|Admin) .+|Medley addition (?:Member|Participant|Admin) .+|Uncategorized group (?:Member|Participant|Admin) .+|Dummy Title (?:Member|Participant|Admin) .+|Detail title (?:Member|Participant|Admin) .+|Detail info (?:Member|Participant|Admin) .+|Detail field (?:Member|Participant|Admin) .+|Detail feedback (?:Member|Participant|Admin) .+|Detail delete (?:Member|Participant|Admin) .+|Detail category (?:Member|Participant|Admin) .+|Medley candidate (?:Member|Participant|Admin) .+|Medley edit candidate (?:Member|Participant|Admin) .+|Detail viewport .+|Move menu .+|Drag move .+|Mobile drag .+|Medley created song (?:Member|Participant|Admin) .+)$/;
+  /^(?:Heavy Cross .+|Medley Song (?:Member|Participant|Admin) .+|TestSong (?:Member|Participant|Admin) .+|Metadata song (?:Member|Participant|Admin) .+|Column song (?:Member|Participant|Admin) .+|Existing category song (?:Member|Participant|Admin) .+|Editable metadata (?:Member|Participant|Admin) .+|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) .+|Medley source (?:Member|Participant|Admin) .+|Medley addition (?:Member|Participant|Admin) .+|Uncategorized group (?:Member|Participant|Admin) .+|Dummy Title (?:Member|Participant|Admin) .+|Detail title (?:Member|Participant|Admin) .+|Detail info (?:Member|Participant|Admin) .+|Detail field (?:Member|Participant|Admin) .+|Detail feedback (?:Member|Participant|Admin) .+|Detail delete (?:Member|Participant|Admin) .+|Detail category (?:Member|Participant|Admin) .+|Medley candidate (?:Member|Participant|Admin) .+|Medley edit candidate (?:Member|Participant|Admin) .+|Detail viewport .+|Move menu .+|Drag move .+|Mobile drag .+|Medley created song (?:Member|Participant|Admin) .+|Program song (?:mobile )?\d{13}b?|Program medley [AB] \d{13})$/;
 
 export const testMedleyNamePattern =
-  /^(?:(?:Test Medley|Edit Medley|Details medley) (?:Member|Participant|Admin) .+|A medley title that should wrap safely within its column .+)$/;
+  /^(?:(?:Test Medley|Edit Medley|Details medley) (?:Member|Participant|Admin) .+|A medley title that should wrap safely within its column .+|Program medley \d{13})$/;
 
 const testCategoryNamePattern =
-  /^(?:Party (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|Party \d{13})$/;
+  /^(?:Party (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|Party \d{13}|Program (?:mobile )?\d{13})$/;
 
 const testLabelNamePattern =
   /^(?:(?:Short|Zed) (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|(?:Short|Two guitars) \d{13})$/;
@@ -206,25 +206,45 @@ export async function ensureAllRoleFixtures(
   return fixtures;
 }
 
+type CleanupSong = {
+  id: string;
+  title: string;
+  medley_id: string | null;
+  medley_name: string | null;
+};
+
+async function listCleanupSongs(
+  request: APIRequestContext,
+): Promise<CleanupSong[]> {
+  const wishlistResponse = await request.post("/api/wishlist_list");
+  if (!wishlistResponse.ok()) {
+    throw new Error(
+      `Could not list wishlist for cleanup: ${await wishlistResponse.text()}`,
+    );
+  }
+  const programResponse = await request.post("/api/program_list");
+  if (!programResponse.ok()) {
+    throw new Error(
+      `Could not list program for cleanup: ${await programResponse.text()}`,
+    );
+  }
+  const wishlistItems = (
+    (await wishlistResponse.json()) as { items: CleanupSong[] }
+  ).items;
+  const programItems = (
+    (await programResponse.json()) as { items: CleanupSong[] }
+  ).items;
+  const songs = new Map<string, CleanupSong>();
+  for (const item of [...wishlistItems, ...programItems]) {
+    songs.set(item.id, item);
+  }
+  return [...songs.values()];
+}
+
 export async function cleanupWishlistTestData(
   request: APIRequestContext,
 ): Promise<void> {
-  const response = await request.post("/api/wishlist_list");
-  if (!response.ok()) {
-    throw new Error(
-      `Could not list wishlist for cleanup: ${await response.text()}`,
-    );
-  }
-  const items = (
-    (await response.json()) as {
-      items: {
-        id: string;
-        title: string;
-        medley_id: string | null;
-        medley_name: string | null;
-      }[];
-    }
-  ).items;
+  const items = await listCleanupSongs(request);
 
   const medleyIds = new Set(
     items
@@ -236,42 +256,54 @@ export async function cleanupWishlistTestData(
       )
       .map((item) => item.medley_id as string),
   );
-  await Promise.all(
-    [...medleyIds].map(async (medleyId) => {
-      const disband = await request.post("/api/wishlist_disband_medley", {
-        form: { medley_id: medleyId },
-      });
-      if (!disband.ok()) {
-        throw new Error(
-          `Could not disband test medley ${medleyId}: ${await disband.text()}`,
-        );
-      }
-    }),
-  );
-
-  const refreshed = await request.post("/api/wishlist_list");
-  if (!refreshed.ok()) {
+  const programResponse = await request.post("/api/program_list");
+  if (!programResponse.ok()) {
     throw new Error(
-      `Could not list songs after medley cleanup: ${await refreshed.text()}`,
+      `Could not list program for cleanup: ${await programResponse.text()}`,
     );
   }
-  const remaining = (
-    (await refreshed.json()) as { items: { id: string; title: string }[] }
-  ).items;
+  const program = (await programResponse.json()) as {
+    items: CleanupSong[];
+    rounds: { id: string; category_id: string | null }[];
+    categories: { id: string; name: string }[];
+  };
+  const programMedleyIds = new Set(
+    program.items
+      .filter(
+        (item) =>
+          item.medley_id &&
+          ((item.medley_name && testMedleyNamePattern.test(item.medley_name)) ||
+            testSongTitlePattern.test(item.title)),
+      )
+      .map((item) => item.medley_id as string),
+  );
   await Promise.all(
-    remaining
-      .filter(({ title }) => testSongTitlePattern.test(title))
-      .map(async ({ id, title }) => {
-        const deleted = await request.post("/api/wishlist_delete", {
-          form: { item_id: id },
+    [...medleyIds]
+      .filter((medleyId) => !programMedleyIds.has(medleyId))
+      .map(async (medleyId) => {
+        const disband = await request.post("/api/wishlist_disband_medley", {
+          form: { medley_id: medleyId },
         });
-        if (!deleted.ok()) {
+        if (!disband.ok()) {
           throw new Error(
-            `Could not delete leftover test song "${title}": ${await deleted.text()}`,
+            `Could not disband test medley ${medleyId}: ${await disband.text()}`,
           );
         }
       }),
   );
+
+  for (const { id, title } of (await listCleanupSongs(request)).filter(
+    ({ title }) => testSongTitlePattern.test(title),
+  )) {
+    const deleted = await request.post("/api/wishlist_delete", {
+      form: { item_id: id },
+    });
+    if (!deleted.ok()) {
+      throw new Error(
+        `Could not delete leftover test song "${title}": ${await deleted.text()}`,
+      );
+    }
+  }
 
   const metadataResponse = await request.post("/api/wishlist_list");
   if (!metadataResponse.ok()) {
@@ -285,9 +317,23 @@ export async function cleanupWishlistTestData(
       labels: { id: string; name: string }[];
     };
   };
-  for (const category of metadata.metadata.categories.filter(({ name }) =>
+  const testCategories = metadata.metadata.categories.filter(({ name }) =>
     testCategoryNamePattern.test(name),
+  );
+  const testCategoryIds = new Set(testCategories.map(({ id }) => id));
+  for (const round of program.rounds.filter(
+    (round) => round.category_id && testCategoryIds.has(round.category_id),
   )) {
+    const deleted = await request.post("/api/program_delete_round", {
+      form: { round_id: round.id },
+    });
+    if (!deleted.ok()) {
+      throw new Error(
+        `Could not delete leftover test round ${round.id}: ${await deleted.text()}`,
+      );
+    }
+  }
+  for (const category of testCategories) {
     const deleted = await request.post("/api/admin_delete_song_category", {
       form: { id: category.id },
     });

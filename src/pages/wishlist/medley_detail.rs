@@ -1,12 +1,14 @@
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
 use super::medley_song_drag::{queue_microtask, song_drag_generation};
 use super::{
+    api::wishlist_move_medley_to_program,
     api::{
         wishlist_disband_medley, wishlist_list, wishlist_rename_medley, wishlist_update_medley,
         wishlist_update_medley_labels,
     },
     detail_chrome::{
-        ConfirmDeleteDialog, WishlistDiscussionPanel, WishlistPdfPanel, member_initial,
+        ConfirmDeleteDialog, MoveToProgramButton, WishlistDiscussionPanel, WishlistPdfPanel,
+        member_initial,
     },
     grouping::sort_wishlist_items,
     labels_panel::WishlistLabelsPanel,
@@ -89,6 +91,26 @@ pub(super) fn WishlistMedleyDetail(
             });
         },
     );
+    let move_pending = RwSignal::new(false);
+    let move_error = RwSignal::new(Option::<String>::None);
+    let move_to_program = Callback::new({
+        let navigate = navigate.clone();
+        move |_: ()| {
+            if move_pending.get_untracked() {
+                return;
+            }
+            move_pending.set(true);
+            move_error.set(None);
+            let navigate = navigate.clone();
+            leptos::task::spawn_local(async move {
+                match wishlist_move_medley_to_program(id).await {
+                    Ok(()) => navigate("/", Default::default()),
+                    Err(message) => move_error.set(Some(message.to_string())),
+                }
+                move_pending.set(false);
+            });
+        }
+    });
     let disband = Callback::new({
         let navigate = navigate.clone();
         move |_: ()| {
@@ -181,6 +203,13 @@ pub(super) fn WishlistMedleyDetail(
                 <MedleyCategoryField items medley_id=id pending/>
                 <MedleyLabelsPanel items medley_id=id pending/>
                 <WishlistPdfPanel />
+                <MoveToProgramButton
+                    name=Signal::derive(move || medley_name.get())
+                    is_medley=true
+                    on_confirm=move_to_program
+                    pending=move_pending
+                    error=move_error
+                />
                 <Show when=move || can_edit>
                     <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
                         <button

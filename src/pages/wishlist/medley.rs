@@ -1,10 +1,10 @@
 use super::{
     add_dialog::WishlistAddDialog,
+    cards::MedleyCardInner,
     listing::{pointer_drag_transform, start_pointer_drag},
-    metadata::SongMetadataBadges,
     modify_song::{WishlistSongFields, wishlist_create_with_metadata},
 };
-use crate::models::{SongMetadataAssignment, WishlistItem};
+use crate::models::WishlistItem;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
@@ -230,30 +230,14 @@ pub(super) fn WishlistMedley(
             .and_then(|item| item.medley_name.clone())
             .unwrap_or_default()
     });
-    let medley_metadata = Signal::derive(move || {
-        songs
-            .get()
-            .first()
-            .map(|item| SongMetadataAssignment {
-                category: item.medley_category.clone(),
-                labels: item.medley_labels.clone(),
-            })
-            .unwrap_or(SongMetadataAssignment {
-                category: None,
-                labels: Vec::new(),
-            })
-    });
-    let song_count = Memo::new(move |_| songs.get().len());
     let representative_song_id = Memo::new(move |_| songs.get().first().map(|song| song.id));
     let drag_transform = pointer_drag_transform(
         pointer_drag,
         representative_song_id.get_untracked().unwrap_or_default(),
     );
-    let expanded = RwSignal::new(true);
     view! {
         <section
             class="wishlist-medley"
-            class:is-expanded=move || expanded.get()
             class:is-pointer-draggable=move || {
                 !medley_management_active.get()
                     && !selecting_medley.get()
@@ -272,10 +256,10 @@ pub(super) fn WishlistMedley(
                     return;
                 }
                 if let Some(item_id) = representative_song_id.get_untracked() {
-                    let source_category = medley_metadata
+                    let source_category = songs
                         .get_untracked()
-                        .category
-                        .map(|category| category.id);
+                        .first()
+                        .and_then(|item| item.medley_category.as_ref().map(|category| category.id));
                     start_pointer_drag(pointer_drag, item_id, source_category, &event);
                 }
             }
@@ -288,57 +272,7 @@ pub(super) fn WishlistMedley(
             data-testid="wishlist-medley"
             data-medley-name=move || medley_name
         >
-            <header class="collapsable wishlist-medley-header">
-                <button
-                    class="wishlist-medley-toggle"
-                    type="button"
-                    aria-expanded=move || expanded.get().to_string()
-                    aria-label=move || if expanded.get() {
-                        tr!("wishlist-medley-collapse")
-                    } else {
-                        tr!("wishlist-medley-expand")
-                    }
-                    on:click=move |_| expanded.update(|expanded| *expanded = !*expanded)
-                    data-testid="medley-expand-button"
-                >
-                    <span aria-hidden="true">{move || if expanded.get() { "▾" } else { "▸" }}</span>
-                </button>
-                <div class="wishlist-medley-heading">
-                    <h3>
-                        <a href=format!("/wishlist/medley/{id}") data-testid="wishlist-open-medley-details">
-                            {move || medley_name.get()}
-                        </a>
-                    </h3>
-                    <span class="wishlist-medley-song-count">
-                        {move || tr!("wishlist-medley-song-count", {"count" => song_count.get().to_string()})}
-                    </span>
-                    <SongMetadataBadges assignment=medley_metadata />
-                </div>
-            </header>
-            <Show when=move || expanded.get()>
-                <div class="wishlist-medley-songs is-compact">
-                    <For
-                        each=move || songs.get()
-                        key=|item| (item.id, item.medley_position)
-                        children=move |item| {
-                            let title = item.title.clone();
-                            let artist = item.artist.clone();
-                            let show_artist = artist.clone();
-                            view! {
-                                <div
-                                    class="wishlist-medley-song-preview"
-                                    data-song-name=title.clone()
-                                >
-                                    <span>{title.clone()}</span>
-                                    <Show when=move || show_artist.is_some()>
-                                        <span class="wishlist-artist">{artist.clone()}</span>
-                                    </Show>
-                                </div>
-                            }
-                        }
-                    />
-                </div>
-            </Show>
+            <MedleyCardInner songs=songs.into() href=format!("/wishlist/medley/{id}")/>
         </section>
     }
     .into_any()

@@ -3,19 +3,19 @@ use crate::models::WishlistCategory;
 use crate::models::{SongCategory, WishlistItem};
 
 #[derive(Clone, PartialEq, Eq)]
-pub(super) enum WishlistDisplayEntry {
+pub(crate) enum WishlistDisplayEntry {
     Song(Box<WishlistItem>),
     Medley { id: uuid::Uuid },
 }
 
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct WishlistCategoryGroup {
-    pub(super) category: Option<SongCategory>,
-    pub(super) entries: Vec<WishlistDisplayEntry>,
+pub(crate) struct WishlistCategoryGroup {
+    pub(crate) category: Option<SongCategory>,
+    pub(crate) entries: Vec<WishlistDisplayEntry>,
 }
 
 impl WishlistCategoryGroup {
-    pub(super) fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         self.category
             .as_ref()
             .map(|category| category.id.to_string())
@@ -24,7 +24,7 @@ impl WishlistCategoryGroup {
 }
 
 impl WishlistDisplayEntry {
-    pub(super) fn key(&self) -> String {
+    pub(crate) fn key(&self) -> String {
         match self {
             Self::Song(item) => format!("song-{}", item.id),
             Self::Medley { id } => format!("medley-{id}"),
@@ -32,7 +32,7 @@ impl WishlistDisplayEntry {
     }
 }
 
-pub(super) fn group_wishlist_items_by_category(
+pub(crate) fn group_wishlist_items_by_category(
     items: Vec<WishlistItem>,
     categories: Vec<SongCategory>,
 ) -> Vec<WishlistCategoryGroup> {
@@ -92,7 +92,7 @@ pub(super) fn group_wishlist_items_by_category(
     groups
 }
 
-pub(super) fn group_wishlist_items(items: Vec<WishlistItem>) -> Vec<WishlistDisplayEntry> {
+pub(crate) fn group_wishlist_items(items: Vec<WishlistItem>) -> Vec<WishlistDisplayEntry> {
     let mut entries = Vec::new();
     let mut medley_ids = std::collections::HashSet::new();
     for item in items {
@@ -177,6 +177,8 @@ mod tests {
             feedback: Vec::new(),
             proposed_by: String::new(),
             created_at: chrono::Utc::now(),
+            program_position: None,
+            round_id: None,
         }
     }
 

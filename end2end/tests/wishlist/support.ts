@@ -223,7 +223,20 @@ export async function deleteWishlistFixtures(
   });
   try {
     const wishlist = await wishlistList(adminContext.request);
-    const existingSongIds = new Set(wishlist.items.map((item) => item.id));
+    const programResponse =
+      await adminContext.request.post("/api/program_list");
+    if (!programResponse.ok()) {
+      throw new Error(
+        `Could not list program: ${await programResponse.text()}`,
+      );
+    }
+    const program = (await programResponse.json()) as {
+      items: { id: string }[];
+    };
+    const existingSongIds = new Set([
+      ...wishlist.items.map((item) => item.id),
+      ...program.items.map((item) => item.id),
+    ]);
     for (const id of songIds) {
       if (!existingSongIds.has(id)) continue;
       const response = await adminContext.request.post("/api/wishlist_delete", {

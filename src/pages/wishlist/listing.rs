@@ -1,11 +1,16 @@
 use super::{
+    cards::SongCardBody,
     grouping::{WishlistCategoryGroup, WishlistDisplayEntry, group_wishlist_items_by_category},
     medley::{WishlistMedley, WishlistMedleyControls},
-    metadata::SongMetadataBadges,
     modify_song::CreateSong,
     wishlist_feedback_form::category_label,
 };
-use crate::models::{Member, SongMetadataAssignment, SongMetadataOptions, WishlistItem};
+#[cfg(feature = "hydrate")]
+use crate::pages::pointer_drag::passed_threshold;
+use crate::{
+    models::{Member, SongMetadataOptions, WishlistItem},
+    pages::pointer_drag::{drag_disabled, follow_transform, pointer_target_is_interactive},
+};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
@@ -37,60 +42,7 @@ fn category_at_point(x: i32, y: i32) -> Option<Option<uuid::Uuid>> {
     })
 }
 
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-fn event_target_is_interactive(event: &leptos::ev::PointerEvent) -> bool {
-    use wasm_bindgen::JsCast;
-
-    event
-        .target()
-        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-        .and_then(|target| {
-            target
-                .closest("button, input, select, textarea, [role='button']")
-                .ok()
-                .flatten()
-        })
-        .is_some()
-}
-
-#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-pub(super) fn click_target_is_interactive(event: &leptos::ev::MouseEvent) -> bool {
-    use wasm_bindgen::JsCast;
-
-    event
-        .target()
-        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-        .and_then(|target| {
-            target
-                .closest("a, button, input, select, textarea, [role='button']")
-                .ok()
-                .flatten()
-        })
-        .is_some()
-}
-
-#[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-pub(super) fn click_target_is_interactive(_: &leptos::ev::MouseEvent) -> bool {
-    false
-}
-
-fn drag_disabled() -> bool {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        web_sys::window()
-            .and_then(|window| {
-                window
-                    .match_media("(max-width: 700px), (pointer: coarse)")
-                    .ok()
-                    .flatten()
-            })
-            .is_some_and(|media| media.matches())
-    }
-    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-    {
-        false
-    }
-}
+pub(super) use crate::pages::pointer_drag::click_target_is_interactive;
 
 pub(super) fn start_pointer_drag(
     pointer_drag: RwSignal<Option<PointerDragState>>,
@@ -98,11 +50,7 @@ pub(super) fn start_pointer_drag(
     source_category: Option<uuid::Uuid>,
     event: &leptos::ev::PointerEvent,
 ) {
-    if drag_disabled() {
-        return;
-    }
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    if event_target_is_interactive(event) {
+    if drag_disabled() || pointer_target_is_interactive(event) {
         return;
     }
 
@@ -128,11 +76,7 @@ pub(super) fn pointer_drag_transform(
             .get()
             .filter(|drag| drag.item_id == item_id && drag.dragging)
             .map(|drag| {
-                format!(
-                    "translate3d({}px, {}px, 0) scale(1.02)",
-                    drag.pointer_x - drag.start_x,
-                    drag.pointer_y - drag.start_y
-                )
+                follow_transform(drag.pointer_x - drag.start_x, drag.pointer_y - drag.start_y)
             })
             .unwrap_or_else(|| "translate3d(0, 0, 0)".to_string())
     })
@@ -181,7 +125,7 @@ pub(super) fn WishlistListing(
                 }
                 let delta_x = event.client_x() - drag.start_x;
                 let delta_y = event.client_y() - drag.start_y;
-                if !drag.dragging && delta_x * delta_x + delta_y * delta_y > 64 {
+                if !drag.dragging && passed_threshold(delta_x, delta_y) {
                     drag.dragging = true;
                 }
                 if drag.dragging {
@@ -554,10 +498,6 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
     let pointer_drag = expect_context::<RwSignal<Option<PointerDragState>>>();
     let drag_transform = pointer_drag_transform(pointer_drag, item_id);
     let navigate = use_navigate();
-    let metadata = Signal::derive(move || SongMetadataAssignment {
-        category: item.get().song_category.clone(),
-        labels: item.get().labels.clone(),
-    });
     let member_id = current_member.id;
 
     view! {
@@ -608,37 +548,26 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
             data-song-name=move || item.get().title
         >
             <div class="wishlist-item-line">
-                <div class="wishlist-song-summary">
-                    <div>
-                        <h3>
-                            <a
-                                class="wishlist-item-title-link"
-                                href=format!("/wishlist/song/{item_id}")
-                                data-testid="wishlist-open-details"
-                            >
-                                {move || item.get().title}
-                            </a>
-                        </h3>
-                        <Show when=move || item.get().artist.is_some()>
-                            <span class="wishlist-artist">{move || item.get().artist}</span>
+                <SongCardBody
+                    item=item.get()
+                    href=format!("/wishlist/song/{item_id}")
+                    extra=view! {
+                        <Show when=move || {
+                            item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
+                        }>
+                            <span class="wishlist-badge wishlist-own-feedback" data-testid="wishlist-own-feedback">
+                                {move || {
+                                    item.get()
+                                        .feedback
+                                        .iter()
+                                        .find(|feedback| feedback.member_id == member_id)
+                                        .map(|feedback| category_label(feedback.category))
+                                        .unwrap_or_default()
+                                }}
+                            </span>
                         </Show>
-                    </div>
-                    <SongMetadataBadges assignment=metadata />
-                    <Show when=move || {
-                        item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
-                    }>
-                        <span class="wishlist-badge wishlist-own-feedback" data-testid="wishlist-own-feedback">
-                            {move || {
-                                item.get()
-                                    .feedback
-                                    .iter()
-                                    .find(|feedback| feedback.member_id == member_id)
-                                    .map(|feedback| category_label(feedback.category))
-                                    .unwrap_or_default()
-                            }}
-                        </span>
-                    </Show>
-                </div>
+                    }.into_any()
+                />
             </div>
         </article>
     }

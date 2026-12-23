@@ -41,6 +41,56 @@ pub(super) fn WishlistPdfPanel() -> impl IntoView {
     }
 }
 
+/// Button with confirmation that moves a song or a whole medley into the program.
+#[component]
+pub(super) fn MoveToProgramButton(
+    name: Signal<String>,
+    is_medley: bool,
+    on_confirm: Callback<()>,
+    pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+) -> impl IntoView {
+    let confirming = RwSignal::new(false);
+    view! {
+        <section class="wishlist-issue-sidebar-section wishlist-program-panel">
+            <button
+                class="btn btn-primary btn-sm"
+                type="button"
+                data-testid="wishlist-move-to-program"
+                disabled=move || pending.get()
+                on:click=move |_| {
+                    error.set(None);
+                    confirming.set(true);
+                }
+            >
+                {move || tr!("wishlist-move-to-program")}
+            </button>
+        </section>
+        <Show when=move || confirming.get()>
+            <ConfirmDeleteDialog
+                popup_test_id="wishlist-move-to-program-confirmation"
+                dialog_test_id="wishlist-move-to-program-dialog"
+                title=Signal::derive(move || tr!("wishlist-move-to-program-title").to_string())
+                message=Signal::derive(move || {
+                    if is_medley {
+                        tr!("wishlist-move-medley-to-program-confirm", {"name" => name.get()})
+                    } else {
+                        tr!("wishlist-move-to-program-confirm", {"name" => name.get()})
+                    }
+                    .to_string()
+                })
+                confirm_label=Signal::derive(move || tr!("wishlist-move-to-program").to_string())
+                confirm_test_id="wishlist-confirm-move-to-program"
+                cancel_test_id="wishlist-cancel-move-to-program"
+                pending=pending.into()
+                error=error.into()
+                on_confirm=on_confirm
+                on_cancel=Callback::new(move |_| confirming.set(false))
+            />
+        </Show>
+    }
+}
+
 #[component]
 pub(super) fn ConfirmDeleteDialog(
     popup_test_id: &'static str,
