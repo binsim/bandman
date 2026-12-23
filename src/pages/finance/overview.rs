@@ -1,5 +1,5 @@
 use super::api::finance_overview;
-use super::dialog::FinanceAddDialog;
+use super::dialog::{FinanceAddDialog, FinanceAddKind};
 use super::money::{format_date, money, signed_money};
 use crate::models::{FinanceEntry, FinanceOverview, Member};
 use leptos::prelude::*;
@@ -31,6 +31,14 @@ fn OverviewLoaded(
     current_member: Member,
 ) -> impl IntoView {
     let years = data.years.clone();
+    let mut gigs = Vec::new();
+    let mut expenses = Vec::new();
+    for entry in data.entries {
+        match entry {
+            FinanceEntry::Gig { .. } => gigs.push(entry),
+            FinanceEntry::Expense { .. } => expenses.push(entry),
+        }
+    }
     view! {
         <div class="finance-toolbar">
             <label class="finance-year">
@@ -63,16 +71,30 @@ fn OverviewLoaded(
                 <p class="finance-summary-amount">{money(data.expense_cents)}</p>
             </div>
         </section>
-        <div class="finance-add">
-            <FinanceAddDialog current_member=current_member/>
+        <div class="finance-lists" data-testid="finance-list">
+            <section class="card finance-list" data-testid="finance-gig-list">
+                <header>
+                    <h2>{move || tr!("finance-gigs")}</h2>
+                    <FinanceAddDialog kind=FinanceAddKind::Gig current_member=current_member.clone()/>
+                </header>
+                {if gigs.is_empty() {
+                    view! { <p class="muted">{move || tr!("finance-empty-gigs")}</p> }.into_any()
+                } else {
+                    gigs.into_iter().map(|entry| view! { <FinanceRow entry/> }).collect_view().into_any()
+                }}
+            </section>
+            <section class="card finance-list" data-testid="finance-expense-list">
+                <header>
+                    <h2>{move || tr!("finance-expenses")}</h2>
+                    <FinanceAddDialog kind=FinanceAddKind::Expense current_member=current_member/>
+                </header>
+                {if expenses.is_empty() {
+                    view! { <p class="muted">{move || tr!("finance-empty-expenses")}</p> }.into_any()
+                } else {
+                    expenses.into_iter().map(|entry| view! { <FinanceRow entry/> }).collect_view().into_any()
+                }}
+            </section>
         </div>
-        <section class="card finance-list" data-testid="finance-list">
-            {if data.entries.is_empty() {
-                view! { <p class="muted">{move || tr!("finance-empty")}</p> }.into_any()
-            } else {
-                data.entries.into_iter().map(|entry| view! { <FinanceRow entry/> }).collect_view().into_any()
-            }}
-        </section>
     }
 }
 

@@ -9,7 +9,7 @@ Show GbR income and expenses at a glance, split gig fees, and track shared expen
 ## Current behaviour
 
 - Visible and editable for admins and participants
-- Year overview with result, income, expenses, and one combined list
+- Year overview with result, income, expenses, and separate lists for gigs and expenses
 - Create and edit gigs and expenses
 - Gig costs, and one checkbox for whether Members get a share
 - Manual repayments of open expenses from a gig fee

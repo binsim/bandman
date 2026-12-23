@@ -106,7 +106,6 @@ test.describe("GbR finances", () => {
 
       await gotoHydrated(page, "/finance");
       await expect(page.getByTestId("finance-page")).toBeVisible();
-      await page.getByTestId("finance-add").click();
       await page.getByTestId("finance-add-expense").click();
 
       await page.getByTestId("finance-expense-description").fill(expenseName);
@@ -127,7 +126,6 @@ test.describe("GbR finances", () => {
 
       await page.locator("a.finance-back").click();
       await expect(page.getByTestId("finance-page")).toBeVisible();
-      await page.getByTestId("finance-add").click();
       await page.getByTestId("finance-add-gig").click();
 
       await page.getByTestId("finance-gig-name").fill(gigName);
