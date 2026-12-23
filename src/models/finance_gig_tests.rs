@@ -255,7 +255,7 @@ async fn open_payouts_carry_to_the_next_gig(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn overview_shows_unpaid_gigs_and_open_payouts(pool: PgPool) {
+async fn overview_shows_unpaid_gigs(pool: PgPool) {
     let year = chrono::Local::now().year();
     let anna = Member::create(&pool, "Anna", MemberRole::Participant)
         .await
@@ -271,12 +271,6 @@ async fn overview_shows_unpaid_gigs_and_open_payouts(pool: PgPool) {
     .await
     .unwrap();
     let detail = FinanceGig::get(&pool, gig_id).await.unwrap();
-    let anna_claim = detail
-        .claims
-        .iter()
-        .find(|claim| claim.member_id == anna.id)
-        .unwrap()
-        .claim_cents;
 
     let overview = FinanceGig::overview(&pool, year).await.unwrap();
     assert!(
@@ -284,14 +278,6 @@ async fn overview_shows_unpaid_gigs_and_open_payouts(pool: PgPool) {
             .gigs
             .iter()
             .any(|gig| gig.id == gig_id && gig.unpaid)
-    );
-    assert_eq!(
-        overview
-            .open_payouts
-            .iter()
-            .find(|item| item.member_id == anna.id)
-            .map(|item| item.open_cents),
-        Some(anna_claim)
     );
 
     let payouts = detail
@@ -317,18 +303,9 @@ async fn overview_shows_unpaid_gigs_and_open_payouts(pool: PgPool) {
             .iter()
             .any(|gig| gig.id == gig_id && !gig.unpaid)
     );
-    assert_eq!(
-        overview
-            .open_payouts
-            .iter()
-            .find(|item| item.member_id == anna.id)
-            .map(|item| item.open_cents),
-        Some(1_000)
-    );
 
     let other_year = FinanceGig::overview(&pool, year - 1).await.unwrap();
     assert!(other_year.gigs.iter().all(|gig| gig.id != gig_id));
-    assert!(other_year.open_payouts.is_empty());
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -361,12 +338,6 @@ async fn planned_gigs_wait_for_a_fee_before_settlement(pool: PgPool) {
             .gigs
             .iter()
             .any(|gig| { gig.id == gig_id && gig.fee_cents.is_none() && !gig.unpaid })
-    );
-    assert!(
-        overview
-            .open_payouts
-            .iter()
-            .all(|item| item.member_id != anna.id)
     );
     let expense_id = FinanceExpense::save(
         &pool,

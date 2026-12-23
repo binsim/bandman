@@ -1,12 +1,10 @@
 use super::finance_carry::apply_gig_balances;
 use super::finance_gig::{
-    FinanceGigError, FinanceGigRow, FinanceOpenPayout, FinanceOverview, GigClaim, GigDetail,
-    GigRepayment,
+    FinanceGigError, FinanceGigRow, FinanceOverview, GigClaim, GigDetail, GigRepayment,
 };
 pub(crate) use super::finance_load::load_people;
 use super::finance_load::{
-    GigRecord, MemberInfo, load_expense_rows, load_members, load_open_expenses_after, load_records,
-    load_years,
+    GigRecord, load_expense_rows, load_members, load_open_expenses_after, load_records, load_years,
 };
 use super::finance_split::{PersonClaim, SplitCost, SplitRepayment, people_for, split_gig};
 use chrono::Datelike;
@@ -23,13 +21,11 @@ pub(super) struct SettledGig {
 struct SettledBooks {
     records: Vec<GigRecord>,
     settled: Vec<SettledGig>,
-    members: HashMap<Uuid, MemberInfo>,
 }
 
 pub(super) async fn overview(pool: &PgPool, year: i32) -> Result<FinanceOverview, FinanceGigError> {
     let years = load_years(pool, year).await?;
     let books = load_settled(pool).await?;
-    let mut open = HashMap::new();
     let mut gigs = Vec::new();
     let mut income_cents = 0;
     let mut deduction_cents = 0;
@@ -39,12 +35,6 @@ pub(super) async fn overview(pool: &PgPool, year: i32) -> Result<FinanceOverview
 
     for (record, settled) in books.records.iter().zip(&books.settled) {
         if let Some(fee_cents) = record.fee_cents {
-            for claim in &settled.claims {
-                *open.entry(claim.member_id).or_insert(0) += claim.claim_cents;
-            }
-            for (member_id, amount_cents) in &record.payouts {
-                *open.entry(*member_id).or_insert(0) -= amount_cents;
-            }
             if record.played_on.year() == year {
                 let cost_cents: i64 = record.costs.iter().map(|cost| cost.amount_cents).sum();
                 income_cents += fee_cents;
@@ -81,11 +71,6 @@ pub(super) async fn overview(pool: &PgPool, year: i32) -> Result<FinanceOverview
         .map(|item| item.amount_cents)
         .sum::<i64>();
     let expense_cents = deduction_cents + band_expense_cents;
-    let payouts = if year == chrono::Local::now().year() {
-        open_payouts(open, &books.members)
-    } else {
-        Vec::new()
-    };
     Ok(FinanceOverview {
         year,
         years,
@@ -95,7 +80,6 @@ pub(super) async fn overview(pool: &PgPool, year: i32) -> Result<FinanceOverview
         gig_cost_cents,
         member_share_cents,
         missing_fee_count,
-        open_payouts: payouts,
         gigs,
         expenses,
     })
@@ -166,11 +150,7 @@ async fn load_settled(pool: &PgPool) -> Result<SettledBooks, FinanceGigError> {
         }
         settled.push(gig);
     }
-    Ok(SettledBooks {
-        records,
-        settled,
-        members,
-    })
+    Ok(SettledBooks { records, settled })
 }
 
 fn settle_gig(
@@ -299,29 +279,4 @@ fn add_carry_only_claims(
             .cmp(&right.name.to_lowercase())
             .then_with(|| left.member_id.cmp(&right.member_id))
     });
-}
-
-fn open_payouts(
-    mut open: HashMap<Uuid, i64>,
-    members: &HashMap<Uuid, MemberInfo>,
-) -> Vec<FinanceOpenPayout> {
-    open.retain(|_, amount| *amount != 0);
-    let mut payouts = open
-        .into_iter()
-        .map(|(member_id, open_cents)| FinanceOpenPayout {
-            member_id,
-            name: members
-                .get(&member_id)
-                .map(|member| member.name.clone())
-                .unwrap_or_default(),
-            open_cents,
-        })
-        .collect::<Vec<_>>();
-    payouts.sort_by(|left, right| {
-        left.name
-            .to_lowercase()
-            .cmp(&right.name.to_lowercase())
-            .then_with(|| left.member_id.cmp(&right.member_id))
-    });
-    payouts
 }

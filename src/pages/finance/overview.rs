@@ -2,7 +2,7 @@ use super::api::finance_overview;
 use super::dialog::{FinanceAddDialog, FinanceAddKind};
 use super::money::{format_date, money, signed_money};
 use super::overview_summary::YearSummary;
-use crate::models::{FinanceExpenseRow, FinanceGigRow, FinanceOpenPayout, FinanceOverview, Member};
+use crate::models::{FinanceExpenseRow, FinanceGigRow, FinanceOverview, Member};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::components::A;
@@ -63,7 +63,6 @@ pub fn FinanceOverviewPanel(
 #[component]
 fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoView {
     let summary = data.clone();
-    let open_payouts = data.open_payouts;
     let gigs = data.gigs;
     let expenses = data.expenses;
     view! {
@@ -74,7 +73,6 @@ fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoVie
                     <h2>{move || tr!("finance-gigs")}</h2>
                     <FinanceAddDialog kind=FinanceAddKind::Gig current_member=current_member.clone()/>
                 </header>
-                {(!open_payouts.is_empty()).then(|| view! { <OpenPayouts payouts=open_payouts/> })}
                 {if gigs.is_empty() {
                     view! { <p class="muted">{move || tr!("finance-empty-gigs")}</p> }.into_any()
                 } else {
@@ -92,30 +90,6 @@ fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoVie
                     expenses.into_iter().map(|expense| view! { <ExpenseRow expense/> }).collect_view().into_any()
                 }}
             </section>
-        </div>
-    }
-}
-
-#[component]
-fn OpenPayouts(payouts: Vec<FinanceOpenPayout>) -> impl IntoView {
-    view! {
-        <div class="finance-open-payouts" data-testid="finance-open-payouts">
-            <p class="muted">{move || tr!("finance-still-due")}</p>
-            {payouts.into_iter().map(|item| {
-                let name = item.name;
-                let open_cents = item.open_cents;
-                view! {
-                    <p class="finance-open-payout" data-testid="finance-open-payout-row">
-                        {move || {
-                            if open_cents > 0 {
-                                tr!("finance-gets-still", {"name" => name.clone(), "amount" => money(open_cents)})
-                            } else {
-                                tr!("finance-owes-still", {"name" => name.clone(), "amount" => money(-open_cents)})
-                            }
-                        }}
-                    </p>
-                }
-            }).collect_view()}
         </div>
     }
 }

@@ -24,7 +24,7 @@ pub use finance_expense::{ExpenseDetail, ExpenseDraft, ExpenseFormData, ExpenseR
 #[cfg(feature = "ssr")]
 pub use finance_gig::FinanceGig;
 pub use finance_gig::{
-    FinanceExpenseRow, FinanceGigRow, FinanceOpenPayout, FinanceOverview, FinancePerson, GigClaim,
+    FinanceExpenseRow, FinanceGigRow, FinanceOverview, FinancePerson, GigClaim,
     GigCost, GigCostDraft, GigDetail, GigDraft, GigFormData, GigFormGig, GigPayoutDraft,
     GigRepayment, GigRepaymentDraft, OpenExpense,
 };

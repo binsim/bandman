@@ -179,17 +179,6 @@
   border-radius: 999px;
 }
 
-.finance-open-payouts {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-
-  p {
-    margin: 0;
-  }
-}
-
 .finance-summary-breakdown {
   display: grid;
   gap: var(--space-2);

@@ -143,13 +143,6 @@ pub struct FinanceExpenseRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FinanceOpenPayout {
-    pub member_id: Uuid,
-    pub name: String,
-    pub open_cents: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FinanceOverview {
     pub year: i32,
     pub years: Vec<i32>,
@@ -159,7 +152,6 @@ pub struct FinanceOverview {
     pub gig_cost_cents: i64,
     pub member_share_cents: i64,
     pub missing_fee_count: i64,
-    pub open_payouts: Vec<FinanceOpenPayout>,
     pub gigs: Vec<FinanceGigRow>,
     pub expenses: Vec<FinanceExpenseRow>,
 }
