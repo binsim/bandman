@@ -23,10 +23,6 @@ pub fn signed_money(cents: i64) -> String {
     }
 }
 
-pub fn parse_money(input: &str) -> Option<i64> {
-    parse_euro_cents(input)
-}
-
 pub fn format_date(date: NaiveDate) -> String {
     if german_ui() {
         date.format("%d.%m.%Y").to_string()
@@ -40,7 +36,11 @@ pub fn today() -> NaiveDate {
 }
 
 pub fn input_amount(cents: i64) -> String {
-    let german = german_ui();
-    let formatted = format_euro(cents, german);
-    formatted.trim_end_matches(" €").to_string()
+    format_euro(cents, german_ui())
+        .trim_end_matches(" €")
+        .to_string()
+}
+
+pub fn parse_money(input: &str) -> Option<i64> {
+    parse_euro_cents(input)
 }

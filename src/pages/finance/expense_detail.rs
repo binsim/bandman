@@ -1,7 +1,7 @@
 use super::api::{finance_delete_expense, finance_expense};
-use super::confirm::FinanceDeleteDialog;
 use super::money::{format_date, money};
-use crate::models::{ExpenseDetail, Member};
+use crate::components::confirm_dialog::ConfirmDeleteDialog;
+use crate::models::ExpenseDetail;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::components::A;
@@ -10,20 +10,17 @@ use uuid::Uuid;
 
 #[component]
 pub fn FinanceExpenseDetailPage() -> impl IntoView {
-    let member = expect_context::<Resource<Option<Member>>>();
     let params = use_params_map();
     let expense_id = Memo::new(move |_| {
         params.with(|params| params.get("id").and_then(|id| Uuid::parse_str(&id).ok()))
     });
     view! {
-        <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
-            {move || match (member.get().flatten(), expense_id.get()) {
-                (Some(member), Some(id)) if member.role.can_access_finance() => {
-                    view! { <ExpenseDetailLoader expense_id=id/> }.into_any()
-                }
-                (Some(_), _) | (None, _) => view! { <super::FinanceAccessDenied/> }.into_any(),
+        <super::FinanceGate>
+            {move || match expense_id.get() {
+                Some(id) => view! { <ExpenseDetailLoader expense_id=id/> }.into_any(),
+                None => view! { <super::FinanceAccessDenied/> }.into_any(),
             }}
-        </Suspense>
+        </super::FinanceGate>
     }
 }
 
@@ -74,7 +71,7 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
 
     view! {
         <section class="finance-detail" data-testid="finance-expense-detail">
-            <a class="finance-back" href="/finance">{move || tr!("finance-back")}</a>
+            <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
             <div class="finance-detail-header">
                 <div>
                     <h1>{detail.description.clone()}</h1>
@@ -139,7 +136,7 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
             <Show when=move || error.get().is_some()>
                 <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
-            <FinanceDeleteDialog
+            <ConfirmDeleteDialog
                 open=confirming
                 pending
                 title=Signal::derive(move || tr!("finance-delete-expense-title"))
@@ -148,6 +145,9 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
                     move || tr!("finance-delete-confirm", {"name" => name.clone()})
                 })
                 on_confirm=delete
+                dialog_test_id="finance-delete-dialog"
+                confirm_test_id="finance-confirm-delete"
+                cancel_test_id="finance-cancel-delete"
             />
         </section>
     }

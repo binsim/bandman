@@ -1,7 +1,7 @@
 use super::api::{finance_delete_gig, finance_gig, finance_save_gig_payouts};
-use super::confirm::FinanceDeleteDialog;
 use super::money::{format_date, input_amount, money, parse_money, signed_money};
-use crate::models::{GigClaim, GigDetail, GigPayoutDraft, Member};
+use crate::components::confirm_dialog::ConfirmDeleteDialog;
+use crate::models::{GigClaim, GigDetail, GigPayoutDraft};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::components::A;
@@ -10,20 +10,17 @@ use uuid::Uuid;
 
 #[component]
 pub fn FinanceGigDetailPage() -> impl IntoView {
-    let member = expect_context::<Resource<Option<Member>>>();
     let params = use_params_map();
     let gig_id = Memo::new(move |_| {
         params.with(|params| params.get("id").and_then(|id| Uuid::parse_str(&id).ok()))
     });
     view! {
-        <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
-            {move || match (member.get().flatten(), gig_id.get()) {
-                (Some(member), Some(id)) if member.role.can_access_finance() => {
-                    view! { <GigDetailLoader gig_id=id/> }.into_any()
-                }
-                _ => view! { <super::FinanceAccessDenied/> }.into_any(),
+        <super::FinanceGate>
+            {move || match gig_id.get() {
+                Some(id) => view! { <GigDetailLoader gig_id=id/> }.into_any(),
+                None => view! { <super::FinanceAccessDenied/> }.into_any(),
             }}
-        </Suspense>
+        </super::FinanceGate>
     }
 }
 
@@ -113,7 +110,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
 
     view! {
         <section class="finance-detail" data-testid="finance-gig-detail">
-            <a class="finance-back" href="/finance">{move || tr!("finance-back")}</a>
+            <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
             <div class="finance-detail-header">
                 <div>
                     <h1>{detail.name.clone()}</h1>
@@ -193,7 +190,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
             <Show when=move || error.get().is_some()>
                 <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
-            <FinanceDeleteDialog
+            <ConfirmDeleteDialog
                 open=confirming
                 pending
                 title=Signal::derive(move || tr!("finance-delete-gig-title"))
@@ -202,6 +199,9 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                     move || tr!("finance-delete-confirm", {"name" => name.clone()})
                 })
                 on_confirm=delete
+                dialog_test_id="finance-delete-dialog"
+                confirm_test_id="finance-confirm-delete"
+                cancel_test_id="finance-cancel-delete"
             />
         </section>
     }

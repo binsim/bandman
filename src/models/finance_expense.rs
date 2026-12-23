@@ -34,6 +34,12 @@ pub struct ExpenseDraft {
     pub paid_by: Uuid,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExpenseFormData {
+    pub people: Vec<crate::models::FinancePerson>,
+    pub expense: Option<ExpenseDetail>,
+}
+
 #[cfg(feature = "ssr")]
 #[derive(Debug, thiserror::Error)]
 pub enum FinanceExpenseError {
@@ -52,6 +58,24 @@ pub struct FinanceExpense;
 
 #[cfg(feature = "ssr")]
 impl FinanceExpense {
+    pub async fn form_data(
+        pool: &PgPool,
+        expense_id: Option<Uuid>,
+    ) -> Result<ExpenseFormData, FinanceExpenseError> {
+        let expense = match expense_id {
+            Some(id) => Some(Self::get(pool, id).await?),
+            None => None,
+        };
+        let extra_ids = expense
+            .as_ref()
+            .map(|expense| vec![expense.paid_by])
+            .unwrap_or_default();
+        Ok(ExpenseFormData {
+            people: crate::models::finance_books::load_people(pool, &extra_ids).await?,
+            expense,
+        })
+    }
+
     pub async fn get(pool: &PgPool, id: Uuid) -> Result<ExpenseDetail, FinanceExpenseError> {
         let row = sqlx::query_as::<_, ExpenseRow>(
             r#"
@@ -294,24 +318,21 @@ mod tests {
         assert_eq!(saved.amount_cents, 12_000);
         assert_eq!(saved.repaid_cents, 0);
 
-        sqlx::query(
-            "INSERT INTO finance_gigs (id, name, played_on, fee_cents) VALUES ($1, 'Stadtfest', $2, 100000)",
+        crate::models::FinanceGig::save(
+            &pool,
+            &crate::models::GigDraft {
+                id: None,
+                name: "Stadtfest".into(),
+                played_on: NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
+                fee_cents: Some(100_000),
+                member_ids: vec![],
+                costs: vec![],
+                repayments: vec![crate::models::GigRepaymentDraft {
+                    expense_id: id,
+                    amount_cents: 4_000,
+                }],
+            },
         )
-        .bind(Uuid::new_v4())
-        .bind(NaiveDate::from_ymd_opt(2026, 12, 12).unwrap())
-        .execute(&pool)
-        .await
-        .unwrap();
-        let gig_id: Uuid = sqlx::query_scalar("SELECT id FROM finance_gigs LIMIT 1")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        sqlx::query(
-            "INSERT INTO finance_repayments (gig_id, expense_id, amount_cents) VALUES ($1, $2, 4000)",
-        )
-        .bind(gig_id)
-        .bind(id)
-        .execute(&pool)
         .await
         .unwrap();
 

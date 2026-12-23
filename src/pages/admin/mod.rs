@@ -523,73 +523,16 @@ fn MemberRowActions(
                 .into_any()
             }}
         </div>
-        <AdminDeleteDialog
-            confirming_delete
+        <crate::components::confirm_dialog::ConfirmDeleteDialog
+            open=confirming_delete
             pending
             title=Signal::derive(move || tr!("admin-delete-title"))
             message=Signal::derive(move || tr!("admin-confirm-delete", {"name" => member_name.get()}))
-            on_delete
+            on_confirm=on_delete
             dialog_test_id="admin-member-delete-dialog"
             confirm_test_id="admin-confirm-delete"
             cancel_test_id="admin-cancel-delete"
         />
-    }
-}
-
-#[component]
-pub(super) fn AdminDeleteDialog(
-    confirming_delete: RwSignal<bool>,
-    pending: RwSignal<bool>,
-    title: Signal<String>,
-    message: Signal<String>,
-    on_delete: Callback<()>,
-    dialog_test_id: &'static str,
-    confirm_test_id: &'static str,
-    cancel_test_id: &'static str,
-) -> impl IntoView {
-    view! {
-        <Show when=move || confirming_delete.get()>
-            <div class="admin-delete-backdrop">
-                <section
-                    class="admin-delete-dialog"
-                    data-testid=dialog_test_id
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label=move || title.get()
-                    on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                        if event.key() == "Escape" {
-                            confirming_delete.set(false);
-                        }
-                    }
-                >
-                    <div class="admin-delete-dialog-content">
-                        <h2>{move || title.get()}</h2>
-                        <p>{move || message.get()}</p>
-                        <div class="admin-delete-dialog-actions">
-                            <button
-                                class="btn btn-ghost btn-danger btn-sm"
-                                type="button"
-                                data-testid=confirm_test_id
-                                on:click=move |_| on_delete.run(())
-                                disabled=move || pending.get()
-                            >
-                                {move || tr!("admin-delete")}
-                            </button>
-                            <button
-                                class="btn btn-ghost btn-sm"
-                                type="button"
-                                data-testid=cancel_test_id
-                                on:click=move |_| confirming_delete.set(false)
-                                disabled=move || pending.get()
-                                autofocus
-                            >
-                                {move || tr!("admin-cancel")}
-                            </button>
-                        </div>
-                    </div>
-                </section>
-            </div>
-        </Show>
     }
 }
 

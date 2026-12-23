@@ -5,8 +5,8 @@ import {
   ADMIN_USERNAME,
   MEMBER_USERNAME,
   PARTICIPANT_USERNAME,
-  deleteE2eFinanceEntries,
 } from "./helpers";
+import { cleanupFinanceTestData } from "./finance-fixtures";
 import { cleanupWishlistTestData } from "./wishlist-fixtures";
 import { UUID } from "node:crypto";
 
@@ -23,7 +23,7 @@ test("remove test users", async ({ browser }) => {
 
   await context.storageState({ path: ADMIN_FILE });
   await cleanupWishlistTestData(context.request);
-  deleteE2eFinanceEntries();
+  await cleanupFinanceTestData(context.request);
 
   const repsonseJson = await (
     await context.request.post("/api/admin_list_members")

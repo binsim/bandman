@@ -1,7 +1,7 @@
 use super::api::finance_overview;
 use super::dialog::{FinanceAddDialog, FinanceAddKind};
 use super::money::{format_date, money, signed_money};
-use crate::models::{FinanceEntry, FinanceOpenPayout, FinanceOverview, Member};
+use crate::models::{FinanceExpenseRow, FinanceGigRow, FinanceOpenPayout, FinanceOverview, Member};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::components::A;
@@ -27,16 +27,21 @@ pub fn FinanceYearSelect(year: RwSignal<i32>, years: RwSignal<Vec<i32>>) -> impl
     }
 }
 
+pub fn finance_overview_resource(
+    year: RwSignal<i32>,
+) -> Resource<Result<FinanceOverview, ServerFnError>> {
+    Resource::new(
+        move || year.get(),
+        |year| async move { finance_overview(year).await },
+    )
+}
+
 #[component]
 pub fn FinanceOverviewPanel(
-    year: RwSignal<i32>,
+    overview: Resource<Result<FinanceOverview, ServerFnError>>,
     years: RwSignal<Vec<i32>>,
     current_member: Member,
 ) -> impl IntoView {
-    let overview = Resource::new(
-        move || year.get(),
-        |year| async move { finance_overview(year).await },
-    );
     Effect::new(move |_| {
         if let Some(Ok(data)) = overview.get() {
             years.set(data.years);
@@ -57,14 +62,8 @@ pub fn FinanceOverviewPanel(
 #[component]
 fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoView {
     let open_payouts = data.open_payouts.clone();
-    let mut gigs = Vec::new();
-    let mut expenses = Vec::new();
-    for entry in data.entries {
-        match entry {
-            FinanceEntry::Gig { .. } => gigs.push(entry),
-            FinanceEntry::Expense { .. } => expenses.push(entry),
-        }
-    }
+    let gigs = data.gigs;
+    let expenses = data.expenses;
     view! {
         <section class="card finance-summary" data-testid="finance-summary">
             <div>
@@ -92,7 +91,7 @@ fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoVie
                 {if gigs.is_empty() {
                     view! { <p class="muted">{move || tr!("finance-empty-gigs")}</p> }.into_any()
                 } else {
-                    gigs.into_iter().map(|entry| view! { <FinanceRow entry/> }).collect_view().into_any()
+                    gigs.into_iter().map(|gig| view! { <GigRow gig/> }).collect_view().into_any()
                 }}
             </section>
             <section class="card finance-list" data-testid="finance-expense-list">
@@ -103,7 +102,7 @@ fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoVie
                 {if expenses.is_empty() {
                     view! { <p class="muted">{move || tr!("finance-empty-expenses")}</p> }.into_any()
                 } else {
-                    expenses.into_iter().map(|entry| view! { <FinanceRow entry/> }).collect_view().into_any()
+                    expenses.into_iter().map(|expense| view! { <ExpenseRow expense/> }).collect_view().into_any()
                 }}
             </section>
         </div>
@@ -131,68 +130,51 @@ fn OpenPayouts(payouts: Vec<FinanceOpenPayout>) -> impl IntoView {
 }
 
 #[component]
-fn FinanceRow(entry: FinanceEntry) -> impl IntoView {
-    match entry {
-        FinanceEntry::Gig {
-            id,
-            name,
-            date,
-            fee_cents,
-            deduction_cents,
-            unpaid,
-        } => {
-            let href = format!("/finance/gig/{id}");
-            view! {
-                <A href=href attr:class="finance-row" attr:data-testid="finance-gig-row">
-                    <span>
-                        <strong>{name}</strong>
-                        <span class="muted">{format_date(date)}</span>
-                        {fee_cents.is_none().then(|| view! {
-                            <span class="finance-hint" data-testid="finance-fee-missing">
-                                {tr!("finance-fee-missing")}
-                            </span>
-                        })}
-                        {unpaid.then(|| view! {
-                            <span class="finance-hint" data-testid="finance-unpaid-hint">
-                                {tr!("finance-unpaid")}
-                            </span>
-                        })}
+fn GigRow(gig: FinanceGigRow) -> impl IntoView {
+    let href = format!("/finance/gig/{}", gig.id);
+    view! {
+        <A href=href attr:class="finance-row" attr:data-testid="finance-gig-row">
+            <span>
+                <strong>{gig.name}</strong>
+                <span class="muted">{format_date(gig.date)}</span>
+                {gig.fee_cents.is_none().then(|| view! {
+                    <span class="finance-hint" data-testid="finance-fee-missing">
+                        {tr!("finance-fee-missing")}
                     </span>
-                    <span class="finance-amounts">
-                        {fee_cents.map(|fee_cents| view! {
-                            <span class="finance-income">{signed_money(fee_cents)}</span>
-                        })}
-                        {(deduction_cents > 0).then(|| view! {
-                            <span class="muted">{signed_money(-deduction_cents)}</span>
-                        })}
+                })}
+                {gig.unpaid.then(|| view! {
+                    <span class="finance-hint" data-testid="finance-unpaid-hint">
+                        {tr!("finance-unpaid")}
                     </span>
-                </A>
-            }
-            .into_any()
-        }
-        FinanceEntry::Expense {
-            id,
-            description,
-            date,
-            amount_cents,
-            open_cents,
-        } => {
-            let href = format!("/finance/expense/{id}");
-            view! {
-                <A href=href attr:class="finance-row" attr:data-testid="finance-expense-row">
-                    <span>
-                        <strong>{description}</strong>
-                        <span class="muted">{format_date(date)}</span>
-                        {(open_cents > 0).then(|| view! {
-                            <span class="finance-hint" data-testid="finance-open-hint">
-                                {tr!("finance-open-amount", {"amount" => money(open_cents)})}
-                            </span>
-                        })}
+                })}
+            </span>
+            <span class="finance-amounts">
+                {gig.fee_cents.map(|fee_cents| view! {
+                    <span class="finance-income">{signed_money(fee_cents)}</span>
+                })}
+                {(gig.deduction_cents > 0).then(|| view! {
+                    <span class="muted">{signed_money(-gig.deduction_cents)}</span>
+                })}
+            </span>
+        </A>
+    }
+}
+
+#[component]
+fn ExpenseRow(expense: FinanceExpenseRow) -> impl IntoView {
+    let href = format!("/finance/expense/{}", expense.id);
+    view! {
+        <A href=href attr:class="finance-row" attr:data-testid="finance-expense-row">
+            <span>
+                <strong>{expense.description}</strong>
+                <span class="muted">{format_date(expense.date)}</span>
+                {(expense.open_cents > 0).then(|| view! {
+                    <span class="finance-hint" data-testid="finance-open-hint">
+                        {tr!("finance-open-amount", {"amount" => money(expense.open_cents)})}
                     </span>
-                    <span class="finance-amounts">{signed_money(-amount_cents)}</span>
-                </A>
-            }
-            .into_any()
-        }
+                })}
+            </span>
+            <span class="finance-amounts">{signed_money(-expense.amount_cents)}</span>
+        </A>
     }
 }

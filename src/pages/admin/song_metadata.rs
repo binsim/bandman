@@ -1,4 +1,4 @@
-use super::AdminDeleteDialog;
+use crate::components::confirm_dialog::ConfirmDeleteDialog;
 use crate::models::{SONG_LABEL_COLORS, SongCategory, SongLabel, SongMetadataOptions};
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -329,12 +329,12 @@ fn SongCategoryRow(
                     {move || tr!("admin-delete")}
                 </button>
             </form>
-            <AdminDeleteDialog
-                confirming_delete
+            <ConfirmDeleteDialog
+                open=confirming_delete
                 pending
                 title=Signal::derive(move || tr!("admin-song-category-delete-title"))
                 message=Signal::derive(move || tr!("admin-song-category-delete-confirm", {"name" => name.get()}))
-                on_delete=delete
+                on_confirm=delete
                 dialog_test_id="admin-song-category-delete-dialog"
                 confirm_test_id="admin-song-category-confirm-delete"
                 cancel_test_id="admin-song-category-cancel-delete"
@@ -474,12 +474,12 @@ fn SongLabelRow(
                     {move || tr!("admin-delete")}
                 </button>
             </form>
-            <AdminDeleteDialog
-                confirming_delete
+            <ConfirmDeleteDialog
+                open=confirming_delete
                 pending
                 title=Signal::derive(move || tr!("admin-song-label-delete-title"))
                 message=Signal::derive(move || tr!("admin-song-label-delete-confirm", {"name" => name.get()}))
-                on_delete=delete
+                on_confirm=delete
                 dialog_test_id="admin-song-label-delete-dialog"
                 confirm_test_id="admin-song-label-confirm-delete"
                 cancel_test_id="admin-song-label-cancel-delete"

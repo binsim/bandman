@@ -51,7 +51,7 @@ npm run test:failed
 
 1. Prefer `data-testid` hooks over brittle CSS/text-only selectors when possible.
 2. Use `gotoHydrated()` and `reloadHydrated()` from `tests/helpers.ts`.
-3. Use the UI only for the behavior under test. Create and delete supporting songs through the API helpers in `tests/wishlist-fixtures.ts`.
+3. Use the UI only for the behavior under test. Create and delete supporting songs through the API helpers in `tests/wishlist-fixtures.ts`, and supporting finance entries through `tests/finance-fixtures.ts`.
 4. Tag layout, navigation, and viewport checks with `@mobile`. The mobile project runs only those tests.
 5. Keep wishlist data unique per role and test run (`testRunId`) so tests can run in parallel. All workers share one run ID.
 6. Admin tests that change the member list use the `admin-members` lock.

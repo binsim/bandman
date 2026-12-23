@@ -9,17 +9,19 @@ pub mod wishlist;
 
 #[cfg(feature = "ssr")]
 pub(crate) mod credentials;
+#[cfg(feature = "ssr")]
+pub(crate) mod finance_books;
 
 #[cfg(feature = "ssr")]
 pub use credentials::{BootstrapError, BootstrapStatus};
 #[cfg(feature = "ssr")]
 pub use finance_expense::FinanceExpense;
-pub use finance_expense::{ExpenseDetail, ExpenseDraft, ExpenseRepayment};
+pub use finance_expense::{ExpenseDetail, ExpenseDraft, ExpenseFormData, ExpenseRepayment};
 #[cfg(feature = "ssr")]
 pub use finance_gig::FinanceGig;
 pub use finance_gig::{
-    FinanceEntry, FinanceOpenPayout, FinanceOverview, FinancePerson, GigClaim, GigCost,
-    GigCostDraft, GigDetail, GigDraft, GigFormData, GigPayoutDraft, GigRepayment,
+    FinanceExpenseRow, FinanceGigRow, FinanceOpenPayout, FinanceOverview, FinancePerson, GigClaim,
+    GigCost, GigCostDraft, GigDetail, GigDraft, GigFormData, GigPayoutDraft, GigRepayment,
     GigRepaymentDraft, OpenExpense,
 };
 pub use finance_money::{format_euro, parse_euro_cents};

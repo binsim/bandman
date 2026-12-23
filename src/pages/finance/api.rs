@@ -1,6 +1,6 @@
 use crate::models::{
-    ExpenseDetail, ExpenseDraft, FinanceOverview, FinancePerson, GigDetail, GigDraft, GigFormData,
-    GigPayoutDraft,
+    ExpenseDetail, ExpenseDraft, ExpenseFormData, FinanceOverview, GigDetail, GigDraft,
+    GigFormData, GigPayoutDraft,
 };
 #[cfg(feature = "ssr")]
 use crate::models::{FinanceExpense, FinanceGig};
@@ -17,21 +17,22 @@ pub async fn finance_overview(year: i32) -> Result<FinanceOverview, ServerFnErro
         .map_err(|error| ServerFnError::new(error.to_string()))
 }
 
-#[server(FinancePeople, "/api")]
-pub async fn finance_people() -> Result<Vec<FinancePerson>, ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_finance_member().await?;
-    FinanceGig::form_data(&pool, None)
-        .await
-        .map(|data| data.people)
-        .map_err(|error| ServerFnError::new(error.to_string()))
-}
-
 #[server(FinanceGigForm, "/api")]
 pub async fn finance_gig_form(gig_id: Option<Uuid>) -> Result<GigFormData, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_finance_member().await?;
     FinanceGig::form_data(&pool, gig_id)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(FinanceExpenseForm, "/api")]
+pub async fn finance_expense_form(
+    expense_id: Option<Uuid>,
+) -> Result<ExpenseFormData, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_finance_member().await?;
+    FinanceExpense::form_data(&pool, expense_id)
         .await
         .map_err(|error| ServerFnError::new(error.to_string()))
 }

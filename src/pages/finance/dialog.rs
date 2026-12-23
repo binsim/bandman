@@ -49,7 +49,7 @@ pub fn FinanceAddDialog(kind: FinanceAddKind, current_member: Member) -> impl In
                         <button
                             class="btn btn-ghost btn-sm"
                             type="button"
-                            aria-label=move || tr!("finance-close-dialog")
+                            aria-label=move || tr!("wishlist-close-dialog")
                             data-testid="finance-dialog-close"
                             on:click=move |_| close.run(())
                         >

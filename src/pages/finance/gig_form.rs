@@ -1,6 +1,6 @@
 use super::api::{finance_gig_form, finance_save_gig};
 use super::money::{input_amount, parse_money, today};
-use crate::models::{GigCostDraft, GigDraft, GigFormData, GigRepaymentDraft, Member, MemberRole};
+use crate::models::{GigCostDraft, GigDraft, GigFormData, GigRepaymentDraft, MemberRole};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::{use_navigate, use_params_map};
@@ -9,15 +9,9 @@ use uuid::Uuid;
 #[derive(Clone)]
 struct CostRow {
     key: usize,
-    id: Option<Uuid>,
     description: String,
     amount: String,
     paid_by: String,
-}
-
-#[component]
-pub fn FinanceGigNewPage() -> impl IntoView {
-    view! { <GigFormPage gig_id=None/> }
 }
 
 #[component]
@@ -27,32 +21,20 @@ pub fn FinanceGigEditPage() -> impl IntoView {
         params.with(|params| params.get("id").and_then(|id| Uuid::parse_str(&id).ok()))
     });
     view! {
-        {move || match gig_id.get() {
-            Some(id) => view! { <GigFormPage gig_id=Some(id)/> }.into_any(),
-            None => view! { <p class="form-error">{move || tr!("finance-not-found")}</p> }.into_any(),
-        }}
-    }
-}
-
-#[component]
-fn GigFormPage(gig_id: Option<Uuid>) -> impl IntoView {
-    let member = expect_context::<Resource<Option<Member>>>();
-    let editing = gig_id.is_some();
-    view! {
-        <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
-            {move || match member.get().flatten() {
-                Some(member) if member.role.can_access_finance() => view! {
+        <super::FinanceGate>
+            {move || match gig_id.get() {
+                Some(id) => view! {
                     <section class="finance-form-page">
-                        <a class="finance-back" href="/finance">{move || tr!("finance-back")}</a>
-                        <h1>{move || if editing { tr!("finance-edit-gig") } else { tr!("finance-add-gig") }}</h1>
+                        <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
+                        <h1>{move || tr!("finance-edit-gig")}</h1>
                         <section class="card">
-                            <GigFormLoader gig_id/>
+                            <GigFormLoader gig_id=Some(id)/>
                         </section>
                     </section>
                 }.into_any(),
-                _ => view! { <super::FinanceAccessDenied/> }.into_any(),
+                None => view! { <p class="form-error">{move || tr!("finance-not-found")}</p> }.into_any(),
             }}
-        </Suspense>
+        </super::FinanceGate>
     }
 }
 
@@ -104,7 +86,6 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                     .enumerate()
                     .map(|(index, cost)| CostRow {
                         key: index,
-                        id: Some(cost.id),
                         description: cost.description.clone(),
                         amount: input_amount(cost.amount_cents),
                         paid_by: cost.paid_by.map(|id| id.to_string()).unwrap_or_default(),
@@ -171,7 +152,6 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                 return;
             };
             cost_drafts.push(GigCostDraft {
-                id: cost.id,
                 description: cost.description,
                 amount_cents,
                 paid_by: Uuid::parse_str(&cost.paid_by).ok(),
@@ -250,7 +230,6 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                             next_key.set(key + 1);
                             costs.update(|rows| rows.push(CostRow {
                                 key,
-                                id: None,
                                 description: String::new(),
                                 amount: String::new(),
                                 paid_by: String::new(),

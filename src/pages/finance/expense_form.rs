@@ -1,15 +1,10 @@
-use super::api::{finance_expense, finance_people, finance_save_expense};
+use super::api::{finance_expense_form, finance_save_expense};
 use super::money::{input_amount, parse_money, today};
-use crate::models::{ExpenseDraft, FinancePerson, Member};
+use crate::models::{ExpenseDraft, ExpenseFormData, Member};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::{use_navigate, use_params_map};
 use uuid::Uuid;
-
-#[component]
-pub fn FinanceExpenseNewPage() -> impl IntoView {
-    view! { <ExpenseFormPage expense_id=None/> }
-}
 
 #[component]
 pub fn FinanceExpenseEditPage() -> impl IntoView {
@@ -17,33 +12,22 @@ pub fn FinanceExpenseEditPage() -> impl IntoView {
     let expense_id = Memo::new(move |_| {
         params.with(|params| params.get("id").and_then(|id| Uuid::parse_str(&id).ok()))
     });
-    view! {
-        {move || match expense_id.get() {
-            Some(id) => view! { <ExpenseFormPage expense_id=Some(id)/> }.into_any(),
-            None => view! { <p class="form-error">{move || tr!("finance-not-found")}</p> }.into_any(),
-        }}
-    }
-}
-
-#[component]
-fn ExpenseFormPage(expense_id: Option<Uuid>) -> impl IntoView {
     let member = expect_context::<Resource<Option<Member>>>();
-    let editing = expense_id.is_some();
     view! {
-        <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
-            {move || match member.get().flatten() {
-                Some(member) if member.role.can_access_finance() => view! {
+        <super::FinanceGate>
+            {move || match (expense_id.get(), member.get().flatten()) {
+                (Some(id), Some(member)) => view! {
                     <section class="finance-form-page">
-                        <a class="finance-back" href="/finance">{move || tr!("finance-back")}</a>
-                        <h1>{move || if editing { tr!("finance-edit-expense") } else { tr!("finance-add-expense") }}</h1>
+                        <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
+                        <h1>{move || tr!("finance-edit-expense")}</h1>
                         <section class="card">
-                            <ExpenseFormLoader expense_id current_member=member/>
+                            <ExpenseFormLoader expense_id=Some(id) current_member=member/>
                         </section>
                     </section>
                 }.into_any(),
-                _ => view! { <super::FinanceAccessDenied/> }.into_any(),
+                _ => view! { <p class="form-error">{move || tr!("finance-not-found")}</p> }.into_any(),
             }}
-        </Suspense>
+        </super::FinanceGate>
     }
 }
 
@@ -51,20 +35,13 @@ fn ExpenseFormPage(expense_id: Option<Uuid>) -> impl IntoView {
 pub(super) fn ExpenseFormLoader(expense_id: Option<Uuid>, current_member: Member) -> impl IntoView {
     let data = Resource::new(
         move || expense_id,
-        |expense_id| async move {
-            let people = finance_people().await?;
-            let expense = match expense_id {
-                Some(id) => Some(finance_expense(id).await?),
-                None => None,
-            };
-            Ok::<_, ServerFnError>((people, expense))
-        },
+        |expense_id| async move { finance_expense_form(expense_id).await },
     );
     view! {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match data.get() {
-                Some(Ok((people, expense))) => view! {
-                    <ExpenseForm people expense current_member=current_member.clone()/>
+                Some(Ok(data)) => view! {
+                    <ExpenseForm data current_member=current_member.clone()/>
                 }.into_any(),
                 Some(Err(error)) => view! { <p class="form-error" role="alert">{error.to_string()}</p> }.into_any(),
                 None => ().into_any(),
@@ -74,32 +51,28 @@ pub(super) fn ExpenseFormLoader(expense_id: Option<Uuid>, current_member: Member
 }
 
 #[component]
-fn ExpenseForm(
-    people: Vec<FinancePerson>,
-    expense: Option<crate::models::ExpenseDetail>,
-    current_member: Member,
-) -> impl IntoView {
-    let expense_id = expense.as_ref().map(|item| item.id);
+fn ExpenseForm(data: ExpenseFormData, current_member: Member) -> impl IntoView {
+    let expense_id = data.expense.as_ref().map(|item| item.id);
     let description = RwSignal::new(
-        expense
+        data.expense
             .as_ref()
             .map(|item| item.description.clone())
             .unwrap_or_default(),
     );
     let amount = RwSignal::new(
-        expense
+        data.expense
             .as_ref()
             .map(|item| input_amount(item.amount_cents))
             .unwrap_or_default(),
     );
     let spent_on = RwSignal::new(
-        expense
+        data.expense
             .as_ref()
             .map(|item| item.spent_on.to_string())
             .unwrap_or_else(|| today().to_string()),
     );
     let paid_by = RwSignal::new(
-        expense
+        data.expense
             .as_ref()
             .map(|item| item.paid_by)
             .unwrap_or(current_member.id),
@@ -107,6 +80,7 @@ fn ExpenseForm(
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     let navigate = use_navigate();
+    let people = data.people;
 
     let save = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
