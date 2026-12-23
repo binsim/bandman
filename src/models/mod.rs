@@ -1,3 +1,8 @@
+pub mod finance_carry;
+pub mod finance_expense;
+pub mod finance_gig;
+pub mod finance_money;
+pub mod finance_split;
 pub mod member;
 pub mod song_metadata;
 pub mod wishlist;
@@ -7,6 +12,18 @@ pub(crate) mod credentials;
 
 #[cfg(feature = "ssr")]
 pub use credentials::{BootstrapError, BootstrapStatus};
+#[cfg(feature = "ssr")]
+pub use finance_expense::FinanceExpense;
+pub use finance_expense::{ExpenseDetail, ExpenseDraft, ExpenseRepayment};
+#[cfg(feature = "ssr")]
+pub use finance_gig::FinanceGig;
+pub use finance_gig::{
+    FinanceEntry, FinanceOpenPayout, FinanceOverview, FinancePerson, GigClaim, GigCost,
+    GigCostDraft, GigDetail, GigDraft, GigFormData, GigPayoutDraft, GigRepayment,
+    GigRepaymentDraft, OpenExpense,
+};
+pub use finance_money::{format_euro, parse_euro_cents};
+pub use finance_split::{GigSplit, PersonClaim, split_gig, year_totals};
 pub use member::{Member, MemberRole};
 pub use song_metadata::{
     SONG_LABEL_COLORS, SongCategory, SongLabel, SongMetadataAssignment, SongMetadataOptions,

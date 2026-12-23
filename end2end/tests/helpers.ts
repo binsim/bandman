@@ -124,6 +124,20 @@ export function unlockMember(memberId: string): void {
   runSql(`UPDATE members SET locked_until = NULL WHERE id = '${memberId}'`);
 }
 
+export function deleteE2eFinanceEntries(): void {
+  runSql(`
+    DO $$
+    BEGIN
+      IF to_regclass('public.finance_gigs') IS NOT NULL THEN
+        DELETE FROM finance_gigs WHERE name LIKE 'E2E Finance %';
+      END IF;
+      IF to_regclass('public.finance_expenses') IS NOT NULL THEN
+        DELETE FROM finance_expenses WHERE description LIKE 'E2E Finance %';
+      END IF;
+    END $$;
+  `);
+}
+
 export async function reloadHydrated(page: Page): Promise<void> {
   await page.reload();
   await waitForHydration(page);

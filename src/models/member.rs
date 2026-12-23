@@ -14,6 +14,13 @@ pub enum MemberRole {
     Participant,
 }
 
+impl MemberRole {
+    /// Admins and participants share GbR finances. Members do not.
+    pub fn can_access_finance(self) -> bool {
+        matches!(self, Self::Admin | Self::Participant)
+    }
+}
+
 impl FromStr for MemberRole {
     type Err = std::io::Error;
 
@@ -62,6 +69,8 @@ pub enum MemberError {
     NotFound,
     #[error("At least one active admin must remain")]
     LastActiveAdmin,
+    #[error("This member has finance records and can only be deactivated")]
+    HasFinanceRecords,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -270,7 +279,8 @@ impl Member {
         )
         .bind(member_id)
         .fetch_optional(&mut *transaction)
-        .await?;
+        .await
+        .map_err(map_member_delete_error)?;
         if deleted.is_none() {
             return Err(if Self::member_exists(&mut transaction, member_id).await? {
                 MemberError::LastActiveAdmin
@@ -304,6 +314,20 @@ impl Member {
                 .fetch_one(&mut **transaction)
                 .await?,
         )
+    }
+}
+
+#[cfg(feature = "ssr")]
+fn map_member_delete_error(error: sqlx::Error) -> MemberError {
+    if error
+        .as_database_error()
+        .and_then(|database_error| database_error.code())
+        .as_deref()
+        == Some("23503")
+    {
+        MemberError::HasFinanceRecords
+    } else {
+        MemberError::Database(error)
     }
 }
 

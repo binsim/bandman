@@ -74,7 +74,7 @@ fn Navigation(role: MemberRole, navigation_open: bool) -> impl IntoView {
                     <li><A href="/">{move || tr!("nav-program")}</A></li>
                     <li><A href="/wishlist">{move || tr!("nav-wishlist")}</A></li>
                     <li><A href="/plan">{move || tr!("nav-plan")}</A></li>
-                    {if role == MemberRole::Participant || role == MemberRole::Admin {
+                    {if role.can_access_finance() {
                         view! { <li><A href="/finance">{move || tr!("nav-finance")}</A></li> }.into_any()
                     } else {
                         ().into_any()
