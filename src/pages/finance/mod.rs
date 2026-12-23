@@ -11,7 +11,7 @@ mod overview;
 use crate::models::Member;
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use overview::FinanceOverviewPanel;
+use overview::{FinanceOverviewPanel, FinanceYearSelect};
 
 pub use expense_detail::FinanceExpenseDetailPage;
 pub use expense_form::{FinanceExpenseEditPage, FinanceExpenseNewPage};
@@ -28,6 +28,7 @@ pub fn FinancePage() -> impl IntoView {
             .parse()
             .unwrap_or(2026),
     );
+    let years = RwSignal::new(vec![year.get_untracked()]);
     let private_tab = RwSignal::new(false);
 
     view! {
@@ -36,22 +37,31 @@ pub fn FinancePage() -> impl IntoView {
                 Some(member) if member.role.can_access_finance() => view! {
                     <section class="finance-page" data-testid="finance-page">
                         <div class="finance-header">
-                            <h1>{move || tr!("nav-finance")}</h1>
-                        </div>
-                        <div class="finance-tabs" role="tablist">
-                            <button type="button" class=move || tab_class(!private_tab.get())
-                                data-testid="finance-tab-gbr"
-                                on:click=move |_| private_tab.set(false)>
-                                {move || tr!("finance-tab-gbr")}
-                            </button>
-                            <button type="button" class=move || tab_class(private_tab.get())
-                                data-testid="finance-tab-private"
-                                on:click=move |_| private_tab.set(true)>
-                                {move || tr!("finance-tab-private")}
-                            </button>
+                            <div class="finance-header-title">
+                                <h1>{move || tr!("nav-finance")}</h1>
+                                <Show when=move || !private_tab.get()>
+                                    <FinanceYearSelect year years/>
+                                </Show>
+                            </div>
+                            <div class="finance-tabs" role="tablist">
+                                <button type="button" class=move || tab_class(!private_tab.get())
+                                    data-testid="finance-tab-gbr"
+                                    role="tab"
+                                    aria-selected=move || (!private_tab.get()).to_string()
+                                    on:click=move |_| private_tab.set(false)>
+                                    {move || tr!("finance-tab-gbr")}
+                                </button>
+                                <button type="button" class=move || tab_class(private_tab.get())
+                                    data-testid="finance-tab-private"
+                                    role="tab"
+                                    aria-selected=move || private_tab.get().to_string()
+                                    on:click=move |_| private_tab.set(true)>
+                                    {move || tr!("finance-tab-private")}
+                                </button>
+                            </div>
                         </div>
                         <Show when=move || !private_tab.get()>
-                            <FinanceOverviewPanel year current_member=member.clone()/>
+                            <FinanceOverviewPanel year years current_member=member.clone()/>
                         </Show>
                         <Show when=move || private_tab.get()>
                             <p class="muted" data-testid="finance-private-soon">{move || tr!("finance-private-soon")}</p>

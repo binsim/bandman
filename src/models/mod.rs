@@ -1,3 +1,4 @@
+pub mod finance_carry;
 pub mod finance_expense;
 pub mod finance_gig;
 pub mod finance_money;
@@ -17,8 +18,9 @@ pub use finance_expense::{ExpenseDetail, ExpenseDraft, ExpenseRepayment};
 #[cfg(feature = "ssr")]
 pub use finance_gig::FinanceGig;
 pub use finance_gig::{
-    FinanceEntry, FinanceOverview, FinancePerson, GigClaim, GigCost, GigCostDraft, GigDetail,
-    GigDraft, GigFormData, GigRepayment, GigRepaymentDraft, OpenExpense,
+    FinanceEntry, FinanceOpenPayout, FinanceOverview, FinancePerson, GigClaim, GigCost,
+    GigCostDraft, GigDetail, GigDraft, GigFormData, GigPayoutDraft, GigRepayment,
+    GigRepaymentDraft, OpenExpense,
 };
 pub use finance_money::{format_euro, parse_euro_cents};
 pub use finance_split::{GigSplit, PersonClaim, split_gig, year_totals};

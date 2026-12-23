@@ -6,6 +6,7 @@ import {
   PARTICIPANT_USERNAME,
   deleteE2eFinanceEntries,
   gotoHydrated,
+  waitForHydration,
 } from "./helpers";
 
 const EXPENSE_AMOUNT = "80.00";
@@ -20,33 +21,9 @@ function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function euroPattern(cents: number): RegExp {
-  const euros = Math.trunc(cents / 100);
-  const rest = String(Math.abs(cents % 100)).padStart(2, "0");
-  return new RegExp(`${euros}[.,]${rest} €`);
-}
-
-function splitEvenly(total: number, count: number): number[] {
-  const base = Math.floor(total / count);
-  const remainder = total % count;
-  return Array.from({ length: count }, (_, index) =>
-    index < remainder ? base + 1 : base,
-  );
-}
-
-async function claimCentsByName(page: Page): Promise<Map<string, number>> {
-  const rows = page.getByTestId("finance-claim-row");
-  const names: string[] = [];
-  for (let index = 0; index < (await rows.count()); index += 1) {
-    names.push(await rows.nth(index).locator("strong").first().innerText());
-  }
-  const ordered = [...names].sort(
-    (left, right) =>
-      left.toLowerCase().localeCompare(right.toLowerCase()) ||
-      left.localeCompare(right),
-  );
-  const shares = splitEvenly(27_000, ordered.length);
-  return new Map(ordered.map((name, index) => [name, shares[index]]));
+async function dueInputValue(row: ReturnType<Page["getByTestId"]>): Promise<string> {
+  const text = await row.getByTestId("finance-payout-due").innerText();
+  return text.replace(/[^\d.,-]/g, "").replace(",", ".");
 }
 
 async function leaveMembersWithoutShare(page: Page): Promise<void> {
@@ -141,6 +118,19 @@ test.describe("GbR finances", () => {
       await page.getByTestId("finance-save-gig").click();
 
       await expect(page.getByTestId("finance-gig-detail")).toBeVisible();
+      await page.locator("a.finance-back").click();
+      await expect(
+        page
+          .getByTestId("finance-gig-row")
+          .filter({ hasText: gigName })
+          .getByTestId("finance-unpaid-hint"),
+      ).toBeVisible();
+      await expect(page.getByTestId("finance-open-payouts")).toBeVisible();
+      await page
+        .getByTestId("finance-gig-row")
+        .filter({ hasText: gigName })
+        .click();
+      await expect(page.getByTestId("finance-gig-detail")).toBeVisible();
       await expect(page.getByRole("heading", { name: gigName })).toBeVisible();
       await expect(
         page
@@ -148,22 +138,30 @@ test.describe("GbR finances", () => {
           .filter({ hasText: expenseName }),
       ).toBeVisible();
 
-      const shares = await claimCentsByName(page);
-      const participantShare = shares.get(PARTICIPANT_USERNAME);
-      const adminShare = shares.get("Admin");
-      if (participantShare === undefined || adminShare === undefined) {
-        throw new Error("Expected claims for the participant and Admin");
-      }
       const participantClaim = page
         .getByTestId("finance-claim-row")
         .filter({ hasText: PARTICIPANT_USERNAME });
-      await expect(participantClaim).toContainText(
-        euroPattern(participantShare + 3_000),
-      );
       const adminClaim = page
         .getByTestId("finance-claim-row")
         .filter({ hasText: "Admin" });
-      await expect(adminClaim).toContainText(euroPattern(adminShare));
+      await expect(participantClaim.getByTestId("finance-payout-due")).toBeVisible();
+      await expect(adminClaim.getByTestId("finance-payout-due")).toBeVisible();
+
+      await participantClaim
+        .getByTestId("finance-payout-amount")
+        .fill(await dueInputValue(participantClaim));
+      await adminClaim
+        .getByTestId("finance-payout-amount")
+        .fill(await dueInputValue(adminClaim));
+      await page.getByTestId("finance-save-payouts").click();
+      await expect(page.getByTestId("finance-save-payouts")).toBeEnabled();
+      await page.reload();
+      await waitForHydration(page);
+      await expect(page.getByTestId("finance-gig-detail")).toBeVisible();
+      await expect(
+        participantClaim.getByTestId("finance-payout-settled"),
+      ).toBeVisible();
+      await expect(adminClaim.getByTestId("finance-payout-settled")).toBeVisible();
 
       await page.locator("a.finance-back").click();
       await expect(

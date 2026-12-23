@@ -91,7 +91,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
     let fee = RwSignal::new(
         data.gig
             .as_ref()
-            .map(|gig| input_amount(gig.fee_cents))
+            .and_then(|gig| gig.fee_cents.map(input_amount))
             .unwrap_or_default(),
     );
     let next_key = RwSignal::new(data.gig.as_ref().map(|gig| gig.costs.len()).unwrap_or(0));
@@ -151,9 +151,14 @@ fn GigForm(data: GigFormData) -> impl IntoView {
 
     let save = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
-        let Some(fee_cents) = parse_money(&fee.get()) else {
-            error.set(Some(tr!("finance-invalid-amount")));
-            return;
+        let fee_cents = if fee.get().trim().is_empty() {
+            None
+        } else {
+            let Some(fee_cents) = parse_money(&fee.get()) else {
+                error.set(Some(tr!("finance-invalid-amount")));
+                return;
+            };
+            Some(fee_cents)
         };
         let Ok(played_on) = played_on.get().parse() else {
             error.set(Some(tr!("finance-invalid-date")));
@@ -174,7 +179,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
         }
         let mut repayment_drafts = Vec::new();
         for (expense_id, amount) in repayments.get() {
-            if amount.trim().is_empty() {
+            if fee_cents.is_none() || amount.trim().is_empty() {
                 continue;
             }
             let Some(amount_cents) = parse_money(&amount) else {
@@ -230,9 +235,10 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                 </label>
                 <label>
                     <span>{move || tr!("finance-fee")}</span>
-                    <input class="input" data-testid="finance-gig-fee" inputmode="decimal" required
+                    <input class="input" data-testid="finance-gig-fee" inputmode="decimal"
                         prop:value=move || fee.get()
                         on:input=move |event| fee.set(event_target_value(&event))/>
+                    <span class="muted">{move || tr!("finance-fee-optional")}</span>
                 </label>
             </div>
             <div class="finance-costs">
@@ -281,29 +287,33 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                     }
                 }/>
             </div>
-            {(!open_expenses.is_empty()).then(|| {
-                let expenses = open_expenses.clone();
-                view! {
-                    <div class="finance-repayments" data-testid="finance-repayments">
-                        <h2>{move || tr!("finance-repayments")}</h2>
-                        {expenses.into_iter().map(|expense| {
-                            let expense_id = expense.id;
-                            view! {
-                                <label class="finance-repayment-row">
-                                    <span>
-                                        <strong>{expense.description}</strong>
-                                        <span class="muted">{expense.paid_by_name} " · " {tr!("finance-open-amount", {"amount" => super::money::money(expense.open_cents)})}</span>
-                                    </span>
-                                    <input class="input" inputmode="decimal" data-testid="finance-repayment-amount"
-                                        placeholder=move || tr!("finance-amount")
-                                        prop:value=move || repayment_amount(repayments, expense_id)
-                                        on:input=move |event| set_repayment(repayments, expense_id, event_target_value(&event))/>
-                                </label>
-                            }
-                        }).collect_view()}
-                    </div>
+            {move || {
+                if open_expenses.is_empty() || fee.get().trim().is_empty() {
+                    ().into_any()
+                } else {
+                    let expenses = open_expenses.clone();
+                    view! {
+                        <div class="finance-repayments" data-testid="finance-repayments">
+                            <h2>{move || tr!("finance-repayments")}</h2>
+                            {expenses.into_iter().map(|expense| {
+                                let expense_id = expense.id;
+                                view! {
+                                    <label class="finance-repayment-row">
+                                        <span>
+                                            <strong>{expense.description}</strong>
+                                            <span class="muted">{expense.paid_by_name} " · " {tr!("finance-open-amount", {"amount" => super::money::money(expense.open_cents)})}</span>
+                                        </span>
+                                        <input class="input" inputmode="decimal" data-testid="finance-repayment-amount"
+                                            placeholder=move || tr!("finance-amount")
+                                            prop:value=move || repayment_amount(repayments, expense_id)
+                                            on:input=move |event| set_repayment(repayments, expense_id, event_target_value(&event))/>
+                                    </label>
+                                }
+                            }).collect_view()}
+                        </div>
+                    }.into_any()
                 }
-            })}
+            }}
             {(!members.is_empty()).then(|| view! {
                 <label class="finance-share-option" data-testid="finance-member-shares">
                     <input

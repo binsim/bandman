@@ -1,5 +1,6 @@
 use crate::models::{
     ExpenseDetail, ExpenseDraft, FinanceOverview, FinancePerson, GigDetail, GigDraft, GigFormData,
+    GigPayoutDraft,
 };
 #[cfg(feature = "ssr")]
 use crate::models::{FinanceExpense, FinanceGig};
@@ -49,6 +50,18 @@ pub async fn finance_save_gig(draft: GigDraft) -> Result<Uuid, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_finance_member().await?;
     FinanceGig::save(&pool, &draft)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(FinanceSaveGigPayouts, "/api", input = Json)]
+pub async fn finance_save_gig_payouts(
+    gig_id: Uuid,
+    payouts: Vec<GigPayoutDraft>,
+) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_finance_member().await?;
+    FinanceGig::save_payouts(&pool, gig_id, &payouts)
         .await
         .map_err(|error| ServerFnError::new(error.to_string()))
 }
