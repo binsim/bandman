@@ -121,11 +121,6 @@ test.describe("GbR finances", () => {
         .filter({ hasText: expenseName }),
     ).toBeVisible();
     await expect(page.getByTestId("finance-claims-gbr")).toBeVisible();
-    await expect(
-      page
-        .getByTestId("finance-gig-open-expense-row")
-        .filter({ hasText: expenseName }),
-    ).toContainText(/50[.,]00 €/);
     await page.getByTestId("finance-back").click();
     await expect(
       page

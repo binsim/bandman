@@ -24,9 +24,9 @@ pub use finance_expense::{ExpenseDetail, ExpenseDraft, ExpenseFormData, ExpenseR
 #[cfg(feature = "ssr")]
 pub use finance_gig::FinanceGig;
 pub use finance_gig::{
-    FinanceExpenseRow, FinanceGigRow, FinanceOverview, FinancePerson, GigClaim,
-    GigCost, GigCostDraft, GigDetail, GigDraft, GigFormData, GigFormGig, GigPayoutDraft,
-    GigRepayment, GigRepaymentDraft, OpenExpense,
+    FinanceExpenseRow, FinanceGigRow, FinanceOverview, FinancePerson, GigClaim, GigCost,
+    GigCostDraft, GigDetail, GigDraft, GigFormData, GigFormGig, GigPayoutDraft, GigRepayment,
+    GigRepaymentDraft, OpenExpense,
 };
 pub use finance_money::{format_euro, parse_euro_cents};
 pub use finance_split::{PersonClaim, split_gig};

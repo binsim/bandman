@@ -7,7 +7,9 @@ import {
 } from "@playwright/test";
 import {
   ADMIN_FILE,
+  cleanupTestMembers,
   gotoHydrated,
+  isAdminTestMemberName,
   isArraySorted,
   MEMBER_FILE,
   PARTICIPANT_FILE,
@@ -246,6 +248,7 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
     });
     try {
       await deleteAdminTestLabels(adminContext.request);
+      await cleanupTestMembers(adminContext.request, isAdminTestMemberName);
     } finally {
       await adminContext.close();
     }
@@ -270,6 +273,19 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
       if (leftovers.length > 0) {
         throw new Error(
           `Admin test labels were not removed: ${leftovers.join(", ")}`,
+        );
+      }
+      await cleanupTestMembers(adminContext.request, isAdminTestMemberName);
+      const leftoverMembers = (
+        (await (
+          await adminContext.request.post("/api/admin_list_members")
+        ).json()) as { name: string }[]
+      )
+        .filter(({ name }) => isAdminTestMemberName(name))
+        .map(({ name }) => name);
+      if (leftoverMembers.length > 0) {
+        throw new Error(
+          `Admin test members were not removed: ${leftoverMembers.join(", ")}`,
         );
       }
     } finally {

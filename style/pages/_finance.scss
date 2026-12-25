@@ -23,6 +23,158 @@
   width: min(100%, 42rem);
 }
 
+.finance-gig-detail {
+  width: min(100%, 58rem);
+}
+
+.finance-statement {
+  display: grid;
+  gap: var(--space-4);
+
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+
+  header strong {
+    font-variant-numeric: tabular-nums lining-nums;
+    font-size: 1.05rem;
+  }
+}
+
+.finance-statement-block {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.finance-subsection {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+body > main .finance-gig-members > header,
+body > main .finance-person > header {
+  flex-direction: row;
+  align-items: baseline;
+}
+
+.finance-person-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.finance-person {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+
+  > header {
+    margin-bottom: 0;
+  }
+}
+
+.finance-gig-members .finance-person {
+  background: var(--color-surface);
+}
+
+.finance-statement-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 0.95rem;
+
+  td {
+    padding: 0.4rem 0;
+    vertical-align: baseline;
+    text-align: left;
+    font-weight: 400;
+  }
+
+  .finance-amount {
+    width: 7.5rem;
+    padding-left: var(--space-3);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  tbody td:first-child {
+    min-width: 0;
+  }
+
+  tbody tr + tr td {
+    border-top: 1px solid var(--color-border);
+  }
+
+  .finance-statement-total td {
+    font-weight: 600;
+  }
+
+  .finance-statement-total .finance-amount {
+    border-top: 1px solid var(--color-border);
+    border-bottom: 3px double var(--color-border);
+  }
+
+  .finance-statement-paid td {
+    vertical-align: middle;
+  }
+
+  .finance-statement-paid label {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .finance-statement-paid .input {
+    width: 7rem;
+    height: 2.1rem;
+    padding: 0.25rem 0.5rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+}
+
+.finance-payout-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+}
+
+.finance-statement-party,
+.finance-statement-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  row-gap: 0.1rem;
+  min-width: 0;
+}
+
+.finance-statement-link {
+  color: inherit;
+  text-decoration: none;
+
+  &:hover strong,
+  &:focus-visible strong {
+    color: var(--color-accent);
+  }
+}
+
+.finance-gig-split {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
 .finance-header,
 .finance-detail-header,
 .finance-detail-actions {
@@ -441,57 +593,6 @@
   }
 }
 
-.finance-line-total strong {
-  font-size: 1.125rem;
-}
-
-.finance-settlements {
-  display: grid;
-  gap: var(--space-4);
-}
-
-.finance-settlement-group {
-  display: grid;
-  gap: var(--space-3);
-
-  > h3 {
-    margin: 0;
-    font-size: 1rem;
-  }
-}
-
-.finance-settlement {
-  display: grid;
-  gap: var(--space-2);
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
-
-  h4 {
-    margin: 0;
-    font-size: 1rem;
-  }
-
-  p {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0;
-  }
-}
-
-.finance-payout-paid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 7rem;
-  align-items: center;
-  gap: var(--space-2);
-
-  span {
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
-}
-
 .finance-expense-summary {
   display: grid;
   gap: var(--space-3);
@@ -544,6 +645,11 @@
 }
 
 @media (min-width: 700px) {
+  .finance-gig-split.has-members {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+    align-items: start;
+  }
+
   .finance-summary-main {
     grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
     align-items: end;

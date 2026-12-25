@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
 
 export const ADMIN_FILE = "playwright/.auth/admin.json";
 export const PARTICIPANT_FILE = "playwright/.auth/participant.json";
@@ -122,6 +122,65 @@ export function lockMember(memberId: string, seconds: number): void {
 export function unlockMember(memberId: string): void {
   assertMemberId(memberId);
   runSql(`UPDATE members SET locked_until = NULL WHERE id = '${memberId}'`);
+}
+
+const TEST_MEMBER_UUID =
+  "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const TEST_MEMBER_NAME = new RegExp(
+  `^(?:${MEMBER_USERNAME}|${PARTICIPANT_USERNAME}|${TEST_MEMBER_UUID}(?: Edited)?|(?:AAA|BBB|CCC|DDD) ${TEST_MEMBER_UUID}|(?:Setup|Expired|Password|Confirm|Inactive|Lock) \\d+)$`,
+  "i",
+);
+const ADMIN_TEST_MEMBER_NAME = new RegExp(
+  `^(?:${TEST_MEMBER_UUID}(?: Edited)?|(?:AAA|BBB|CCC|DDD) ${TEST_MEMBER_UUID})$`,
+  "i",
+);
+
+export function isTestMemberName(name: string): boolean {
+  return TEST_MEMBER_NAME.test(name);
+}
+
+export function isAdminTestMemberName(name: string): boolean {
+  return ADMIN_TEST_MEMBER_NAME.test(name);
+}
+
+function detachTestMemberFinanceRecords(memberIds: string[]): void {
+  if (memberIds.length === 0) {
+    return;
+  }
+  for (const memberId of memberIds) {
+    assertMemberId(memberId);
+  }
+  const ids = memberIds.map((memberId) => `'${memberId}'`).join(", ");
+  runSql(
+    `DELETE FROM finance_gig_payouts WHERE member_id IN (${ids});
+     DELETE FROM finance_gig_participants WHERE member_id IN (${ids});
+     UPDATE finance_gig_costs SET paid_by = NULL WHERE paid_by IN (${ids});`,
+  );
+}
+
+export async function cleanupTestMembers(
+  request: APIRequestContext,
+  matches: (name: string) => boolean = isTestMemberName,
+): Promise<void> {
+  const response = await request.post("/api/admin_list_members");
+  if (!response.ok()) {
+    throw new Error(
+      `Could not list members for test cleanup: ${await response.text()}`,
+    );
+  }
+  const members = (await response.json()) as { id: string; name: string }[];
+  const leftovers = members.filter((member) => matches(member.name));
+  detachTestMemberFinanceRecords(leftovers.map((member) => member.id));
+  for (const member of leftovers) {
+    const deleted = await request.post("/api/admin_delete_member", {
+      form: { member_id: member.id },
+    });
+    if (!deleted.ok()) {
+      throw new Error(
+        `Could not delete test member "${member.name}": ${await deleted.text()}`,
+      );
+    }
+  }
 }
 
 export async function reloadHydrated(page: Page): Promise<void> {
