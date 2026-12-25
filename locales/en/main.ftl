@@ -333,7 +333,6 @@ finance-fully-repaid = Fully repaid
 finance-save = Save
 finance-edit = Edit
 finance-delete = Delete
-finance-edit-gig = Edit gig
 finance-edit-expense = Edit expense
 finance-delete-gig-title = Delete gig?
 finance-delete-expense-title = Delete expense?
