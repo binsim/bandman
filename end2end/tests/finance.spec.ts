@@ -70,6 +70,7 @@ test.describe("GbR finances", () => {
 
     await gotoHydrated(page, "/finance");
     await page.getByTestId("finance-add-expense").click();
+    await expect(page.getByTestId("finance-expense-new")).toBeVisible();
     await page.getByTestId("finance-expense-description").fill(expenseName);
     await page.getByTestId("finance-expense-amount").fill("80.00");
     await page.getByTestId("finance-expense-date").fill(today());

@@ -332,7 +332,6 @@ finance-fully-repaid = Fully repaid
 finance-save = Save
 finance-edit = Edit
 finance-delete = Delete
-finance-edit-expense = Edit expense
 finance-delete-gig-title = Delete gig?
 finance-delete-expense-title = Delete expense?
 finance-delete-confirm = Permanently delete “{ $name }”?

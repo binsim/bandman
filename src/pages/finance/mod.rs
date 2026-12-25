@@ -1,6 +1,5 @@
 mod api;
 mod detail;
-mod dialog;
 mod expense_detail;
 mod expense_form;
 mod gig_detail;
@@ -16,7 +15,7 @@ use leptos_fluent::tr;
 use overview::{FinanceOverviewPanel, FinanceYearSelect, finance_overview_resource};
 
 pub use expense_detail::FinanceExpenseDetailPage;
-pub use expense_form::FinanceExpenseEditPage;
+pub use expense_form::{FinanceExpenseEditPage, FinanceExpenseNewPage};
 pub use gig_detail::FinanceGigDetailPage;
 pub use gig_form::{FinanceGigEditPage, FinanceGigNewPage};
 
@@ -38,7 +37,7 @@ pub fn FinancePage() -> impl IntoView {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match member.get().flatten() {
                 Some(member) if member.role.can_access_finance() => {
-                    view! { <FinanceOverviewPage year years private_tab member overview/> }.into_any()
+                    view! { <FinanceOverviewPage year years private_tab overview/> }.into_any()
                 }
                 _ => view! { <FinanceAccessDenied/> }.into_any(),
             }}
@@ -65,7 +64,6 @@ fn FinanceOverviewPage(
     year: RwSignal<i32>,
     years: RwSignal<Vec<i32>>,
     private_tab: RwSignal<bool>,
-    member: Member,
     overview: Resource<Result<crate::models::FinanceOverview, ServerFnError>>,
 ) -> impl IntoView {
     view! {
@@ -95,7 +93,7 @@ fn FinanceOverviewPage(
                 </div>
             </div>
             <Show when=move || !private_tab.get()>
-                <FinanceOverviewPanel overview years current_member=member.clone()/>
+                <FinanceOverviewPanel overview years/>
             </Show>
             <Show when=move || private_tab.get()>
                 <p class="muted" data-testid="finance-private-soon">{move || tr!("finance-private-soon")}</p>

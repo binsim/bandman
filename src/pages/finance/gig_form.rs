@@ -258,19 +258,19 @@ fn GigForm(data: GigFormData) -> impl IntoView {
 
     view! {
         <form class="finance-form" on:submit=save>
-            <div class="finance-detail-header finance-gig-edit-identity">
-                <input class="input finance-gig-edit-name" data-testid="finance-gig-name" maxlength="80" required
+            <div class="finance-detail-header finance-edit-identity">
+                <input class="input finance-edit-title" data-testid="finance-gig-name" maxlength="80" required
                     aria-label=move || tr!("finance-name")
                     placeholder=move || tr!("finance-name")
                     prop:value=move || name.get()
                     on:input=move |event| name.set(event_target_value(&event))/>
-                <input class="input finance-gig-edit-date" data-testid="finance-gig-date" type="date" required
+                <input class="input finance-edit-date" data-testid="finance-gig-date" type="date" required
                     aria-label=move || tr!("finance-date")
                     prop:value=move || played_on.get()
                     on:input=move |event| played_on.set(event_target_value(&event))/>
             </div>
             <section class="card finance-statement">
-                <label class="finance-gig-edit-fee">
+                <label class="finance-edit-amount">
                     <span>{move || tr!("finance-fee")}</span>
                     <input class="input" data-testid="finance-gig-fee" inputmode="decimal"
                         prop:value=move || fee.get()

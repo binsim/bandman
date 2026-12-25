@@ -1,8 +1,7 @@
 use super::api::finance_overview;
-use super::dialog::FinanceAddDialog;
 use super::money::{format_date, money, signed_money};
 use super::overview_summary::YearSummary;
-use crate::models::{FinanceExpenseRow, FinanceGigRow, FinanceOverview, Member};
+use crate::models::{FinanceExpenseRow, FinanceGigRow, FinanceOverview};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::components::A;
@@ -41,7 +40,6 @@ pub fn finance_overview_resource(
 pub fn FinanceOverviewPanel(
     overview: Resource<Result<FinanceOverview, ServerFnError>>,
     years: RwSignal<Vec<i32>>,
-    current_member: Member,
 ) -> impl IntoView {
     Effect::new(move |_| {
         if let Some(Ok(data)) = overview.get() {
@@ -52,7 +50,7 @@ pub fn FinanceOverviewPanel(
     view! {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match overview.get() {
-                Some(Ok(data)) => view! { <OverviewLoaded data current_member=current_member.clone()/> }.into_any(),
+                Some(Ok(data)) => view! { <OverviewLoaded data/> }.into_any(),
                 Some(Err(error)) => view! { <p class="form-error" role="alert">{error.to_string()}</p> }.into_any(),
                 None => ().into_any(),
             }}
@@ -61,7 +59,7 @@ pub fn FinanceOverviewPanel(
 }
 
 #[component]
-fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoView {
+fn OverviewLoaded(data: FinanceOverview) -> impl IntoView {
     let summary = data.clone();
     let gigs = data.gigs;
     let expenses = data.expenses;
@@ -89,7 +87,14 @@ fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoVie
             <section class="card finance-list" data-testid="finance-expense-list">
                 <header>
                     <h2>{move || tr!("finance-expenses")}</h2>
-                    <FinanceAddDialog current_member=current_member/>
+                    <a
+                        class="btn btn-primary btn-sm finance-list-add"
+                        href="/finance/expense/new"
+                        data-testid="finance-add-expense"
+                        aria-label=move || tr!("finance-add-expense")
+                    >
+                        "+"
+                    </a>
                 </header>
                 {if expenses.is_empty() {
                     view! { <p class="muted">{move || tr!("finance-empty-expenses")}</p> }.into_any()

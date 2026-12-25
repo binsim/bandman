@@ -332,7 +332,6 @@ finance-fully-repaid = Vollständig zurückgezahlt
 finance-save = Speichern
 finance-edit = Bearbeiten
 finance-delete = Löschen
-finance-edit-expense = Ausgabe bearbeiten
 finance-delete-gig-title = Auftritt löschen?
 finance-delete-expense-title = Ausgabe löschen?
 finance-delete-confirm = „{ $name }“ dauerhaft löschen?

@@ -7,6 +7,24 @@ use leptos_router::hooks::use_navigate;
 use uuid::Uuid;
 
 #[component]
+pub fn FinanceExpenseNewPage() -> impl IntoView {
+    let member = expect_context::<Resource<Option<Member>>>();
+    view! {
+        <super::FinanceGate>
+            {move || match member.get().flatten() {
+                Some(member) => view! {
+                    <section class="finance-detail" data-testid="finance-expense-new">
+                        <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
+                        <ExpenseFormLoader expense_id=None current_member=member/>
+                    </section>
+                }.into_any(),
+                None => view! { <super::FinanceNotFound/> }.into_any(),
+            }}
+        </super::FinanceGate>
+    }
+}
+
+#[component]
 pub fn FinanceExpenseEditPage() -> impl IntoView {
     let expense_id = super::detail::finance_route_id();
     let member = expect_context::<Resource<Option<Member>>>();
@@ -14,12 +32,9 @@ pub fn FinanceExpenseEditPage() -> impl IntoView {
         <super::FinanceGate>
             {move || match (expense_id.get(), member.get().flatten()) {
                 (Some(id), Some(member)) => view! {
-                    <section class="finance-form-page">
-                        <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
-                        <h1>{move || tr!("finance-edit-expense")}</h1>
-                        <section class="card">
-                            <ExpenseFormLoader expense_id=Some(id) current_member=member/>
-                        </section>
+                    <section class="finance-detail" data-testid="finance-expense-edit">
+                        <a class="finance-back" href=format!("/finance/expense/{id}") data-testid="finance-back">{move || tr!("finance-back")}</a>
+                        <ExpenseFormLoader expense_id=Some(id) current_member=member/>
                     </section>
                 }.into_any(),
                 _ => view! { <super::FinanceNotFound/> }.into_any(),
@@ -29,7 +44,7 @@ pub fn FinanceExpenseEditPage() -> impl IntoView {
 }
 
 #[component]
-pub(super) fn ExpenseFormLoader(expense_id: Option<Uuid>, current_member: Member) -> impl IntoView {
+fn ExpenseFormLoader(expense_id: Option<Uuid>, current_member: Member) -> impl IntoView {
     let data = Resource::new(
         move || expense_id,
         |expense_id| async move { finance_expense_form(expense_id).await },
@@ -111,26 +126,25 @@ fn ExpenseForm(data: ExpenseFormData, current_member: Member) -> impl IntoView {
 
     view! {
         <form class="finance-form" on:submit=save>
-            <label>
-                <span>{move || tr!("finance-description")}</span>
-                <input class="input" data-testid="finance-expense-description" maxlength="80" required
+            <div class="finance-detail-header finance-edit-identity">
+                <input class="input finance-edit-title" data-testid="finance-expense-description" maxlength="80" required
+                    aria-label=move || tr!("finance-description")
+                    placeholder=move || tr!("finance-description")
                     prop:value=move || description.get()
                     on:input=move |event| description.set(event_target_value(&event))/>
-            </label>
-            <div class="finance-form-grid finance-form-grid-3">
-                <label>
+                <input class="input finance-edit-date" data-testid="finance-expense-date" type="date" required
+                    aria-label=move || tr!("finance-date")
+                    prop:value=move || spent_on.get()
+                    on:input=move |event| spent_on.set(event_target_value(&event))/>
+            </div>
+            <section class="card finance-statement">
+                <label class="finance-edit-amount">
                     <span>{move || tr!("finance-amount")}</span>
                     <input class="input" data-testid="finance-expense-amount" inputmode="decimal" required
                         prop:value=move || amount.get()
                         on:input=move |event| amount.set(event_target_value(&event))/>
                 </label>
-                <label>
-                    <span>{move || tr!("finance-date")}</span>
-                    <input class="input" data-testid="finance-expense-date" type="date" required
-                        prop:value=move || spent_on.get()
-                        on:input=move |event| spent_on.set(event_target_value(&event))/>
-                </label>
-                <label>
+                <label class="finance-edit-paid-by">
                     <span>{move || tr!("finance-paid-by")}</span>
                     <select class="select" data-testid="finance-expense-paid-by"
                         prop:value=move || paid_by.get().to_string()
@@ -144,7 +158,7 @@ fn ExpenseForm(data: ExpenseFormData, current_member: Member) -> impl IntoView {
                         }).collect_view()}
                     </select>
                 </label>
-            </div>
+            </section>
             <div class="finance-form-actions">
                 <button class="btn btn-primary" type="submit" data-testid="finance-save-expense" disabled=move || pending.get()>
                     {move || tr!("finance-save")}
