@@ -303,7 +303,6 @@ finance-description = Beschreibung
 finance-amount = Betrag
 finance-date = Datum
 finance-fee = Gage
-finance-fee-optional = Kann später ergänzt werden.
 finance-fee-missing = Gage fehlt
 finance-settlement-later = Die Abrechnung startet, sobald die Gage eingetragen ist.
 finance-paid-by = Bezahlt von

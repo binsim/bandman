@@ -17,6 +17,18 @@ struct CostRow {
 }
 
 #[component]
+pub fn FinanceGigNewPage() -> impl IntoView {
+    view! {
+        <super::FinanceGate>
+            <section class="finance-detail finance-gig-detail" data-testid="finance-gig-new">
+                <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
+                <GigFormLoader gig_id=None/>
+            </section>
+        </super::FinanceGate>
+    }
+}
+
+#[component]
 pub fn FinanceGigEditPage() -> impl IntoView {
     let gig_id = super::detail::finance_route_id();
     view! {
@@ -124,7 +136,6 @@ fn GigForm(data: GigFormData) -> impl IntoView {
     let error = RwSignal::new(Option::<String>::None);
     let people = data.people.clone();
     let open_expenses = data.open_expenses.clone();
-    let editing = gig_id.is_some();
     let navigate = use_navigate();
 
     let save = move |event: leptos::ev::SubmitEvent| {
@@ -242,65 +253,32 @@ fn GigForm(data: GigFormData) -> impl IntoView {
             }/>
         </div>
     };
-    let dialog_fields = view! {
-        <label>
-            <span>{move || tr!("finance-name")}</span>
-            <input class="input" data-testid="finance-gig-name" maxlength="80" required
-                prop:value=move || name.get()
-                on:input=move |event| name.set(event_target_value(&event))/>
-        </label>
-        <div class="finance-form-grid finance-form-grid-2">
-            <label>
-                <span>{move || tr!("finance-date")}</span>
-                <input class="input" data-testid="finance-gig-date" type="date" required
-                    prop:value=move || played_on.get()
-                    on:input=move |event| played_on.set(event_target_value(&event))/>
-            </label>
-            <label>
-                <span>{move || tr!("finance-fee")}</span>
-                <input class="input" data-testid="finance-gig-fee" inputmode="decimal"
-                    prop:value=move || fee.get()
-                    on:input=move |event| fee.set(event_target_value(&event))/>
-                <span class="muted">{move || tr!("finance-fee-optional")}</span>
-            </label>
-        </div>
-    };
     let has_members = !members.is_empty();
     let repayment_expenses = open_expenses.clone();
 
     view! {
         <form class="finance-form" on:submit=save>
-            {editing.then(|| view! {
-                <div class="finance-detail-header finance-gig-edit-identity">
-                    <input class="input finance-gig-edit-name" data-testid="finance-gig-name" maxlength="80" required
-                        aria-label=move || tr!("finance-name")
-                        prop:value=move || name.get()
-                        on:input=move |event| name.set(event_target_value(&event))/>
-                    <input class="input finance-gig-edit-date" data-testid="finance-gig-date" type="date" required
-                        aria-label=move || tr!("finance-date")
-                        prop:value=move || played_on.get()
-                        on:input=move |event| played_on.set(event_target_value(&event))/>
-                </div>
-            })}
-            {if editing {
-                view! {
-                    <section class="card finance-statement">
-                        <label class="finance-gig-edit-fee">
-                            <span>{move || tr!("finance-fee")}</span>
-                            <input class="input" data-testid="finance-gig-fee" inputmode="decimal"
-                                prop:value=move || fee.get()
-                                on:input=move |event| fee.set(event_target_value(&event))/>
-                        </label>
-                        {cost_fields}
-                    </section>
-                }.into_any()
-            } else {
-                view! {
-                    {dialog_fields}
-                    {cost_fields}
-                }.into_any()
-            }}
-            {if editing {
+            <div class="finance-detail-header finance-gig-edit-identity">
+                <input class="input finance-gig-edit-name" data-testid="finance-gig-name" maxlength="80" required
+                    aria-label=move || tr!("finance-name")
+                    placeholder=move || tr!("finance-name")
+                    prop:value=move || name.get()
+                    on:input=move |event| name.set(event_target_value(&event))/>
+                <input class="input finance-gig-edit-date" data-testid="finance-gig-date" type="date" required
+                    aria-label=move || tr!("finance-date")
+                    prop:value=move || played_on.get()
+                    on:input=move |event| played_on.set(event_target_value(&event))/>
+            </div>
+            <section class="card finance-statement">
+                <label class="finance-gig-edit-fee">
+                    <span>{move || tr!("finance-fee")}</span>
+                    <input class="input" data-testid="finance-gig-fee" inputmode="decimal"
+                        prop:value=move || fee.get()
+                        on:input=move |event| fee.set(event_target_value(&event))/>
+                </label>
+                {cost_fields}
+            </section>
+            {
                 let split_expenses = repayment_expenses.clone();
                 let card_expenses = repayment_expenses.clone();
                 view! {
@@ -325,7 +303,6 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                                         <GigRepaymentFields
                                             expenses=card_expenses.clone()
                                             repayments
-                                            show_title=false
                                         />
                                     </section>
                                 }.into_any()
@@ -340,25 +317,8 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                             </section>
                         })}
                     </div>
-                }.into_any()
-            } else {
-                view! {
-                    {move || {
-                        if open_expenses.is_empty() || fee.get().trim().is_empty() {
-                            ().into_any()
-                        } else {
-                            view! {
-                                <GigRepaymentFields
-                                    expenses=open_expenses.clone()
-                                    repayments
-                                    show_title=true
-                                />
-                            }.into_any()
-                        }
-                    }}
-                    {has_members.then(|| view! { <GigMemberShare members_share/> })}
-                }.into_any()
-            }}
+                }
+            }
             <div class="finance-form-actions">
                 <button class="btn btn-primary" type="submit" data-testid="finance-save-gig" disabled=move || pending.get()>
                     {move || tr!("finance-save")}
@@ -393,11 +353,9 @@ fn GigMemberShare(members_share: RwSignal<bool>) -> impl IntoView {
 fn GigRepaymentFields(
     expenses: Vec<OpenExpense>,
     repayments: RwSignal<Vec<(Uuid, String)>>,
-    show_title: bool,
 ) -> impl IntoView {
     view! {
         <div class="finance-repayments" data-testid="finance-repayments">
-            {show_title.then(|| view! { <h2>{move || tr!("finance-repayments")}</h2> })}
             {expenses.into_iter().map(|expense| {
                 let expense_id = expense.id;
                 view! {

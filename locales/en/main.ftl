@@ -303,7 +303,6 @@ finance-description = Description
 finance-amount = Amount
 finance-date = Date
 finance-fee = Fee
-finance-fee-optional = Can be added later.
 finance-fee-missing = Fee missing
 finance-settlement-later = Settlement starts once the fee is entered.
 finance-paid-by = Paid by

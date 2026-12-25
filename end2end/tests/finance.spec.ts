@@ -102,6 +102,7 @@ test.describe("GbR finances", () => {
 
     await gotoHydrated(page, "/finance");
     await page.getByTestId("finance-add-gig").click();
+    await expect(page.getByTestId("finance-gig-new")).toBeVisible();
     await page.getByTestId("finance-gig-name").fill(gigName);
     await page.getByTestId("finance-gig-date").fill(today());
     await page.getByTestId("finance-gig-fee").fill("300.00");

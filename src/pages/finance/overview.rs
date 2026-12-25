@@ -1,5 +1,5 @@
 use super::api::finance_overview;
-use super::dialog::{FinanceAddDialog, FinanceAddKind};
+use super::dialog::FinanceAddDialog;
 use super::money::{format_date, money, signed_money};
 use super::overview_summary::YearSummary;
 use crate::models::{FinanceExpenseRow, FinanceGigRow, FinanceOverview, Member};
@@ -71,7 +71,14 @@ fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoVie
             <section class="card finance-list" data-testid="finance-gig-list">
                 <header>
                     <h2>{move || tr!("finance-gigs")}</h2>
-                    <FinanceAddDialog kind=FinanceAddKind::Gig current_member=current_member.clone()/>
+                    <a
+                        class="btn btn-primary btn-sm finance-list-add"
+                        href="/finance/gig/new"
+                        data-testid="finance-add-gig"
+                        aria-label=move || tr!("finance-add-gig")
+                    >
+                        "+"
+                    </a>
                 </header>
                 {if gigs.is_empty() {
                     view! { <p class="muted">{move || tr!("finance-empty-gigs")}</p> }.into_any()
@@ -82,7 +89,7 @@ fn OverviewLoaded(data: FinanceOverview, current_member: Member) -> impl IntoVie
             <section class="card finance-list" data-testid="finance-expense-list">
                 <header>
                     <h2>{move || tr!("finance-expenses")}</h2>
-                    <FinanceAddDialog kind=FinanceAddKind::Expense current_member=current_member/>
+                    <FinanceAddDialog current_member=current_member/>
                 </header>
                 {if expenses.is_empty() {
                     view! { <p class="muted">{move || tr!("finance-empty-expenses")}</p> }.into_any()

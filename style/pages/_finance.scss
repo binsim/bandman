@@ -726,8 +726,7 @@ body > main .finance-gig-detail .finance-section-head {
     align-items: start;
   }
 
-  .finance-cost-row,
-  .finance-dialog .finance-cost-row {
+  .finance-cost-row {
     grid-template-columns: minmax(0, 1.4fr) minmax(6.5rem, 0.7fr) minmax(8rem, 0.9fr) auto;
     align-items: center;
   }

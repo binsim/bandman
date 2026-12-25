@@ -18,7 +18,7 @@ use overview::{FinanceOverviewPanel, FinanceYearSelect, finance_overview_resourc
 pub use expense_detail::FinanceExpenseDetailPage;
 pub use expense_form::FinanceExpenseEditPage;
 pub use gig_detail::FinanceGigDetailPage;
-pub use gig_form::FinanceGigEditPage;
+pub use gig_form::{FinanceGigEditPage, FinanceGigNewPage};
 
 #[component]
 pub fn FinancePage() -> impl IntoView {
