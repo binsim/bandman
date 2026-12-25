@@ -336,73 +336,6 @@ body > main .finance-gig-detail .finance-section-head {
   }
 }
 
-.finance-share {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.finance-share-bar {
-  display: flex;
-  width: 100%;
-  height: 0.7rem;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--color-bg-accent);
-
-  span {
-    display: block;
-    height: 100%;
-  }
-}
-
-.finance-share-legend {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  overflow-x: auto;
-  list-style: none;
-  scrollbar-width: thin;
-
-  li {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    gap: var(--space-2);
-    white-space: nowrap;
-  }
-}
-
-.finance-share-swatch.is-costs,
-.finance-share-bar .is-costs {
-  background: var(--color-accent);
-}
-
-.finance-share-swatch.is-members,
-.finance-share-bar .is-members {
-  background: var(--color-text-muted);
-}
-
-.finance-share-swatch.is-expenses,
-.finance-share-bar .is-expenses {
-  background: color-mix(in srgb, var(--color-text-muted) 45%, var(--color-bg-accent));
-}
-
-.finance-share-swatch.is-rest,
-.finance-share-bar .is-rest {
-  background: var(--color-success);
-}
-
-.finance-share-swatch {
-  flex: 0 0 auto;
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 999px;
-}
-
 .finance-summary-breakdown {
   display: grid;
   gap: var(--space-2);
@@ -702,35 +635,7 @@ body > main .finance-gig-detail .finance-section-head {
   }
 }
 
-@media (max-width: 900px) {
-  .finance-share-legend {
-    justify-content: flex-start;
-    gap: var(--space-2);
-    font-size: 0.875rem;
-
-    li {
-      gap: var(--space-1);
-    }
-  }
-}
-
-@media (max-width: 720px) {
-  .finance-share-legend {
-    gap: var(--space-1);
-    font-size: 0.8125rem;
-  }
-}
-
 @media (max-width: 700px) {
-  .finance-share-legend {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-    justify-content: stretch;
-    gap: var(--space-2) var(--space-4);
-    overflow: visible;
-    font-size: 0.8125rem;
-  }
-
   .finance-header {
     align-items: stretch;
     flex-direction: column;

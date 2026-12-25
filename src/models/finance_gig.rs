@@ -149,8 +149,6 @@ pub struct FinanceOverview {
     pub income_cents: i64,
     pub expense_cents: i64,
     pub result_cents: i64,
-    pub gig_cost_cents: i64,
-    pub member_share_cents: i64,
     pub missing_fee_count: i64,
     pub gigs: Vec<FinanceGigRow>,
     pub expenses: Vec<FinanceExpenseRow>,

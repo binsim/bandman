@@ -29,18 +29,13 @@ pub(super) async fn overview(pool: &PgPool, year: i32) -> Result<FinanceOverview
     let mut gigs = Vec::new();
     let mut income_cents = 0;
     let mut deduction_cents = 0;
-    let mut gig_cost_cents = 0;
-    let mut member_share_cents = 0;
     let mut missing_fee_count = 0;
 
     for (record, settled) in books.records.iter().zip(&books.settled) {
         if let Some(fee_cents) = record.fee_cents {
             if record.played_on.year() == year {
-                let cost_cents: i64 = record.costs.iter().map(|cost| cost.amount_cents).sum();
                 income_cents += fee_cents;
                 deduction_cents += settled.deduction_cents;
-                gig_cost_cents += cost_cents;
-                member_share_cents += settled.deduction_cents - cost_cents;
             }
         } else if record.played_on.year() == year {
             missing_fee_count += 1;
@@ -77,8 +72,6 @@ pub(super) async fn overview(pool: &PgPool, year: i32) -> Result<FinanceOverview
         income_cents,
         expense_cents,
         result_cents: income_cents - expense_cents,
-        gig_cost_cents,
-        member_share_cents,
         missing_fee_count,
         gigs,
         expenses,

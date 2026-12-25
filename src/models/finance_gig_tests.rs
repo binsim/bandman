@@ -401,7 +401,7 @@ async fn planned_gigs_wait_for_a_fee_before_settlement(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn overview_splits_income_into_costs_shares_and_expenses(pool: PgPool) {
+async fn overview_counts_gig_deductions_and_band_expenses(pool: PgPool) {
     let anna = Member::create(&pool, "Anna", MemberRole::Participant)
         .await
         .unwrap();
@@ -434,13 +434,10 @@ async fn overview_splits_income_into_costs_shares_and_expenses(pool: PgPool) {
     FinanceGig::save(&pool, &draft).await.unwrap();
 
     let overview = FinanceGig::overview(&pool, 2026).await.unwrap();
+    let gig_deductions: i64 = overview.gigs.iter().map(|gig| gig.deduction_cents).sum();
     assert_eq!(overview.income_cents, 10_000);
-    assert_eq!(overview.gig_cost_cents, 2_000);
-    assert!(overview.member_share_cents > 0);
-    assert_eq!(
-        overview.expense_cents,
-        overview.gig_cost_cents + overview.member_share_cents + 2_000
-    );
+    assert!(gig_deductions > 2_000);
+    assert_eq!(overview.expense_cents, gig_deductions + 2_000);
     assert_eq!(overview.result_cents, 10_000 - overview.expense_cents);
 }
 

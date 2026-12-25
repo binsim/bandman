@@ -49,9 +49,9 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
     let open = detail.amount_cents - detail.repaid_cents;
     let delete_locked = repaid > 0;
     let progress = if detail.amount_cents <= 0 {
-        0
+        0.0
     } else {
-        repaid * 100 / detail.amount_cents
+        repaid as f64 * 100.0 / detail.amount_cents as f64
     };
     let navigate = use_navigate();
     let delete = Callback::new(move |_| {
