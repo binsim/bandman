@@ -1,4 +1,5 @@
 use super::api::{finance_expense_form, finance_save_expense};
+use super::detail::{FinanceBackLink, FinanceFormError};
 use super::money::{input_amount, parse_money, today};
 use crate::models::{ExpenseDraft, ExpenseFormData, Member};
 use leptos::prelude::*;
@@ -14,7 +15,7 @@ pub fn FinanceExpenseNewPage() -> impl IntoView {
             {move || match member.get().flatten() {
                 Some(member) => view! {
                     <section class="finance-detail" data-testid="finance-expense-new">
-                        <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
+                        <FinanceBackLink href="/finance".to_string()/>
                         <ExpenseFormLoader expense_id=None current_member=member/>
                     </section>
                 }.into_any(),
@@ -33,7 +34,7 @@ pub fn FinanceExpenseEditPage() -> impl IntoView {
             {move || match (expense_id.get(), member.get().flatten()) {
                 (Some(id), Some(member)) => view! {
                     <section class="finance-detail" data-testid="finance-expense-edit">
-                        <a class="finance-back" href=format!("/finance/expense/{id}") data-testid="finance-back">{move || tr!("finance-back")}</a>
+                        <FinanceBackLink href=format!("/finance/expense/{id}")/>
                         <ExpenseFormLoader expense_id=Some(id) current_member=member/>
                     </section>
                 }.into_any(),
@@ -93,6 +94,10 @@ fn ExpenseForm(data: ExpenseFormData, current_member: Member) -> impl IntoView {
     let error = RwSignal::new(Option::<String>::None);
     let navigate = use_navigate();
     let people = data.people;
+    let payer_locked = data
+        .expense
+        .as_ref()
+        .is_some_and(|item| item.repaid_cents > 0);
 
     let save = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
@@ -148,6 +153,7 @@ fn ExpenseForm(data: ExpenseFormData, current_member: Member) -> impl IntoView {
                     <span>{move || tr!("finance-paid-by")}</span>
                     <select class="select" data-testid="finance-expense-paid-by"
                         prop:value=move || paid_by.get().to_string()
+                        disabled=payer_locked
                         on:change=move |event| {
                             if let Ok(id) = event_target_value(&event).parse() {
                                 paid_by.set(id);
@@ -164,9 +170,7 @@ fn ExpenseForm(data: ExpenseFormData, current_member: Member) -> impl IntoView {
                     {move || tr!("finance-save")}
                 </button>
             </div>
-            <Show when=move || error.get().is_some()>
-                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-            </Show>
+            <FinanceFormError error/>
         </form>
     }
 }

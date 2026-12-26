@@ -71,7 +71,7 @@ impl FinanceExpense {
             .map(|expense| vec![expense.paid_by])
             .unwrap_or_default();
         Ok(ExpenseFormData {
-            people: crate::models::finance_books::load_people(pool, &extra_ids).await?,
+            people: crate::models::finance_load::load_people(pool, &extra_ids).await?,
             expense,
         })
     }
@@ -202,18 +202,8 @@ impl FinanceExpense {
 }
 
 #[cfg(feature = "ssr")]
-pub(crate) fn trimmed_short_text(value: &str) -> Option<String> {
-    let value = value.trim();
-    if value.is_empty() || value.chars().count() > 80 || value.chars().any(char::is_control) {
-        None
-    } else {
-        Some(value.to_string())
-    }
-}
-
-#[cfg(feature = "ssr")]
 pub(crate) fn validate_description(value: &str) -> Result<String, FinanceExpenseError> {
-    trimmed_short_text(value).ok_or(FinanceExpenseError::Invalid(
+    super::member::trimmed_short_text(value).ok_or(FinanceExpenseError::Invalid(
         "Enter a description with 1 to 80 characters",
     ))
 }
@@ -360,9 +350,63 @@ mod tests {
             .await,
             Err(FinanceExpenseError::Invalid(_))
         ));
+        let other = Member::create(&pool, "Ben", MemberRole::Participant)
+            .await
+            .unwrap();
+        assert!(matches!(
+            FinanceExpense::save(
+                &pool,
+                &ExpenseDraft {
+                    id: Some(id),
+                    description: "Proberaum".into(),
+                    amount_cents: 12_000,
+                    spent_on: saved.spent_on,
+                    paid_by: other.id,
+                },
+            )
+            .await,
+            Err(FinanceExpenseError::Invalid(_))
+        ));
         assert!(matches!(
             Member::delete(&pool, payer.id).await,
             Err(crate::models::member::MemberError::HasFinanceRecords)
+        ));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn expenses_reject_invalid_drafts(pool: PgPool) {
+        let payer = Member::create(&pool, "Anna", MemberRole::Participant)
+            .await
+            .unwrap();
+        let spent_on = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+
+        assert!(matches!(
+            FinanceExpense::save(
+                &pool,
+                &ExpenseDraft {
+                    id: None,
+                    description: "   ".into(),
+                    amount_cents: 12_000,
+                    spent_on,
+                    paid_by: payer.id,
+                },
+            )
+            .await,
+            Err(FinanceExpenseError::Invalid(_))
+        ));
+        assert!(matches!(
+            FinanceExpense::save(
+                &pool,
+                &ExpenseDraft {
+                    id: None,
+                    description: "Proberaum".into(),
+                    amount_cents: 0,
+                    spent_on,
+                    paid_by: payer.id,
+                },
+            )
+            .await,
+            Err(FinanceExpenseError::Invalid(_))
         ));
     }
 }

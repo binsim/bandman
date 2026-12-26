@@ -1,5 +1,7 @@
 use super::api::{finance_delete_expense, finance_expense};
-use super::detail::{FinanceDetailHeader, finance_route_id};
+use super::detail::{
+    FinanceDetailHeader, FinanceFormError, finance_route_id, spawn_finance_delete,
+};
 use super::money::{format_date, money};
 use crate::components::confirm_dialog::ConfirmDeleteDialog;
 use crate::models::ExpenseDetail;
@@ -54,17 +56,13 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
         repaid as f64 * 100.0 / detail.amount_cents as f64
     };
     let navigate = use_navigate();
-    let delete = Callback::new(move |_| {
-        pending.set(true);
+    let delete = Callback::new({
         let navigate = navigate.clone();
-        leptos::task::spawn_local(async move {
-            match finance_delete_expense(expense_id).await {
-                Ok(()) => navigate("/finance", Default::default()),
-                Err(message) => error.set(Some(message.to_string())),
-            }
-            pending.set(false);
-            confirming.set(false);
-        });
+        move |_| {
+            spawn_finance_delete(pending, error, navigate.clone(), move || {
+                finance_delete_expense(expense_id)
+            });
+        }
     });
 
     view! {
@@ -80,7 +78,7 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
             />
             <section class="card finance-expense-summary">
                 <p class="muted">{move || tr!("finance-amount")}</p>
-                <p class="finance-result">{money(detail.amount_cents)}</p>
+                <p class="finance-result">{move || money(detail.amount_cents)}</p>
                 <p class="finance-paid-by">
                     <span class="muted">{move || tr!("finance-paid-by")}</span>
                     <strong>{detail.paid_by_name.clone()}</strong>
@@ -94,9 +92,9 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
                 >
                     <span style=format!("width: {progress}%")></span>
                 </div>
-                <p class="muted" data-testid="finance-progress-text">{tr!("finance-progress", {"repaid" => money(repaid), "amount" => money(detail.amount_cents)})}</p>
+                <p class="muted" data-testid="finance-progress-text">{move || tr!("finance-progress", {"repaid" => money(repaid), "amount" => money(detail.amount_cents)})}</p>
                 {if open > 0 {
-                    view! { <p class="finance-hint" data-testid="finance-open-hint">{tr!("finance-open-amount", {"amount" => money(open)})}</p> }.into_any()
+                    view! { <p class="finance-hint" data-testid="finance-open-hint">{move || tr!("finance-open-amount", {"amount" => money(open)})}</p> }.into_any()
                 } else {
                     view! { <p class="finance-settled">{move || tr!("finance-fully-repaid")}</p> }.into_any()
                 }}
@@ -115,17 +113,15 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
                             <A href=href attr:class="finance-line-link">
                                 <span>
                                     <strong>{item.gig_name}</strong>
-                                    <span class="muted">{format_date(item.played_on)}</span>
+                                    <span class="muted">{move || format_date(item.played_on)}</span>
                                 </span>
-                                <strong>{money(item.amount_cents)}</strong>
+                                <strong>{move || money(item.amount_cents)}</strong>
                             </A>
                         }
                     }).collect_view().into_any()
                 }}
             </section>
-            <Show when=move || error.get().is_some()>
-                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-            </Show>
+            <FinanceFormError error/>
             <ConfirmDeleteDialog
                 open=confirming
                 pending
@@ -134,6 +130,8 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
                     let name = detail.description.clone();
                     move || tr!("finance-delete-confirm", {"name" => name.clone()})
                 })
+                confirm_label=Signal::derive(move || tr!("finance-delete"))
+                error=Signal::derive(move || error.get())
                 on_confirm=delete
                 dialog_test_id="finance-delete-dialog"
                 confirm_test_id="finance-confirm-delete"

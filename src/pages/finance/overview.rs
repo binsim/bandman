@@ -1,6 +1,5 @@
 use super::api::finance_overview;
 use super::money::{format_date, money, signed_money};
-use super::overview_summary::YearSummary;
 use crate::models::{FinanceExpenseRow, FinanceGigRow, FinanceOverview};
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -107,13 +106,49 @@ fn OverviewLoaded(data: FinanceOverview) -> impl IntoView {
 }
 
 #[component]
+fn YearSummary(data: FinanceOverview) -> impl IntoView {
+    let result_class = if data.result_cents > 0 {
+        "finance-result is-positive"
+    } else if data.result_cents < 0 {
+        "finance-result is-negative"
+    } else {
+        "finance-result"
+    };
+    view! {
+        <section class="card finance-summary" data-testid="finance-summary">
+            <div class="finance-summary-main">
+                <div>
+                    <p class="muted">{move || tr!("finance-result")}</p>
+                    <p class=result_class data-testid="finance-result">{move || money(data.result_cents)}</p>
+                </div>
+                <div class="finance-summary-breakdown">
+                    <p>
+                        <span>{move || tr!("finance-income")}</span>
+                        <strong class="finance-income">{move || signed_money(data.income_cents)}</strong>
+                    </p>
+                    <p>
+                        <span>{move || tr!("finance-expenses")}</span>
+                        <strong>{move || signed_money(-data.expense_cents)}</strong>
+                    </p>
+                </div>
+            </div>
+            {(data.missing_fee_count > 0).then(|| view! {
+                <p class="finance-hint" data-testid="finance-missing-fees">
+                    {move || tr!("finance-missing-fees", {"count" => data.missing_fee_count})}
+                </p>
+            })}
+        </section>
+    }
+}
+
+#[component]
 fn GigRow(gig: FinanceGigRow) -> impl IntoView {
     let href = format!("/finance/gig/{}", gig.id);
     view! {
         <A href=href attr:class="finance-row" attr:data-testid="finance-gig-row">
             <span>
                 <strong>{gig.name}</strong>
-                <span class="muted">{format_date(gig.date)}</span>
+                <span class="muted">{move || format_date(gig.date)}</span>
                 {gig.fee_cents.is_none().then(|| view! {
                     <span class="finance-hint" data-testid="finance-fee-missing">
                         {move || tr!("finance-fee-missing")}
@@ -127,12 +162,12 @@ fn GigRow(gig: FinanceGigRow) -> impl IntoView {
             </span>
             <span class="finance-amounts">
                 {gig.fee_cents.map(|fee_cents| view! {
-                    <span class="finance-income">{signed_money(fee_cents)}</span>
+                    <span class="finance-income">{move || signed_money(fee_cents)}</span>
                 })}
                 {(gig.deduction_cents > 0).then(|| view! {
                     <span class="muted finance-gig-deduction">
                         <span>{move || tr!("finance-gig-deductions")}</span>
-                        {signed_money(-gig.deduction_cents)}
+                        {move || signed_money(-gig.deduction_cents)}
                     </span>
                 })}
             </span>
@@ -147,14 +182,14 @@ fn ExpenseRow(expense: FinanceExpenseRow) -> impl IntoView {
         <A href=href attr:class="finance-row" attr:data-testid="finance-expense-row">
             <span>
                 <strong>{expense.description}</strong>
-                <span class="muted">{format_date(expense.date)}</span>
+                <span class="muted">{move || format_date(expense.date)}</span>
                 {(expense.open_cents > 0).then(|| view! {
                     <span class="finance-hint" data-testid="finance-open-hint">
                         {move || tr!("finance-open-amount", {"amount" => money(expense.open_cents)})}
                     </span>
                 })}
             </span>
-            <span class="finance-amounts">{signed_money(-expense.amount_cents)}</span>
+            <span class="finance-amounts">{move || signed_money(-expense.amount_cents)}</span>
         </A>
     }
 }

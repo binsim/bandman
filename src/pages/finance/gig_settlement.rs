@@ -17,7 +17,7 @@ pub fn GbrPot(
                 <tbody>
                     <tr>
                         <td>{move || tr!("finance-gbr-shares")}</td>
-                        <td class="finance-amount">{money(gbr_share_cents)}</td>
+                        <td class="finance-amount">{move || money(gbr_share_cents)}</td>
                     </tr>
                     {repayments.into_iter().map(|item| {
                         let href = format!("/finance/expense/{}", item.expense_id);
@@ -30,7 +30,7 @@ pub fn GbrPot(
                                         <span class="muted">{item.paid_by_name}</span>
                                     </A>
                                 </td>
-                                <td class="finance-amount">{signed_money(-item.amount_cents)}</td>
+                                <td class="finance-amount">{move || signed_money(-item.amount_cents)}</td>
                             </tr>
                         }
                     }).collect_view()}
@@ -38,7 +38,7 @@ pub fn GbrPot(
                 <tfoot>
                     <tr class="finance-statement-total">
                         <td>{move || tr!("finance-in-gbr")}</td>
-                        <td class="finance-amount">{money(gbr_cents)}</td>
+                        <td class="finance-amount">{move || money(gbr_cents)}</td>
                     </tr>
                 </tfoot>
             </table>
@@ -82,32 +82,32 @@ fn ClaimSection(claim: GigClaim, payouts: RwSignal<Vec<(Uuid, String)>>) -> impl
         <section class="finance-person" data-testid="finance-claim-row">
             <header>
                 <h3>{claim.name}</h3>
-                <strong data-testid="finance-payout-due">{money(claim.due_cents)}</strong>
+                <strong data-testid="finance-payout-due">{move || money(claim.due_cents)}</strong>
             </header>
             <table class="finance-statement-table">
                 <tbody>
                     {show_share.then(|| view! {
                         <tr>
                             <td>{move || tr!("finance-share-calculated")}</td>
-                            <td class="finance-amount">{money(claim.share_cents)}</td>
+                            <td class="finance-amount">{move || money(claim.share_cents)}</td>
                         </tr>
                     })}
                     {(claim.carry_cents != 0).then(|| view! {
                         <tr>
                             <td>{move || tr!("finance-carry")}</td>
-                            <td class="finance-amount">{signed_money(claim.carry_cents)}</td>
+                            <td class="finance-amount">{move || signed_money(claim.carry_cents)}</td>
                         </tr>
                     })}
                     {(claim.repayment_share_cents > 0).then(|| view! {
                         <tr>
                             <td>{move || tr!("finance-expenses")}</td>
-                            <td class="finance-amount">{signed_money(-claim.repayment_share_cents)}</td>
+                            <td class="finance-amount">{move || signed_money(-claim.repayment_share_cents)}</td>
                         </tr>
                     })}
                     {(claim.reimbursement_cents > 0).then(|| view! {
                         <tr>
                             <td>{move || tr!("finance-reimbursement")}</td>
-                            <td class="finance-amount">{money(claim.reimbursement_cents)}</td>
+                            <td class="finance-amount">{move || money(claim.reimbursement_cents)}</td>
                         </tr>
                     })}
                     <tr class="finance-statement-paid">

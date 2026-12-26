@@ -1,5 +1,7 @@
 use super::api::{finance_delete_gig, finance_gig, finance_save_gig_payouts};
-use super::detail::{FinanceDetailHeader, finance_route_id};
+use super::detail::{
+    FinanceDetailHeader, FinanceFormError, finance_route_id, spawn_finance_delete,
+};
 use super::gig_settlement::{ClaimGroup, GbrPot};
 use super::money::{input_amount, money, parse_money, signed_money};
 use crate::components::confirm_dialog::ConfirmDeleteDialog;
@@ -95,17 +97,13 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
             .collect::<Vec<_>>(),
     );
     let navigate = use_navigate();
-    let delete = Callback::new(move |_| {
-        pending.set(true);
+    let delete = Callback::new({
         let navigate = navigate.clone();
-        leptos::task::spawn_local(async move {
-            match finance_delete_gig(gig_id).await {
-                Ok(()) => navigate("/finance", Default::default()),
-                Err(message) => error.set(Some(message.to_string())),
-            }
-            pending.set(false);
-            confirming.set(false);
-        });
+        move |_| {
+            spawn_finance_delete(pending, error, navigate.clone(), move || {
+                finance_delete_gig(gig_id)
+            });
+        }
     });
     let save_payouts = move |_| {
         let mut drafts = Vec::new();
@@ -175,7 +173,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                             <section class="card finance-statement finance-gig-members" data-testid="finance-gig-members">
                                 <header>
                                     <h2>{move || tr!("finance-claims-members")}</h2>
-                                    <strong>{money(member_share_cents)}</strong>
+                                    <strong>{move || money(member_share_cents)}</strong>
                                 </header>
                                 <ClaimGroup test_id="finance-claims-members" claims=member_claims payouts/>
                             </section>
@@ -204,9 +202,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                     </section>
                 }.into_any()
             }}
-            <Show when=move || error.get().is_some()>
-                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-            </Show>
+            <FinanceFormError error/>
             <ConfirmDeleteDialog
                 open=confirming
                 pending
@@ -215,6 +211,8 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                     let name = detail.name.clone();
                     move || tr!("finance-delete-confirm", {"name" => name.clone()})
                 })
+                confirm_label=Signal::derive(move || tr!("finance-delete"))
+                error=Signal::derive(move || error.get())
                 on_confirm=delete
                 dialog_test_id="finance-delete-dialog"
                 confirm_test_id="finance-confirm-delete"
@@ -232,14 +230,14 @@ fn GigFeeSummary(fee_cents: i64, costs: Vec<GigCost>, sum_cents: i64) -> impl In
                 <tbody>
                     <tr>
                         <td>{move || tr!("finance-fee")}</td>
-                        <td class="finance-amount finance-income">{signed_money(fee_cents)}</td>
+                        <td class="finance-amount finance-income">{move || signed_money(fee_cents)}</td>
                     </tr>
                     <GigCostRows costs/>
                 </tbody>
                 <tfoot>
                     <tr class="finance-statement-total">
                         <td>{move || tr!("finance-sum")}</td>
-                        <td class="finance-amount">{money(sum_cents)}</td>
+                        <td class="finance-amount">{move || money(sum_cents)}</td>
                     </tr>
                 </tfoot>
             </table>
@@ -258,7 +256,7 @@ fn GigCostRows(costs: Vec<GigCost>) -> impl IntoView {
                     <span class="muted">{cost.paid_by_name.unwrap_or_else(|| tr!("finance-gbr-cash"))}</span>
                 </span>
             </td>
-            <td class="finance-amount">{signed_money(-cost.amount_cents)}</td>
+            <td class="finance-amount">{move || signed_money(-cost.amount_cents)}</td>
         </tr>
     }).collect_view()
 }

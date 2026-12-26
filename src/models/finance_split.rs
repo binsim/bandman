@@ -71,13 +71,21 @@ pub fn split_gig(
         claims.push(claim_for(person, share, repayment_share, costs, repayments));
     }
 
+    let participant_ids = claims
+        .iter()
+        .map(|claim| claim.member_id)
+        .collect::<Vec<_>>();
     for cost in costs {
-        if let Some(paid_by) = cost.paid_by {
+        if let Some(paid_by) = cost.paid_by
+            && !participant_ids.contains(&paid_by)
+        {
             add_missing_reimbursement(&mut claims, paid_by, cost.amount_cents);
         }
     }
     for repayment in repayments {
-        add_missing_reimbursement(&mut claims, repayment.paid_by, repayment.amount_cents);
+        if !participant_ids.contains(&repayment.paid_by) {
+            add_missing_reimbursement(&mut claims, repayment.paid_by, repayment.amount_cents);
+        }
     }
 
     claims.sort_by(|left, right| {
@@ -88,31 +96,6 @@ pub fn split_gig(
     });
 
     Ok(claims)
-}
-
-pub fn member_take_cents(
-    fee_cents: i64,
-    partners: &[SplitPerson],
-    members: &[SplitPerson],
-    cost_total: i64,
-) -> Result<i64, &'static str> {
-    if partners.is_empty() {
-        return Err("A gig needs at least one GbR partner");
-    }
-    let mut partners = partners.to_vec();
-    let mut members = members.to_vec();
-    sort_people(&mut partners);
-    sort_people(&mut members);
-    let mut participants = partners;
-    participants.extend(members.iter().cloned());
-    sort_people(&mut participants);
-    let shares = split_evenly(fee_cents - cost_total, participants.len());
-    Ok(participants
-        .iter()
-        .zip(shares)
-        .filter(|(person, _)| members.iter().any(|member| member.id == person.id))
-        .map(|(_, share)| share)
-        .sum())
 }
 
 pub(crate) fn split_evenly(total: i64, count: usize) -> Vec<i64> {
@@ -180,10 +163,8 @@ fn claim_for(
 
 fn add_missing_reimbursement(claims: &mut Vec<PersonClaim>, member_id: Uuid, amount_cents: i64) {
     if let Some(claim) = claims.iter_mut().find(|claim| claim.member_id == member_id) {
-        if claim.share_cents == 0 && claim.name.is_empty() {
-            claim.reimbursement_cents += amount_cents;
-            claim.claim_cents += amount_cents;
-        }
+        claim.reimbursement_cents += amount_cents;
+        claim.claim_cents += amount_cents;
         return;
     }
     claims.push(PersonClaim {
@@ -279,9 +260,48 @@ mod tests {
         assert_eq!(share(&claims, emil.id), 4_000);
         assert_eq!(claim(&claims, anna.id), 6_000);
         assert_eq!(claim(&claims, emil.id), 4_000);
+    }
+
+    #[test]
+    fn reimburses_an_outsider_who_paid_costs() {
+        let anna = person("Anna");
+        let outsider = person("Frida");
+        let claims = split_gig(
+            10_000,
+            &[anna.clone()],
+            &[],
+            &[
+                SplitCost {
+                    amount_cents: 1_000,
+                    paid_by: Some(outsider.id),
+                },
+                SplitCost {
+                    amount_cents: 500,
+                    paid_by: Some(outsider.id),
+                },
+            ],
+            &[],
+        )
+        .unwrap();
+
+        assert_eq!(claim(&claims, anna.id), 8_500);
+        assert_eq!(claim(&claims, outsider.id), 1_500);
         assert_eq!(
-            member_take_cents(10_000, &[anna], &[emil.clone()], 2_000).unwrap(),
-            4_000
+            claims.iter().map(|item| item.claim_cents).sum::<i64>(),
+            10_000
+        );
+    }
+
+    #[test]
+    fn rejects_missing_partners_and_negative_fees() {
+        let anna = person("Anna");
+        assert_eq!(
+            split_gig(1_000, &[], &[], &[], &[]).unwrap_err(),
+            "A gig needs at least one GbR partner"
+        );
+        assert_eq!(
+            split_gig(-1, &[anna], &[], &[], &[]).unwrap_err(),
+            "The fee cannot be negative"
         );
     }
 

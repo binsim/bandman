@@ -2,19 +2,18 @@ import { expect, test } from "@playwright/test";
 import {
   ADMIN_FILE,
   MEMBER_FILE,
+  MEMBER_USERNAME,
   PARTICIPANT_FILE,
   PARTICIPANT_USERNAME,
   gotoHydrated,
-  reloadHydrated,
 } from "./helpers";
 import {
   cleanupFinanceTestData,
   createExpense,
   createGig,
   currentMemberId,
-  deleteGig,
   FINANCE_TEST_PREFIX,
-  gigDueCents,
+  gigClaims,
   payoutInput,
 } from "./finance-fixtures";
 
@@ -29,10 +28,19 @@ function entryName(kind: string, createdNames: string[]): string {
 }
 
 function today(): string {
-  const now = new Date();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${now.getFullYear()}-${month}-${day}`;
+  return isoDate(new Date());
+}
+
+function yesterday(): string {
+  const date = new Date();
+  date.setDate(date.getDate() - 1);
+  return isoDate(date);
+}
+
+function isoDate(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
 }
 
 test.describe("Finance access", () => {
@@ -40,6 +48,13 @@ test.describe("Finance access", () => {
     await gotoHydrated(page, "/finance");
     await expect(page.getByTestId("finance-access-denied")).toBeVisible();
     await expect(page.getByTestId("finance-page")).toHaveCount(0);
+  });
+
+  test("signed-out visitors cannot load finance data", async ({ request }) => {
+    const response = await request.post("/api/finance_overview", {
+      form: { year: String(new Date().getFullYear()) },
+    });
+    expect(response.ok()).toBeFalsy();
   });
 
   test.describe("as a member", () => {
@@ -52,6 +67,20 @@ test.describe("Finance access", () => {
         page.getByTestId("topbar-navigation-container"),
       ).not.toContainText("Finance");
     });
+
+    test("members cannot load finance data", async ({ request }) => {
+      const response = await request.post("/api/finance_overview", {
+        form: { year: String(new Date().getFullYear()) },
+      });
+      expect(response.ok()).toBeFalsy();
+    });
+
+    test("members cannot open nested finance pages", async ({ page }) => {
+      await gotoHydrated(page, "/finance/gig/new");
+      await expect(page.getByTestId("finance-access-denied")).toBeVisible();
+      await gotoHydrated(page, "/finance/expense/new");
+      await expect(page.getByTestId("finance-access-denied")).toBeVisible();
+    });
   });
 });
 
@@ -61,7 +90,9 @@ test.describe("GbR finances", () => {
   const createdNames: string[] = [];
 
   test.afterEach(async ({ page }) => {
-    await cleanupFinanceTestData(page.request, createdNames);
+    await cleanupFinanceTestData(page.request, createdNames, {
+      allYears: true,
+    });
     createdNames.length = 0;
   });
 
@@ -88,17 +119,40 @@ test.describe("GbR finances", () => {
     );
   });
 
+  test("participant edits an expense", async ({ page }) => {
+    const expenseName = entryName("expense", createdNames);
+    const editedName = entryName("expense edited", createdNames);
+    const expenseId = await createExpense(page.request, {
+      description: expenseName,
+      amount_cents: EXPENSE_CENTS,
+      spent_on: today(),
+      paid_by: await currentMemberId(page.request),
+    });
+
+    await gotoHydrated(page, `/finance/expense/${expenseId}`);
+    await page.getByTestId("finance-edit-expense").click();
+    await expect(page.getByTestId("finance-expense-edit")).toBeVisible();
+    await page.getByTestId("finance-expense-description").fill(editedName);
+    await page.getByTestId("finance-expense-amount").fill("90.00");
+    await page.getByTestId("finance-save-expense").click();
+
+    await expect(page.getByTestId("finance-expense-detail")).toBeVisible();
+    await expect(page.getByRole("heading", { name: editedName })).toBeVisible();
+    await expect(page.getByTestId("finance-open-hint")).toContainText(
+      /90[.,]00 €/,
+    );
+  });
+
   test("participant records a gig with a partial repayment", async ({
     page,
   }) => {
     const expenseName = entryName("expense", createdNames);
     const gigName = entryName("gig", createdNames);
-    const paidBy = await currentMemberId(page.request);
     await createExpense(page.request, {
       description: expenseName,
       amount_cents: EXPENSE_CENTS,
       spent_on: today(),
-      paid_by: paidBy,
+      paid_by: await currentMemberId(page.request),
     });
 
     await gotoHydrated(page, "/finance");
@@ -138,17 +192,93 @@ test.describe("GbR finances", () => {
     ).toBeVisible();
   });
 
+  test("participant edits a gig and records costs", async ({ page }) => {
+    const gigName = entryName("gig", createdNames);
+    const editedName = entryName("gig edited", createdNames);
+    const gigId = await createGig(page.request, {
+      name: gigName,
+      played_on: today(),
+      fee_cents: GIG_FEE_CENTS,
+    });
+
+    await gotoHydrated(page, `/finance/gig/${gigId}`);
+    await page.getByTestId("finance-edit-gig").click();
+    await expect(page.getByTestId("finance-gig-edit")).toBeVisible();
+    await page.getByTestId("finance-gig-name").fill(editedName);
+    await page.getByTestId("finance-add-cost").click();
+    await page.getByTestId("finance-cost-description").fill("PA");
+    await page.getByTestId("finance-cost-amount").fill("20.00");
+    await page.getByTestId("finance-save-gig").click();
+
+    await expect(page.getByTestId("finance-gig-detail")).toBeVisible();
+    await expect(page.getByRole("heading", { name: editedName })).toBeVisible();
+    await expect(page.getByTestId("finance-gig-summary")).toContainText("PA");
+    await expect(page.getByTestId("finance-gig-summary")).toContainText(
+      /20[.,]00 €/,
+    );
+  });
+
+  test("planned gigs wait for a fee", async ({ page }) => {
+    const gigName = entryName("planned gig", createdNames);
+
+    await gotoHydrated(page, "/finance/gig/new");
+    await page.getByTestId("finance-gig-name").fill(gigName);
+    await page.getByTestId("finance-gig-date").fill(today());
+    await page.getByTestId("finance-save-gig").click();
+
+    await expect(page.getByTestId("finance-gig-planned")).toBeVisible();
+    await expect(page.getByTestId("finance-gig-status")).toContainText(
+      /Fee missing|Gage fehlt/,
+    );
+    await page.getByTestId("finance-back").click();
+    await expect(
+      page
+        .getByTestId("finance-gig-row")
+        .filter({ hasText: gigName })
+        .getByTestId("finance-fee-missing"),
+    ).toBeVisible();
+    await expect(page.getByTestId("finance-missing-fees")).toBeVisible();
+  });
+
+  test("members can share a gig", async ({ page, browser }) => {
+    const gigName = entryName("shared gig", createdNames);
+    await gotoHydrated(page, "/finance/gig/new");
+    await expect(page.getByTestId("finance-member-shares")).toBeVisible();
+    const admin = await browser.newContext({ storageState: ADMIN_FILE });
+    const members = (await (
+      await admin.request.post("/api/admin_list_members")
+    ).json()) as { id: string; name: string }[];
+    await admin.close();
+    const member = members.find((item) => item.name === MEMBER_USERNAME);
+    if (!member) {
+      throw new Error(`${MEMBER_USERNAME} was not found`);
+    }
+    const gigId = await createGig(page.request, {
+      name: gigName,
+      played_on: today(),
+      fee_cents: GIG_FEE_CENTS,
+      member_ids: [member.id],
+    });
+
+    await gotoHydrated(page, `/finance/gig/${gigId}`);
+    await expect(page.getByTestId("finance-gig-members")).toBeVisible();
+    await expect(page.getByTestId("finance-claims-members")).toContainText(
+      MEMBER_USERNAME,
+    );
+    await page.getByTestId("finance-edit-gig").click();
+    await expect(page.getByTestId("finance-members-share")).toBeChecked();
+  });
+
   test("participant pays out a gig and sees the remaining expense", async ({
     page,
   }) => {
     const expenseName = entryName("expense", createdNames);
     const gigName = entryName("gig", createdNames);
-    const paidBy = await currentMemberId(page.request);
     const expenseId = await createExpense(page.request, {
       description: expenseName,
       amount_cents: EXPENSE_CENTS,
       spent_on: today(),
-      paid_by: paidBy,
+      paid_by: await currentMemberId(page.request),
     });
     const gigId = await createGig(page.request, {
       name: gigName,
@@ -158,31 +288,18 @@ test.describe("GbR finances", () => {
     });
 
     await gotoHydrated(page, `/finance/gig/${gigId}`);
-    const participantClaim = page
-      .getByTestId("finance-claim-row")
-      .filter({ hasText: PARTICIPANT_USERNAME });
-    const adminClaim = page
-      .getByTestId("finance-claim-row")
-      .filter({ hasText: "Admin" });
-    await participantClaim
-      .getByTestId("finance-payout-amount")
-      .fill(
-        payoutInput(
-          await gigDueCents(page.request, gigId, PARTICIPANT_USERNAME),
-        ),
-      );
-    await adminClaim
-      .getByTestId("finance-payout-amount")
-      .fill(payoutInput(await gigDueCents(page.request, gigId, "Admin")));
+    for (const claim of await gigClaims(page.request, gigId)) {
+      await page
+        .getByTestId("finance-claim-row")
+        .filter({ hasText: claim.name })
+        .getByTestId("finance-payout-amount")
+        .fill(payoutInput(claim.due_cents));
+    }
     await page.getByTestId("finance-save-payouts").click();
-    await expect(page.getByTestId("finance-save-payouts")).toBeEnabled();
-    await reloadHydrated(page);
     await expect(
-      participantClaim.getByTestId("finance-payout-settled"),
+      page.getByTestId("finance-payout-settled").first(),
     ).toBeVisible();
-    await expect(
-      adminClaim.getByTestId("finance-payout-settled"),
-    ).toBeVisible();
+    await expect(page.getByTestId("finance-payout-open")).toHaveCount(0);
 
     await gotoHydrated(page, "/finance");
     await expect(
@@ -200,15 +317,183 @@ test.describe("GbR finances", () => {
       /80[.,]00 €/,
     );
     await expect(page.getByTestId("finance-delete-expense")).toBeDisabled();
+  });
 
-    await deleteGig(page.request, gigId);
-    await reloadHydrated(page);
+  test("participant deletes a gig from the detail page", async ({ page }) => {
+    const gigName = entryName("gig", createdNames);
+    const gigId = await createGig(page.request, {
+      name: gigName,
+      played_on: today(),
+      fee_cents: GIG_FEE_CENTS,
+    });
+
+    await gotoHydrated(page, `/finance/gig/${gigId}`);
+    await page.getByTestId("finance-delete-gig").click();
+    await page.getByTestId("finance-cancel-delete").click();
+    await expect(page.getByTestId("finance-gig-detail")).toBeVisible();
+    await page.getByTestId("finance-delete-gig").click();
+    await page.getByTestId("finance-confirm-delete").click();
+    await expect(page.getByTestId("finance-page")).toBeVisible();
+    await expect(
+      page.getByTestId("finance-gig-row").filter({ hasText: gigName }),
+    ).toHaveCount(0);
+  });
+
+  test("participant deletes an expense after its gig is gone", async ({
+    page,
+  }) => {
+    const expenseName = entryName("expense", createdNames);
+    const expenseId = await createExpense(page.request, {
+      description: expenseName,
+      amount_cents: EXPENSE_CENTS,
+      spent_on: today(),
+      paid_by: await currentMemberId(page.request),
+    });
+
+    await gotoHydrated(page, `/finance/expense/${expenseId}`);
     await page.getByTestId("finance-delete-expense").click();
     await page.getByTestId("finance-confirm-delete").click();
     await expect(page.getByTestId("finance-page")).toBeVisible();
     await expect(
       page.getByTestId("finance-expense-row").filter({ hasText: expenseName }),
     ).toHaveCount(0);
+  });
+
+  test("year filter shows earlier expenses", async ({ page }) => {
+    const expenseName = entryName("last year", createdNames);
+    const lastYear = new Date().getFullYear() - 1;
+    await createExpense(page.request, {
+      description: expenseName,
+      amount_cents: EXPENSE_CENTS,
+      spent_on: `${lastYear}-06-01`,
+      paid_by: await currentMemberId(page.request),
+    });
+
+    await gotoHydrated(page, "/finance");
+    await page.getByTestId("finance-year").selectOption(String(lastYear));
+    await expect(
+      page.getByTestId("finance-expense-row").filter({ hasText: expenseName }),
+    ).toBeVisible();
+  });
+
+  test("expense form rejects an invalid amount", async ({ page }) => {
+    await gotoHydrated(page, "/finance/expense/new");
+    await page
+      .getByTestId("finance-expense-description")
+      .fill(entryName("invalid", createdNames));
+    await page.getByTestId("finance-expense-amount").fill("abc");
+    await page.getByTestId("finance-save-expense").click();
+    await expect(page.getByTestId("finance-error")).toContainText(
+      /valid amount|gültigen Betrag/,
+    );
+  });
+
+  test("missing finance entries show a not-found message", async ({ page }) => {
+    const missingId = "00000000-0000-4000-8000-000000000001";
+    await gotoHydrated(page, `/finance/gig/${missingId}`);
+    await expect(page.getByTestId("finance-not-found")).toBeVisible();
+    await gotoHydrated(page, `/finance/expense/${missingId}`);
+    await expect(page.getByTestId("finance-not-found")).toBeVisible();
+  });
+
+  test("participant edits a gig repayment", async ({ page }) => {
+    const expenseName = entryName("expense", createdNames);
+    const gigName = entryName("gig", createdNames);
+    const expenseId = await createExpense(page.request, {
+      description: expenseName,
+      amount_cents: EXPENSE_CENTS,
+      spent_on: today(),
+      paid_by: await currentMemberId(page.request),
+    });
+    const gigId = await createGig(page.request, {
+      name: gigName,
+      played_on: today(),
+      fee_cents: GIG_FEE_CENTS,
+      repayments: [{ expense_id: expenseId, amount_cents: REPAYMENT_CENTS }],
+    });
+
+    await gotoHydrated(page, `/finance/gig/${gigId}/edit`);
+    await page
+      .getByTestId("finance-repayments")
+      .locator("label")
+      .filter({ hasText: expenseName })
+      .getByTestId("finance-repayment-amount")
+      .fill("40.00");
+    await page.getByTestId("finance-save-gig").click();
+    await expect(page.getByTestId("finance-gig-detail")).toBeVisible();
+    await expect(
+      page
+        .getByTestId("finance-repayment-row")
+        .filter({ hasText: expenseName }),
+    ).toContainText(/40[.,]00 €/);
+
+    await gotoHydrated(page, `/finance/expense/${expenseId}`);
+    await expect(page.getByTestId("finance-open-hint")).toContainText(
+      /40[.,]00 €/,
+    );
+  });
+
+  test("expense payer stays locked after a repayment", async ({ page }) => {
+    const expenseName = entryName("expense", createdNames);
+    const gigName = entryName("gig", createdNames);
+    const expenseId = await createExpense(page.request, {
+      description: expenseName,
+      amount_cents: EXPENSE_CENTS,
+      spent_on: today(),
+      paid_by: await currentMemberId(page.request),
+    });
+    await createGig(page.request, {
+      name: gigName,
+      played_on: today(),
+      fee_cents: GIG_FEE_CENTS,
+      repayments: [{ expense_id: expenseId, amount_cents: REPAYMENT_CENTS }],
+    });
+
+    await gotoHydrated(page, `/finance/expense/${expenseId}/edit`);
+    await expect(page.getByTestId("finance-expense-paid-by")).toBeDisabled();
+  });
+
+  test("partial payouts stay open and carry to the next gig", async ({
+    page,
+  }) => {
+    await cleanupFinanceTestData(page.request, undefined, { allYears: true });
+    const firstName = entryName("first gig", createdNames);
+    const secondName = entryName("second gig", createdNames);
+    const firstId = await createGig(page.request, {
+      name: firstName,
+      played_on: yesterday(),
+      fee_cents: GIG_FEE_CENTS,
+    });
+    const participantId = await currentMemberId(page.request);
+
+    await gotoHydrated(page, `/finance/gig/${firstId}`);
+    for (const claim of await gigClaims(page.request, firstId)) {
+      const paidCents =
+        claim.member_id === participantId
+          ? claim.due_cents - 1_000
+          : claim.due_cents;
+      await page
+        .getByTestId("finance-claim-row")
+        .filter({ hasText: claim.name })
+        .getByTestId("finance-payout-amount")
+        .fill(payoutInput(paidCents));
+    }
+    await page.getByTestId("finance-save-payouts").click();
+    await expect(page.getByTestId("finance-payout-open")).toContainText(
+      /10[.,]00 €/,
+    );
+
+    const secondId = await createGig(page.request, {
+      name: secondName,
+      played_on: today(),
+      fee_cents: GIG_FEE_CENTS,
+    });
+    await gotoHydrated(page, `/finance/gig/${secondId}`);
+    await expect(
+      page
+        .getByTestId("finance-claim-row")
+        .filter({ hasText: PARTICIPANT_USERNAME }),
+    ).toContainText(/Carry-over|Übertrag/);
   });
 
   test(

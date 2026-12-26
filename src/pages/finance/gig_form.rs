@@ -1,7 +1,8 @@
 use super::api::{finance_gig_form, finance_save_gig};
+use super::detail::{FinanceBackLink, FinanceFormError};
 use super::money::{input_amount, parse_money, today};
 use crate::models::{
-    GigCostDraft, GigDraft, GigFormData, GigRepaymentDraft, MemberRole, OpenExpense,
+    FinancePerson, GigCostDraft, GigDraft, GigFormData, GigRepaymentDraft, MemberRole, OpenExpense,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -21,7 +22,7 @@ pub fn FinanceGigNewPage() -> impl IntoView {
     view! {
         <super::FinanceGate>
             <section class="finance-detail finance-gig-detail" data-testid="finance-gig-new">
-                <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
+                <FinanceBackLink href="/finance".to_string()/>
                 <GigFormLoader gig_id=None/>
             </section>
         </super::FinanceGate>
@@ -36,7 +37,7 @@ pub fn FinanceGigEditPage() -> impl IntoView {
             {move || match gig_id.get() {
                 Some(id) => view! {
                     <section class="finance-detail finance-gig-detail" data-testid="finance-gig-edit">
-                        <a class="finance-back" href=format!("/finance/gig/{id}") data-testid="finance-back">{move || tr!("finance-back")}</a>
+                        <FinanceBackLink href=format!("/finance/gig/{id}")/>
                         <GigFormLoader gig_id=Some(id)/>
                     </section>
                 }.into_any(),
@@ -206,53 +207,6 @@ fn GigForm(data: GigFormData) -> impl IntoView {
         });
     };
 
-    let cost_fields = view! {
-        <div class="finance-costs">
-            <div class="finance-section-head">
-                <h2>{move || tr!("finance-costs")}</h2>
-                <button class="btn btn-ghost btn-sm" type="button" data-testid="finance-add-cost"
-                    on:click=move |_| {
-                        let key = next_key.get();
-                        next_key.set(key + 1);
-                        costs.update(|rows| rows.push(CostRow {
-                            key,
-                            description: String::new(),
-                            amount: String::new(),
-                            paid_by: String::new(),
-                        }));
-                    }>
-                    {move || tr!("finance-add-cost")}
-                </button>
-            </div>
-            <For each=move || costs.get() key=|cost| cost.key children=move |cost| {
-                let key = cost.key;
-                let people = people.clone();
-                view! {
-                    <div class="finance-cost-row" data-testid="finance-cost-row">
-                        <input class="input" data-testid="finance-cost-description" placeholder=move || tr!("finance-description")
-                            prop:value=cost.description
-                            on:input=move |event| update_cost(costs, key, |row| row.description = event_target_value(&event))/>
-                        <input class="input" data-testid="finance-cost-amount" inputmode="decimal" placeholder=move || tr!("finance-amount")
-                            prop:value=cost.amount
-                            on:input=move |event| update_cost(costs, key, |row| row.amount = event_target_value(&event))/>
-                        <select class="select"
-                            prop:value=cost.paid_by
-                            on:change=move |event| update_cost(costs, key, |row| row.paid_by = event_target_value(&event))>
-                            <option value="">{move || tr!("finance-gbr-cash")}</option>
-                            {people.into_iter().map(|person| view! {
-                                <option value=person.id.to_string()>{person.name}</option>
-                            }).collect_view()}
-                        </select>
-                        <button class="btn btn-ghost btn-sm finance-cost-remove" type="button"
-                            aria-label=move || tr!("finance-remove-cost")
-                            on:click=move |_| costs.update(|rows| rows.retain(|row| row.key != key))>
-                            "×"
-                        </button>
-                    </div>
-                }
-            }/>
-        </div>
-    };
     let has_members = !members.is_empty();
     let repayment_expenses = open_expenses.clone();
 
@@ -276,7 +230,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                         prop:value=move || fee.get()
                         on:input=move |event| fee.set(event_target_value(&event))/>
                 </label>
-                {cost_fields}
+                <GigCostFields costs next_key people/>
             </section>
             {
                 let split_expenses = repayment_expenses.clone();
@@ -324,9 +278,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                     {move || tr!("finance-save")}
                 </button>
             </div>
-            <Show when=move || error.get().is_some()>
-                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-            </Show>
+            <FinanceFormError error/>
         </form>
     }
 }
@@ -358,11 +310,12 @@ fn GigRepaymentFields(
         <div class="finance-repayments" data-testid="finance-repayments">
             {expenses.into_iter().map(|expense| {
                 let expense_id = expense.id;
+                let open_cents = expense.open_cents;
                 view! {
                     <label class="finance-repayment-row">
                         <span>
                             <strong>{expense.description}</strong>
-                            <span class="muted">{expense.paid_by_name} " · " {tr!("finance-open-amount", {"amount" => super::money::money(expense.open_cents)})}</span>
+                            <span class="muted">{expense.paid_by_name} " · " {move || tr!("finance-open-amount", {"amount" => super::money::money(open_cents)})}</span>
                         </span>
                         <input class="input" inputmode="decimal" data-testid="finance-repayment-amount"
                             placeholder=move || tr!("finance-amount")
@@ -371,6 +324,62 @@ fn GigRepaymentFields(
                     </label>
                 }
             }).collect_view()}
+        </div>
+    }
+}
+
+#[component]
+fn GigCostFields(
+    costs: RwSignal<Vec<CostRow>>,
+    next_key: RwSignal<usize>,
+    people: Vec<FinancePerson>,
+) -> impl IntoView {
+    view! {
+        <div class="finance-costs">
+            <div class="finance-section-head">
+                <h2>{move || tr!("finance-costs")}</h2>
+                <button class="btn btn-ghost btn-sm" type="button" data-testid="finance-add-cost"
+                    on:click=move |_| {
+                        let key = next_key.get();
+                        next_key.set(key + 1);
+                        costs.update(|rows| rows.push(CostRow {
+                            key,
+                            description: String::new(),
+                            amount: String::new(),
+                            paid_by: String::new(),
+                        }));
+                    }>
+                    {move || tr!("finance-add-cost")}
+                </button>
+            </div>
+            <For each=move || costs.get() key=|cost| cost.key children=move |cost| {
+                let key = cost.key;
+                let people = people.clone();
+                view! {
+                    <div class="finance-cost-row" data-testid="finance-cost-row">
+                        <input class="input" data-testid="finance-cost-description" placeholder=move || tr!("finance-description")
+                            prop:value=cost.description
+                            on:input=move |event| update_cost(costs, key, |row| row.description = event_target_value(&event))/>
+                        <input class="input" data-testid="finance-cost-amount" inputmode="decimal" placeholder=move || tr!("finance-amount")
+                            prop:value=cost.amount
+                            on:input=move |event| update_cost(costs, key, |row| row.amount = event_target_value(&event))/>
+                        <select class="select" data-testid="finance-cost-paid-by"
+                            prop:value=cost.paid_by
+                            on:change=move |event| update_cost(costs, key, |row| row.paid_by = event_target_value(&event))>
+                            <option value="">{move || tr!("finance-gbr-cash")}</option>
+                            {people.into_iter().map(|person| view! {
+                                <option value=person.id.to_string()>{person.name}</option>
+                            }).collect_view()}
+                        </select>
+                        <button class="btn btn-ghost btn-sm finance-cost-remove" type="button"
+                            data-testid="finance-cost-remove"
+                            aria-label=move || tr!("finance-remove-cost")
+                            on:click=move |_| costs.update(|rows| rows.retain(|row| row.key != key))>
+                            "×"
+                        </button>
+                    </div>
+                }
+            }/>
         </div>
     }
 }

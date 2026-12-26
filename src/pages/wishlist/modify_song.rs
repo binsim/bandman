@@ -292,10 +292,12 @@ pub fn DeleteConfirmationForm(
         error.set(None);
         leptos::task::spawn_local(async move {
             match wishlist_delete(item_id).await {
-                Ok(()) => on_deleted.run(item_id),
+                Ok(()) => {
+                    on_deleted.run(item_id);
+                    confirm_delete.set(false);
+                }
                 Err(message) => error.set(Some(message.to_string())),
             }
-            confirm_delete.set(false);
             pending.set(false);
         });
     };

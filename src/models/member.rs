@@ -332,8 +332,18 @@ fn map_member_delete_error(error: sqlx::Error) -> MemberError {
 }
 
 #[cfg(feature = "ssr")]
+pub(crate) fn trimmed_short_text(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() || value.chars().count() > 80 || value.chars().any(char::is_control) {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+#[cfg(feature = "ssr")]
 pub(crate) fn validate_member_name(name: &str) -> Result<String, MemberError> {
-    super::finance_expense::trimmed_short_text(name).ok_or(MemberError::InvalidName)
+    trimmed_short_text(name).ok_or(MemberError::InvalidName)
 }
 
 #[cfg(all(test, feature = "ssr"))]
@@ -368,6 +378,13 @@ mod tests {
                 MemberRole::Participant => assert_role_persists(&pool, role).await,
             }
         }
+    }
+
+    #[test]
+    fn finance_access_is_limited_to_admins_and_participants() {
+        assert!(MemberRole::Admin.can_access_finance());
+        assert!(MemberRole::Participant.can_access_finance());
+        assert!(!MemberRole::Member.can_access_finance());
     }
 
     #[test]

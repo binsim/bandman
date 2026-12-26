@@ -29,6 +29,43 @@ pub fn finance_route_id() -> Memo<Option<Uuid>> {
     })
 }
 
+pub fn spawn_finance_delete<N, F, Fut>(
+    pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    navigate: N,
+    delete: F,
+) where
+    N: Fn(&str, leptos_router::NavigateOptions) + Clone + 'static,
+    F: FnOnce() -> Fut + 'static,
+    Fut: std::future::Future<Output = Result<(), ServerFnError>> + 'static,
+{
+    pending.set(true);
+    error.set(None);
+    leptos::task::spawn_local(async move {
+        match delete().await {
+            Ok(()) => navigate("/finance", Default::default()),
+            Err(message) => error.set(Some(message.to_string())),
+        }
+        pending.set(false);
+    });
+}
+
+#[component]
+pub fn FinanceBackLink(href: String) -> impl IntoView {
+    view! {
+        <a class="finance-back" href=href data-testid="finance-back">{move || tr!("finance-back")}</a>
+    }
+}
+
+#[component]
+pub fn FinanceFormError(error: RwSignal<Option<String>>) -> impl IntoView {
+    view! {
+        <Show when=move || error.get().is_some()>
+            <p class="form-error" role="alert" data-testid="finance-error">{move || error.get().unwrap_or_default()}</p>
+        </Show>
+    }
+}
+
 #[component]
 pub fn FinanceNotFound() -> impl IntoView {
     view! {
@@ -49,12 +86,12 @@ pub fn FinanceDetailHeader(
     #[prop(optional)] status_class: &'static str,
 ) -> impl IntoView {
     view! {
-        <a class="finance-back" href="/finance" data-testid="finance-back">{move || tr!("finance-back")}</a>
+        <FinanceBackLink href="/finance".to_string()/>
         <div class="finance-detail-header">
             <div>
                 <h1>{title}</h1>
                 <p class="muted">
-                    {format_date(date)}
+                    {move || format_date(date)}
                     {status_key.map(|key| view! {
                         " · "
                         <span class=status_class data-testid="finance-gig-status">{move || gig_status_label(key)}</span>

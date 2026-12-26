@@ -1,5 +1,5 @@
 use super::finance_gig::{FinanceGigError, GigCostDraft, GigDraft};
-use super::finance_split::{member_take_cents, people_for};
+use super::finance_split::{SplitCost, people_for, split_gig};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -76,13 +76,19 @@ pub(super) async fn replace_costs(
     gig_id: Uuid,
     costs: &[GigCostDraft],
 ) -> Result<(), FinanceGigError> {
+    let previous_payers = sqlx::query_scalar::<_, Uuid>(
+        "SELECT DISTINCT paid_by FROM finance_gig_costs WHERE gig_id = $1 AND paid_by IS NOT NULL",
+    )
+    .bind(gig_id)
+    .fetch_all(&mut **transaction)
+    .await?;
     sqlx::query("DELETE FROM finance_gig_costs WHERE gig_id = $1")
         .bind(gig_id)
         .execute(&mut **transaction)
         .await?;
     for cost in costs {
         if let Some(paid_by) = cost.paid_by {
-            ensure_person(transaction, paid_by).await?;
+            ensure_cost_payer(transaction, paid_by, &previous_payers).await?;
         }
         sqlx::query(
             r#"
@@ -134,8 +140,8 @@ pub(super) async fn replace_repayments(
         return Ok(());
     };
 
-    let repayment_total: i64 = draft.repayments.iter().map(|item| item.amount_cents).sum();
-    let cost_total: i64 = draft.costs.iter().map(|cost| cost.amount_cents).sum();
+    let repayment_total = checked_sum(draft.repayments.iter().map(|item| item.amount_cents))?;
+    let cost_total = checked_sum(draft.costs.iter().map(|cost| cost.amount_cents))?;
     let participants = sqlx::query_as::<_, (Uuid, String, bool)>(
         r#"
         SELECT p.member_id, m.name, p.is_partner
@@ -147,14 +153,32 @@ pub(super) async fn replace_repayments(
     .bind(gig_id)
     .fetch_all(&mut **transaction)
     .await?;
-    let member_take = member_take_cents(
+    let members = people_for(&participants, false);
+    let claims = split_gig(
         fee_cents,
         &people_for(&participants, true),
-        &people_for(&participants, false),
-        cost_total,
+        &members,
+        &draft
+            .costs
+            .iter()
+            .map(|cost| SplitCost {
+                amount_cents: cost.amount_cents,
+                paid_by: cost.paid_by,
+            })
+            .collect::<Vec<_>>(),
+        &[],
     )
     .map_err(FinanceGigError::Invalid)?;
-    if repayment_total > fee_cents - cost_total - member_take {
+    let member_take = claims
+        .iter()
+        .filter(|claim| members.iter().any(|member| member.id == claim.member_id))
+        .map(|claim| claim.share_cents)
+        .sum::<i64>();
+    let partner_pot = fee_cents
+        .checked_sub(cost_total)
+        .and_then(|value| value.checked_sub(member_take))
+        .ok_or(FinanceGigError::Invalid("The fee is too large"))?;
+    if repayment_total > partner_pot {
         return Err(FinanceGigError::Invalid(
             "Repayments cannot be higher than the fee after costs",
         ));
@@ -205,17 +229,43 @@ pub(super) async fn lock_gig(
     found.map(|_| ()).ok_or(FinanceGigError::NotFound)
 }
 
-async fn ensure_person(
+pub(super) async fn ensure_fee_can_be_removed(
+    transaction: &mut Transaction<'_, Postgres>,
+    gig_id: Uuid,
+) -> Result<(), FinanceGigError> {
+    let has_payouts: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM finance_gig_payouts WHERE gig_id = $1)")
+            .bind(gig_id)
+            .fetch_one(&mut **transaction)
+            .await?;
+    if has_payouts {
+        Err(FinanceGigError::Invalid(
+            "The fee cannot be removed after payouts are saved",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+async fn ensure_cost_payer(
     transaction: &mut Transaction<'_, Postgres>,
     member_id: Uuid,
+    previous_payers: &[Uuid],
 ) -> Result<(), FinanceGigError> {
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM members WHERE id = $1)")
+    let active: Option<bool> = sqlx::query_scalar("SELECT active FROM members WHERE id = $1")
         .bind(member_id)
-        .fetch_one(&mut **transaction)
+        .fetch_optional(&mut **transaction)
         .await?;
-    if exists {
+    if active == Some(true) || previous_payers.contains(&member_id) {
         Ok(())
     } else {
         Err(FinanceGigError::Invalid("Choose who paid this cost"))
     }
+}
+
+fn checked_sum(values: impl IntoIterator<Item = i64>) -> Result<i64, FinanceGigError> {
+    values.into_iter().try_fold(0_i64, |sum, value| {
+        sum.checked_add(value)
+            .ok_or(FinanceGigError::Invalid("The fee is too large"))
+    })
 }

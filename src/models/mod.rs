@@ -29,7 +29,6 @@ pub use finance_gig::{
     GigRepaymentDraft, OpenExpense,
 };
 pub use finance_money::{format_euro, parse_euro_cents};
-pub use finance_split::{PersonClaim, split_gig};
 pub use member::{Member, MemberRole};
 pub use song_metadata::{
     SONG_LABEL_COLORS, SongCategory, SongLabel, SongMetadataAssignment, SongMetadataOptions,

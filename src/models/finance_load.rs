@@ -12,7 +12,6 @@ pub(super) struct GigRecord {
     pub id: Uuid,
     pub name: String,
     pub played_on: NaiveDate,
-    pub created_at: chrono::DateTime<chrono::Utc>,
     pub fee_cents: Option<i64>,
     pub participants: Vec<ParticipantRow>,
     pub costs: Vec<GigCost>,
@@ -47,7 +46,7 @@ pub(super) async fn load_form_gig(
     pool: &PgPool,
     id: Uuid,
 ) -> Result<(GigFormGig, Vec<Uuid>), FinanceGigError> {
-    let row = sqlx::query_as::<_, FormGigRow>(
+    let row = sqlx::query_as::<_, GigRow>(
         "SELECT id, name, played_on, fee_cents FROM finance_gigs WHERE id = $1",
     )
     .bind(id)
@@ -60,18 +59,7 @@ pub(super) async fn load_form_gig(
     .bind(id)
     .fetch_all(pool)
     .await?;
-    let costs = sqlx::query_as::<_, CostRow>(
-        r#"
-        SELECT c.gig_id, c.id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
-        FROM finance_gig_costs c
-        LEFT JOIN members m ON m.id = c.paid_by
-        WHERE c.gig_id = $1
-        ORDER BY c.description, c.id
-        "#,
-    )
-    .bind(id)
-    .fetch_all(pool)
-    .await?;
+    let costs = load_cost_rows(pool, Some(id)).await?;
     let repayments = sqlx::query_as::<_, (Uuid, i64)>(
         "SELECT expense_id, amount_cents FROM finance_repayments WHERE gig_id = $1",
     )
@@ -120,12 +108,22 @@ pub(crate) async fn load_people(
     .into_iter()
     .map(person_from_row)
     .collect::<Result<Vec<_>, _>>()?;
-    for id in extra_ids {
-        if people.iter().all(|person| person.id != *id)
-            && let Some(person) = load_person(pool, *id).await?
-        {
-            people.push(person);
-        }
+    let missing = extra_ids
+        .iter()
+        .copied()
+        .filter(|id| people.iter().all(|person| person.id != *id))
+        .collect::<Vec<_>>();
+    if !missing.is_empty() {
+        let extras = sqlx::query_as::<_, PersonRow>(
+            "SELECT id, name, role, active FROM members WHERE id = ANY($1) ORDER BY lower(name), name",
+        )
+        .bind(&missing)
+        .fetch_all(pool)
+        .await?
+        .into_iter()
+        .map(person_from_row)
+        .collect::<Result<Vec<_>, _>>()?;
+        people.extend(extras);
     }
     Ok(people)
 }
@@ -155,55 +153,9 @@ pub(super) async fn load_open_expenses(
     ))
 }
 
-pub(super) async fn load_open_expenses_after(
-    pool: &PgPool,
-    gig: &GigRecord,
-) -> Result<Vec<OpenExpense>, FinanceGigError> {
-    Ok(map_open_expenses(
-        sqlx::query_as::<_, OpenExpenseRow>(
-            r#"
-            SELECT e.id, e.description, m.name AS paid_by_name,
-                   (e.amount_cents - COALESCE(SUM(r.amount_cents) FILTER (
-                        WHERE g.played_on < $2
-                           OR (g.played_on = $2 AND g.created_at < $3)
-                           OR (g.played_on = $2 AND g.created_at = $3 AND g.id <= $1)
-                   ), 0))::BIGINT AS open_cents
-            FROM finance_expenses e
-            JOIN members m ON m.id = e.paid_by
-            LEFT JOIN finance_repayments r ON r.expense_id = e.id
-            LEFT JOIN finance_gigs g ON g.id = r.gig_id
-            GROUP BY e.id, m.name
-            HAVING (e.amount_cents - COALESCE(SUM(r.amount_cents) FILTER (
-                        WHERE g.played_on < $2
-                           OR (g.played_on = $2 AND g.created_at < $3)
-                           OR (g.played_on = $2 AND g.created_at = $3 AND g.id <= $1)
-                   ), 0)) > 0
-            ORDER BY e.spent_on, e.description
-            "#,
-        )
-        .bind(gig.id)
-        .bind(gig.played_on)
-        .bind(gig.created_at)
-        .fetch_all(pool)
-        .await?,
-    ))
-}
-
-pub(super) async fn load_payouts(
-    pool: &PgPool,
-    gig_id: Uuid,
-) -> Result<Vec<(Uuid, i64)>, FinanceGigError> {
-    Ok(sqlx::query_as::<_, (Uuid, i64)>(
-        "SELECT member_id, amount_cents FROM finance_gig_payouts WHERE gig_id = $1",
-    )
-    .bind(gig_id)
-    .fetch_all(pool)
-    .await?)
-}
-
 pub(super) async fn load_records(pool: &PgPool) -> Result<Vec<GigRecord>, FinanceGigError> {
     let gigs = sqlx::query_as::<_, GigRow>(
-        "SELECT id, name, played_on, fee_cents, created_at FROM finance_gigs ORDER BY played_on, created_at, id",
+        "SELECT id, name, played_on, fee_cents FROM finance_gigs ORDER BY played_on, created_at, id",
     )
     .fetch_all(pool)
     .await?;
@@ -216,16 +168,7 @@ pub(super) async fn load_records(pool: &PgPool) -> Result<Vec<GigRecord>, Financ
     )
     .fetch_all(pool)
     .await?;
-    let costs = sqlx::query_as::<_, CostRow>(
-        r#"
-        SELECT c.gig_id, c.id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
-        FROM finance_gig_costs c
-        LEFT JOIN members m ON m.id = c.paid_by
-        ORDER BY c.description, c.id
-        "#,
-    )
-    .fetch_all(pool)
-    .await?;
+    let costs = load_cost_rows(pool, None).await?;
     let repayments = sqlx::query_as::<_, RepaymentDetailRow>(
         r#"
         SELECT r.gig_id, r.expense_id, e.description, m.name AS paid_by_name, r.amount_cents, e.paid_by
@@ -270,7 +213,6 @@ pub(super) async fn load_records(pool: &PgPool) -> Result<Vec<GigRecord>, Financ
             id: gig.id,
             name: gig.name,
             played_on: gig.played_on,
-            created_at: gig.created_at,
             fee_cents: gig.fee_cents,
         })
         .collect())
@@ -351,11 +293,14 @@ pub(super) async fn load_members(
             .map(|(id, name, role)| {
                 let is_partner = role
                     .parse::<MemberRole>()
-                    .map(MemberRole::can_access_finance)
-                    .unwrap_or(false);
-                (id, MemberInfo { name, is_partner })
+                    .map_err(|error| sqlx::Error::ColumnDecode {
+                        index: "role".to_string(),
+                        source: Box::new(error),
+                    })?
+                    .can_access_finance();
+                Ok((id, MemberInfo { name, is_partner }))
             })
-            .collect(),
+            .collect::<Result<HashMap<_, _>, sqlx::Error>>()?,
     )
 }
 
@@ -370,6 +315,30 @@ fn map_open_expenses(rows: Vec<OpenExpenseRow>) -> Vec<OpenExpense> {
         .collect()
 }
 
+async fn load_cost_rows(pool: &PgPool, gig_id: Option<Uuid>) -> Result<Vec<CostRow>, sqlx::Error> {
+    let sql = if gig_id.is_some() {
+        r#"
+        SELECT c.gig_id, c.id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
+        FROM finance_gig_costs c
+        LEFT JOIN members m ON m.id = c.paid_by
+        WHERE c.gig_id = $1
+        ORDER BY c.description, c.id
+        "#
+    } else {
+        r#"
+        SELECT c.gig_id, c.id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
+        FROM finance_gig_costs c
+        LEFT JOIN members m ON m.id = c.paid_by
+        ORDER BY c.description, c.id
+        "#
+    };
+    let query = sqlx::query_as::<_, CostRow>(sql);
+    match gig_id {
+        Some(id) => query.bind(id).fetch_all(pool).await,
+        None => query.fetch_all(pool).await,
+    }
+}
+
 fn cost_from_row(row: CostRow) -> GigCost {
     GigCost {
         id: row.id,
@@ -378,15 +347,6 @@ fn cost_from_row(row: CostRow) -> GigCost {
         paid_by: row.paid_by,
         paid_by_name: row.paid_by_name,
     }
-}
-
-async fn load_person(pool: &PgPool, id: Uuid) -> Result<Option<FinancePerson>, sqlx::Error> {
-    sqlx::query_as::<_, PersonRow>("SELECT id, name, role, active FROM members WHERE id = $1")
-        .bind(id)
-        .fetch_optional(pool)
-        .await?
-        .map(person_from_row)
-        .transpose()
 }
 
 fn person_from_row(row: PersonRow) -> Result<FinancePerson, sqlx::Error> {
@@ -405,20 +365,11 @@ fn person_from_row(row: PersonRow) -> Result<FinancePerson, sqlx::Error> {
 }
 
 #[derive(sqlx::FromRow)]
-struct FormGigRow {
-    id: Uuid,
-    name: String,
-    played_on: NaiveDate,
-    fee_cents: Option<i64>,
-}
-
-#[derive(sqlx::FromRow)]
 struct GigRow {
     id: Uuid,
     name: String,
     played_on: NaiveDate,
     fee_cents: Option<i64>,
-    created_at: chrono::DateTime<chrono::Utc>,
 }
 
 #[derive(sqlx::FromRow)]

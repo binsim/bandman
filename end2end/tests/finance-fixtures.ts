@@ -9,17 +9,12 @@ type FinanceOverview = {
 };
 
 type GigDetail = {
-  claims: { name: string; due_cents: number }[];
+  claims: { member_id: string; name: string; due_cents: number }[];
 };
-
-let cachedMemberId: string | undefined;
 
 export async function currentMemberId(
   request: APIRequestContext,
 ): Promise<string> {
-  if (cachedMemberId) {
-    return cachedMemberId;
-  }
   const response = await request.post("/api/current_member");
   if (!response.ok()) {
     throw new Error(`Could not load current member: ${await response.text()}`);
@@ -28,7 +23,6 @@ export async function currentMemberId(
   if (!member) {
     throw new Error("Current member is missing");
   }
-  cachedMemberId = member.id;
   return member.id;
 }
 
@@ -57,6 +51,11 @@ export async function createGig(
     played_on: string;
     fee_cents: number | null;
     member_ids?: string[];
+    costs?: {
+      description: string;
+      amount_cents: number;
+      paid_by: string | null;
+    }[];
     repayments?: { expense_id: string; amount_cents: number }[];
   },
 ): Promise<string> {
@@ -68,7 +67,7 @@ export async function createGig(
         played_on: gig.played_on,
         fee_cents: gig.fee_cents,
         member_ids: gig.member_ids ?? [],
-        costs: [],
+        costs: gig.costs ?? [],
         repayments: gig.repayments ?? [],
       },
     },
@@ -79,23 +78,17 @@ export async function createGig(
   return (await response.json()) as string;
 }
 
-export async function gigDueCents(
+export async function gigClaims(
   request: APIRequestContext,
   gigId: string,
-  personName: string,
-): Promise<number> {
+): Promise<{ member_id: string; name: string; due_cents: number }[]> {
   const response = await request.post("/api/finance_gig", {
     form: { gig_id: gigId },
   });
   if (!response.ok()) {
     throw new Error(`Could not load gig ${gigId}: ${await response.text()}`);
   }
-  const detail = (await response.json()) as GigDetail;
-  const claim = detail.claims.find((item) => item.name === personName);
-  if (!claim) {
-    throw new Error(`No settlement for ${personName}`);
-  }
-  return claim.due_cents;
+  return ((await response.json()) as GigDetail).claims;
 }
 
 export function payoutInput(cents: number): string {

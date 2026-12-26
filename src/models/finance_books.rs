@@ -2,10 +2,7 @@ use super::finance_carry::apply_gig_balances;
 use super::finance_gig::{
     FinanceGigError, FinanceGigRow, FinanceOverview, GigClaim, GigDetail, GigRepayment,
 };
-pub(crate) use super::finance_load::load_people;
-use super::finance_load::{
-    GigRecord, load_expense_rows, load_members, load_open_expenses_after, load_records, load_years,
-};
+use super::finance_load::{GigRecord, load_expense_rows, load_members, load_records, load_years};
 use super::finance_split::{PersonClaim, SplitCost, SplitRepayment, people_for, split_gig};
 use chrono::Datelike;
 use sqlx::PgPool;
@@ -93,7 +90,6 @@ pub(super) async fn get(pool: &PgPool, id: Uuid) -> Result<GigDetail, FinanceGig
         name: record.name.clone(),
         played_on: record.played_on,
         fee_cents: record.fee_cents,
-        deduction_cents: settled.deduction_cents,
         costs: record.costs.clone(),
         repayments: record
             .repayments
@@ -105,14 +101,7 @@ pub(super) async fn get(pool: &PgPool, id: Uuid) -> Result<GigDetail, FinanceGig
                 amount_cents: item.amount_cents,
             })
             .collect(),
-        member_ids: record
-            .participants
-            .iter()
-            .filter(|person| !person.is_partner)
-            .map(|person| person.member_id)
-            .collect(),
         claims: settled.claims,
-        open_expenses: load_open_expenses_after(pool, record).await?,
     })
 }
 

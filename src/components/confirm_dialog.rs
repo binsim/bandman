@@ -1,3 +1,5 @@
+use crate::components::layout::PopupModal;
+use leptos::ev;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -17,53 +19,58 @@ pub fn ConfirmDeleteDialog(
 ) -> impl IntoView {
     let confirm_label =
         confirm_label.unwrap_or_else(|| Signal::derive(move || tr!("admin-delete")));
+    let popup_test_id = popup_test_id.unwrap_or("confirm-dialog");
+    let listener = window_event_listener(ev::keydown, move |event| {
+        if event.key() == "Escape" && open.get() && !pending.get() {
+            open.set(false);
+        }
+    });
+    on_cleanup(move || listener.remove());
+
     view! {
         <Show when=move || open.get()>
-            <div class="admin-delete-backdrop" attr:data-testid=popup_test_id>
-                <section
-                    class="admin-delete-dialog"
-                    data-testid=dialog_test_id
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label=move || title.get()
-                    on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                        if event.key() == "Escape" && !pending.get() {
-                            open.set(false);
-                        }
-                    }
-                >
-                    <div class="admin-delete-dialog-content">
-                        <h2>{move || title.get()}</h2>
-                        <p>{move || message.get()}</p>
-                        <Show when=move || error.is_some_and(|error| error.get().is_some())>
-                            <p class="form-error" role="alert">
-                                {move || error.and_then(|error| error.get()).unwrap_or_default()}
-                            </p>
-                        </Show>
-                        <div class="admin-delete-dialog-actions">
-                            <button
-                                class="btn btn-ghost btn-danger btn-sm"
-                                type="button"
-                                data-testid=confirm_test_id
-                                on:click=move |_| on_confirm.run(())
-                                disabled=move || pending.get()
-                            >
-                                {move || confirm_label.get()}
-                            </button>
-                            <button
-                                class="btn btn-ghost btn-sm"
-                                type="button"
-                                data-testid=cancel_test_id
-                                on:click=move |_| open.set(false)
-                                disabled=move || pending.get()
-                                autofocus
-                            >
-                                {move || tr!("admin-cancel")}
-                            </button>
+            <PopupModal data_testid=popup_test_id>
+                <div class="admin-delete-backdrop">
+                    <section
+                        class="admin-delete-dialog"
+                        data-testid=dialog_test_id
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label=move || title.get()
+                    >
+                        <div class="admin-delete-dialog-content">
+                            <h2>{move || title.get()}</h2>
+                            <p>{move || message.get()}</p>
+                            <Show when=move || error.is_some_and(|error| error.get().is_some())>
+                                <p class="form-error" role="alert">
+                                    {move || error.and_then(|error| error.get()).unwrap_or_default()}
+                                </p>
+                            </Show>
+                            <div class="admin-delete-dialog-actions">
+                                <button
+                                    class="btn btn-ghost btn-danger btn-sm"
+                                    type="button"
+                                    data-testid=confirm_test_id
+                                    on:click=move |_| on_confirm.run(())
+                                    disabled=move || pending.get()
+                                >
+                                    {move || confirm_label.get()}
+                                </button>
+                                <button
+                                    class="btn btn-ghost btn-sm"
+                                    type="button"
+                                    data-testid=cancel_test_id
+                                    on:click=move |_| open.set(false)
+                                    disabled=move || pending.get()
+                                    autofocus
+                                >
+                                    {move || tr!("admin-cancel")}
+                                </button>
+                            </div>
                         </div>
-                    </div>
-                </section>
-            </div>
+                    </section>
+                </div>
+            </PopupModal>
         </Show>
     }
 }

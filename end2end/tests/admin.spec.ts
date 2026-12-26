@@ -462,7 +462,7 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
     await expect(deleteButton).toBeEnabled();
 
     await deleteButton.click();
-    await createdMember.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
     await expect(createdMember).not.toBeVisible();
   });
 
@@ -485,11 +485,9 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
     );
 
     await createdMember.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
     await createdMember2.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember2
-      .getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON)
-      .click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
   });
 
   test("resets member uses previously saved values", async ({ page }) => {
@@ -531,7 +529,7 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
     await expect(resetButton).toBeDisabled();
 
     await createdMember.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
   });
 
   test("save member uses saves values", async ({ page }) => {
@@ -562,7 +560,7 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
 
     await expect(saveButton).toBeDisabled();
     await createdMember.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
   });
 
   test("list of members is ordered after adding new member", async ({
@@ -585,17 +583,11 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
       .toBe(true);
 
     await createdMember1.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember1
-      .getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON)
-      .click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
     await createdMember2.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember2
-      .getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON)
-      .click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
     await createdMember3.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember3
-      .getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON)
-      .click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
   });
 
   test("list of members is ordered after renaming member", async ({ page }) => {
@@ -621,17 +613,11 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
       .toBe(true);
 
     await createdMember1.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember1
-      .getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON)
-      .click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
     await createdMember2.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember2
-      .getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON)
-      .click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
     await createdMember3.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
-    await createdMember3
-      .getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON)
-      .click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
   });
 
   test("At least one active admin must remain", async ({ page }) => {
@@ -661,8 +647,8 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
 
     await expect(adminRow.getByTestId(MEMBER_ROW_DELETE_BUTTON)).toBeHidden();
     await expect(
-      adminRow.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON),
-    ).toBeHidden();
+      page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON),
+    ).toHaveCount(0);
   });
 
   test("deleting member shows confirmation dialog", async ({ page }) => {
@@ -689,13 +675,13 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
     expect(deleteButtonBox).not.toBeNull();
     expect(cancelButtonBox).not.toBeNull();
     expect(cancelButtonBox!.y).toBe(deleteButtonBox!.y);
-    await createdMember.getByTestId(DELETE_POPUP_CANCEL_DELETE_BUTTON).click();
+    await page.getByTestId(DELETE_POPUP_CANCEL_DELETE_BUTTON).click();
     await expect(deleteDialog).toBeHidden();
     await expect(createdMember).toBeVisible();
 
     await createdMember.getByTestId(MEMBER_ROW_DELETE_BUTTON).click();
     await expect(deleteDialog).toBeVisible();
-    await createdMember.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
+    await page.getByTestId(DELETE_POPUP_CONFIRM_DELETE_BUTTON).click();
     await expect(deleteDialog).toBeHidden();
     await expect(createdMember).toBeHidden();
     await expect(page.getByTestId("admin-table-feedback")).toHaveCount(0);
@@ -720,9 +706,7 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
     categoryRow = page.locator(`[data-category-id="${categoryId}"]`);
     await expect(categoryRow).toBeVisible();
     await categoryRow.getByTestId("admin-song-category-delete").click();
-    const deleteDialog = categoryRow.getByTestId(
-      "admin-song-category-delete-dialog",
-    );
+    const deleteDialog = page.getByTestId("admin-song-category-delete-dialog");
     await expect(deleteDialog).toBeVisible();
     await expect
       .poll(async () =>
@@ -731,7 +715,7 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
       .toContain(
         `Remove “${renamedCategory}”? Songs and medleys using this category will become uncategorized.`,
       );
-    await categoryRow.getByTestId("admin-song-category-confirm-delete").click();
+    await page.getByTestId("admin-song-category-confirm-delete").click();
     await expect(deleteDialog).toBeHidden();
     await expect(categoryRow).toHaveCount(0);
   });
@@ -767,14 +751,14 @@ test.describe("Admin user logged in", { lock: "admin-members" }, () => {
     labelRow = page.locator(`[data-label-id="${labelId}"]`);
     await expect(labelRow).toBeVisible();
     await labelRow.getByTestId("admin-song-label-delete").click();
-    const deleteDialog = labelRow.getByTestId("admin-song-label-delete-dialog");
+    const deleteDialog = page.getByTestId("admin-song-label-delete-dialog");
     await expect(deleteDialog).toBeVisible();
     await expect
       .poll(async () =>
         (await deleteDialog.textContent())?.replace(/[\u2066-\u2069]/g, ""),
       )
       .toContain(`Remove “${renamedLabel}” from all songs and medleys?`);
-    await labelRow.getByTestId("admin-song-label-confirm-delete").click();
+    await page.getByTestId("admin-song-label-confirm-delete").click();
     await expect(deleteDialog).toBeHidden();
     await expect(labelRow).toHaveCount(0);
   });
