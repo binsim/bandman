@@ -290,11 +290,18 @@ test.describe("GbR finances", () => {
 
     await gotoHydrated(page, `/finance/gig/${gigId}`);
     for (const claim of await gigClaims(page.request, gigId)) {
-      await page
+      const due = payoutInput(claim.due_cents).replace(".", "[.,]");
+      const row = page
         .getByTestId("finance-claim-row")
-        .filter({ hasText: claim.name })
+        .filter({ hasText: claim.name });
+      await expect(row.getByTestId("finance-payout-due")).toHaveText(
+        new RegExp(`${due} €`),
+      );
+      await expect(row.locator("header")).not.toContainText("€");
+      await row
         .getByTestId("finance-payout-amount")
         .fill(payoutInput(claim.due_cents));
+      await expect(row.getByTestId("finance-payout-due")).toHaveCount(0);
     }
     await page.getByTestId("finance-save-payouts").click();
     await expect(

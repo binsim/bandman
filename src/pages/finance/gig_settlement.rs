@@ -82,7 +82,6 @@ fn ClaimSection(claim: GigClaim, payouts: RwSignal<Vec<(Uuid, String)>>) -> impl
         <section class="finance-person" data-testid="finance-claim-row">
             <header>
                 <h3>{claim.name}</h3>
-                <strong data-testid="finance-payout-due">{move || money(claim.due_cents)}</strong>
             </header>
             <table class="finance-statement-table">
                 <tbody>
@@ -110,6 +109,16 @@ fn ClaimSection(claim: GigClaim, payouts: RwSignal<Vec<(Uuid, String)>>) -> impl
                             <td class="finance-amount">{move || money(claim.reimbursement_cents)}</td>
                         </tr>
                     })}
+                    {move || {
+                        paid.get().trim().is_empty().then(|| {
+                            view! {
+                                <tr class="finance-statement-total">
+                                    <td>{tr!("finance-sum")}</td>
+                                    <td class="finance-amount" data-testid="finance-payout-due">{money(claim.due_cents)}</td>
+                                </tr>
+                            }
+                        })
+                    }}
                     <tr class="finance-statement-paid">
                         <td>
                             <div class="finance-payout-meta">
