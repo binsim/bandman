@@ -178,7 +178,7 @@ pub(super) async fn replace_repayments(
         .checked_sub(cost_total)
         .and_then(|value| value.checked_sub(member_take))
         .ok_or(FinanceGigError::Invalid("The fee is too large"))?;
-    if repayment_total > partner_pot {
+    if repayment_total > 0 && repayment_total > partner_pot {
         return Err(FinanceGigError::Invalid(
             "Repayments cannot be higher than the fee after costs",
         ));

@@ -1,6 +1,7 @@
 use super::api::{finance_delete_gig, finance_gig, finance_save_gig_payouts};
 use super::detail::{
-    FinanceDetailHeader, FinanceFormError, finance_route_id, spawn_finance_delete,
+    FinanceDetailHeader, FinanceFormError, finance_error_message, finance_route_id,
+    spawn_finance_delete,
 };
 use super::gig_settlement::{ClaimGroup, GbrPot};
 use super::money::{input_amount, money, parse_money, signed_money};
@@ -129,7 +130,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
         leptos::task::spawn_local(async move {
             match finance_save_gig_payouts(gig_id, drafts).await {
                 Ok(()) => version.update(|value| *value += 1),
-                Err(message) => error.set(Some(message.to_string())),
+                Err(message) => error.set(Some(finance_error_message(message))),
             }
             pending.set(false);
         });
@@ -180,6 +181,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                         })}
                     </div>
                     <div class="finance-form-actions">
+                        <FinanceFormError error/>
                         <button class="btn btn-primary" type="button" data-testid="finance-save-payouts"
                             disabled=move || pending.get()
                             on:click=save_payouts>
@@ -202,7 +204,6 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                     </section>
                 }.into_any()
             }}
-            <FinanceFormError error/>
             <ConfirmDeleteDialog
                 open=confirming
                 pending

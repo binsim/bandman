@@ -88,11 +88,16 @@ body > main .finance-gig-detail .finance-section-head {
 }
 
 .finance-edit-identity {
-  align-items: center;
+  align-items: start;
+}
+
+.finance-edit-identity .finance-field:first-child {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 .finance-detail .finance-form .finance-edit-title {
-  flex: 1 1 12rem;
+  width: 100%;
   min-width: 0;
   height: 2.5rem;
   padding: 0.35rem 0.7rem;
@@ -109,17 +114,51 @@ body > main .finance-gig-detail .finance-section-head {
   padding: 0.35rem 0.7rem;
 }
 
+.finance-field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.finance-field .form-error {
+  min-width: 0;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.finance-field.is-invalid .input,
+.finance-field.is-invalid .select {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface-raised));
+}
+
+.finance-edit-amount .finance-field {
+  width: 16rem;
+  max-width: 100%;
+}
+
+.finance-repayment-row .finance-field {
+  width: 16rem;
+  max-width: 100%;
+}
+
+.finance-edit-amount .finance-field .input,
+.finance-repayment-row .finance-field .input {
+  justify-self: end;
+}
+
 .finance-edit-amount,
 .finance-edit-paid-by {
   display: grid;
-  align-items: center;
+  align-items: start;
   gap: var(--space-3);
 }
 
 .finance-edit-amount {
-  grid-template-columns: minmax(0, 1fr) 8rem;
+  grid-template-columns: minmax(0, 1fr) auto;
 
   .input {
+    width: 8rem;
     text-align: right;
     font-variant-numeric: tabular-nums lining-nums;
   }
@@ -374,6 +413,14 @@ body > main .finance-gig-detail .finance-section-head {
 .finance-form-actions {
   justify-content: flex-end;
   padding-top: var(--space-1);
+
+  .form-error {
+    margin: 0 auto 0 0;
+  }
+}
+
+.finance-form .form-error {
+  margin: 0;
 }
 
 .finance-lists {
@@ -523,6 +570,10 @@ body > main .finance-gig-detail .finance-section-head {
   margin: 0;
 }
 
+.finance-repayment-row {
+  align-items: start;
+}
+
 .finance-lines h2 + p,
 .finance-lines h2 + .finance-line-link {
   padding-top: var(--space-1);
@@ -614,7 +665,7 @@ body > main .finance-gig-detail .finance-section-head {
 
   .finance-cost-row {
     grid-template-columns: minmax(0, 1.4fr) minmax(6.5rem, 0.7fr) minmax(8rem, 0.9fr) auto;
-    align-items: center;
+    align-items: start;
   }
 }
 
@@ -640,5 +691,17 @@ body > main .finance-gig-detail .finance-section-head {
   .finance-list header {
     flex-direction: row;
     align-items: center;
+  }
+
+  .finance-edit-amount,
+  .finance-repayment-row {
+    grid-template-columns: 1fr;
+  }
+
+  .finance-edit-amount .finance-field,
+  .finance-repayment-row .finance-field,
+  .finance-edit-amount .finance-field .input,
+  .finance-repayment-row .finance-field .input {
+    width: 100%;
   }
 }

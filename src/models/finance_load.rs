@@ -45,7 +45,7 @@ pub(super) struct RepaymentDetailRow {
 pub(super) async fn load_form_gig(
     pool: &PgPool,
     id: Uuid,
-) -> Result<(GigFormGig, Vec<Uuid>), FinanceGigError> {
+) -> Result<(GigFormGig, Vec<Uuid>, Vec<Uuid>), FinanceGigError> {
     let row = sqlx::query_as::<_, GigRow>(
         "SELECT id, name, played_on, fee_cents FROM finance_gigs WHERE id = $1",
     )
@@ -93,6 +93,11 @@ pub(super) async fn load_form_gig(
                 .collect(),
         },
         extra_ids,
+        participants
+            .iter()
+            .filter(|(_, is_partner)| *is_partner)
+            .map(|(member_id, _)| *member_id)
+            .collect(),
     ))
 }
 

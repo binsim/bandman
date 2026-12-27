@@ -115,6 +115,7 @@ pub struct GigDraft {
 pub struct GigFormData {
     pub people: Vec<FinancePerson>,
     pub open_expenses: Vec<OpenExpense>,
+    pub partner_ids: Vec<Uuid>,
     pub gig: Option<GigFormGig>,
 }
 
@@ -173,16 +174,25 @@ impl FinanceGig {
         pool: &PgPool,
         gig_id: Option<Uuid>,
     ) -> Result<GigFormData, FinanceGigError> {
-        let (gig, extra_ids) = match gig_id {
+        let (gig, extra_ids, partner_ids) = match gig_id {
             Some(id) => {
-                let (gig, extra_ids) = finance_load::load_form_gig(pool, id).await?;
-                (Some(gig), extra_ids)
+                let (gig, extra_ids, partner_ids) = finance_load::load_form_gig(pool, id).await?;
+                (Some(gig), extra_ids, Some(partner_ids))
             }
-            None => (None, Vec::new()),
+            None => (None, Vec::new(), None),
         };
+        let people = finance_load::load_people(pool, &extra_ids).await?;
+        let partner_ids = partner_ids.unwrap_or_else(|| {
+            people
+                .iter()
+                .filter(|person| person.active && person.role.can_access_finance())
+                .map(|person| person.id)
+                .collect()
+        });
         Ok(GigFormData {
-            people: finance_load::load_people(pool, &extra_ids).await?,
+            people,
             open_expenses: finance_load::load_open_expenses(pool, gig_id).await?,
+            partner_ids,
             gig,
         })
     }
@@ -872,6 +882,30 @@ mod tests {
         }];
         assert!(matches!(
             FinanceGig::save(&pool, &zero_repayment).await,
+            Err(FinanceGigError::Invalid(_))
+        ));
+
+        let mut loss = gig_draft(
+            "Verlust",
+            NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
+            Some(1_000),
+        );
+        loss.costs = vec![GigCostDraft {
+            description: "PA".into(),
+            amount_cents: 5_000,
+            paid_by: None,
+        }];
+        FinanceGig::save(&pool, &loss).await.unwrap();
+
+        let mut loss_with_repayment = loss.clone();
+        loss_with_repayment.id = None;
+        loss_with_repayment.name = "Verlust mit Rückzahlung".into();
+        loss_with_repayment.repayments = vec![GigRepaymentDraft {
+            expense_id,
+            amount_cents: 100,
+        }];
+        assert!(matches!(
+            FinanceGig::save(&pool, &loss_with_repayment).await,
             Err(FinanceGigError::Invalid(_))
         ));
 

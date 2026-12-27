@@ -14,11 +14,61 @@ fn gig_status_label(key: &str) -> String {
 }
 
 pub fn finance_fetch_view(error: ServerFnError) -> AnyView {
-    let message = error.to_string();
-    if message.contains("not found") {
+    let message = finance_error_message(error);
+    if message.contains("not found") || message.contains("nicht gefunden") {
         view! { <FinanceNotFound/> }.into_any()
     } else {
         view! { <p class="form-error" role="alert">{message}</p> }.into_any()
+    }
+}
+
+pub fn finance_error_message(error: ServerFnError) -> String {
+    localize_finance_error(strip_server_error(&error.to_string()))
+}
+
+pub fn strip_server_error(message: &str) -> &str {
+    message
+        .strip_prefix("error running server function: ")
+        .unwrap_or(message)
+}
+
+pub fn localize_finance_error(message: &str) -> String {
+    match message {
+        "Enter a name with 1 to 80 characters" => tr!("finance-error-name"),
+        "Enter a description with 1 to 80 characters" => tr!("finance-error-description"),
+        "The fee cannot be negative" => tr!("finance-error-fee-negative"),
+        "Enter the fee before recording repayments" => tr!("finance-repayment-needs-fee"),
+        "Each member can be added only once" => tr!("finance-error-member-once"),
+        "Enter a cost greater than zero" => tr!("finance-error-cost-positive"),
+        "Enter a repayment greater than zero" => tr!("finance-error-repayment-positive"),
+        "Enter the fee before recording payouts" => tr!("finance-error-payout-needs-fee"),
+        "The paid amount cannot be negative" => tr!("finance-error-payout-negative"),
+        "Each person can have only one paid amount" => tr!("finance-error-payout-once"),
+        "Choose a person from this gig settlement" => tr!("finance-error-payout-person"),
+        "A gig needs at least one GbR partner" => tr!("finance-error-need-partner"),
+        "Choose valid members for this gig" => tr!("finance-error-members"),
+        "Each expense can be repaid only once per gig" => tr!("finance-error-repayment-once"),
+        "The fee is too large" => tr!("finance-error-fee-large"),
+        "Repayments cannot be higher than the fee after costs" => {
+            tr!("finance-error-repayment-over-fee")
+        }
+        "Choose an existing expense" => tr!("finance-error-expense-missing"),
+        "A repayment cannot be higher than the open amount" => {
+            tr!("finance-error-repayment-over-open")
+        }
+        "The fee cannot be removed after payouts are saved" => tr!("finance-error-fee-locked"),
+        "Choose who paid this cost" => tr!("finance-error-cost-payer"),
+        "Enter an amount greater than zero" => tr!("finance-error-amount-positive"),
+        "The payer cannot change after a repayment" => tr!("finance-error-payer-locked"),
+        "The amount cannot be lower than the repayments already made" => {
+            tr!("finance-error-amount-below-repaid")
+        }
+        "Choose who paid this expense" => tr!("finance-error-expense-payer"),
+        "This expense already has repayments and cannot be deleted" => {
+            tr!("finance-delete-locked")
+        }
+        "Gig not found" | "Expense not found" => tr!("finance-not-found"),
+        other => other.to_string(),
     }
 }
 
@@ -44,7 +94,7 @@ pub fn spawn_finance_delete<N, F, Fut>(
     leptos::task::spawn_local(async move {
         match delete().await {
             Ok(()) => navigate("/finance", Default::default()),
-            Err(message) => error.set(Some(message.to_string())),
+            Err(message) => error.set(Some(finance_error_message(message))),
         }
         pending.set(false);
     });
@@ -63,6 +113,24 @@ pub fn FinanceFormError(error: RwSignal<Option<String>>) -> impl IntoView {
         <Show when=move || error.get().is_some()>
             <p class="form-error" role="alert" data-testid="finance-error">{move || error.get().unwrap_or_default()}</p>
         </Show>
+    }
+}
+
+#[component]
+pub fn FinanceField(
+    #[prop(into)] error: Signal<Option<String>>,
+    #[prop(optional)] children: Option<Children>,
+) -> impl IntoView {
+    let invalid = move || error.get().is_some();
+    view! {
+        <div class="finance-field" class:is-invalid=invalid>
+            {children.map(|children| children())}
+            <Show when=invalid>
+                <p class="form-error" role="alert" data-testid="finance-error">
+                    {move || error.get().unwrap_or_default()}
+                </p>
+            </Show>
+        </div>
     }
 }
 
