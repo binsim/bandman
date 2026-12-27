@@ -165,7 +165,7 @@ fn GigRow(gig: FinanceGigRow) -> impl IntoView {
                     <span class="finance-income">{move || signed_money(fee_cents)}</span>
                 })}
                 {(gig.deduction_cents > 0).then(|| view! {
-                    <span class="muted finance-gig-deduction">
+                    <span class="muted finance-row-note">
                         <span>{move || tr!("finance-gig-deductions")}</span>
                         {move || signed_money(-gig.deduction_cents)}
                     </span>
@@ -183,13 +183,24 @@ fn ExpenseRow(expense: FinanceExpenseRow) -> impl IntoView {
             <span>
                 <strong>{expense.description}</strong>
                 <span class="muted">{move || format_date(expense.date)}</span>
-                {(expense.open_cents > 0).then(|| view! {
-                    <span class="finance-hint" data-testid="finance-open-hint">
-                        {move || tr!("finance-open-amount", {"amount" => money(expense.open_cents)})}
-                    </span>
-                })}
             </span>
-            <span class="finance-amounts">{move || signed_money(-expense.amount_cents)}</span>
+            <span class="finance-amounts">
+                <span>{move || signed_money(-expense.amount_cents)}</span>
+                {if expense.open_cents > 0 {
+                    view! {
+                        <span class="finance-hint finance-row-note" data-testid="finance-open-hint">
+                            <span>{move || tr!("finance-open")}</span>
+                            {move || money(expense.open_cents)}
+                        </span>
+                    }.into_any()
+                } else {
+                    view! {
+                        <span class="finance-settled" data-testid="finance-repaid-hint">
+                            {move || tr!("finance-repaid")}
+                        </span>
+                    }.into_any()
+                }}
+            </span>
         </A>
     }
 }

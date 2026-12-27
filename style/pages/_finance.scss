@@ -214,9 +214,12 @@ body > main .finance-gig-detail .finance-section-head {
   }
 
   .finance-amount {
-    width: 7.5rem;
     padding-left: var(--space-3);
     text-align: right;
+  }
+
+  .finance-amount {
+    width: 7.5rem;
     white-space: nowrap;
   }
 
@@ -296,6 +299,20 @@ body > main .finance-gig-detail .finance-section-head {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+.finance-detail-header {
+  align-items: start;
+}
+
+.finance-detail-header > div:first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.finance-detail-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
 }
 
 .finance-header-title {
@@ -482,7 +499,7 @@ body > main .finance-gig-detail .finance-section-head {
   text-align: right;
 }
 
-.finance-gig-deduction {
+.finance-row-note {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
@@ -495,7 +512,6 @@ body > main .finance-gig-detail .finance-section-head {
 }
 
 .finance-form,
-.finance-lines,
 .finance-costs,
 .finance-repayments {
   display: grid;
@@ -536,8 +552,7 @@ body > main .finance-gig-detail .finance-section-head {
 }
 
 .finance-cost-row,
-.finance-repayment-row,
-.finance-lines p {
+.finance-repayment-row {
   display: grid;
   gap: var(--space-2);
 }
@@ -565,67 +580,10 @@ body > main .finance-gig-detail .finance-section-head {
   width: 7rem;
 }
 
-.finance-lines p,
-.finance-line-link,
 .finance-repayment-row {
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  margin: 0;
-}
-
-.finance-repayment-row {
   align-items: start;
-}
-
-.finance-lines h2 + p,
-.finance-lines h2 + .finance-line-link {
-  padding-top: var(--space-1);
-}
-
-.finance-lines p > span,
-.finance-line-link > span {
-  display: grid;
-  gap: 0.15rem;
-}
-
-.finance-line-link {
-  display: grid;
-  color: inherit;
-  text-decoration: none;
-
-  &:hover strong,
-  &:focus-visible strong {
-    color: var(--color-accent);
-  }
-}
-
-.finance-expense-summary {
-  display: grid;
-  gap: var(--space-3);
-
-  p {
-    margin: 0;
-  }
-}
-
-.finance-paid-by {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.finance-progress {
-  width: 100%;
-  height: 0.5rem;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--color-bg-accent);
-
-  span {
-    display: block;
-    height: 100%;
-    background: var(--color-accent);
-  }
+  margin: 0;
 }
 
 .finance-settled {

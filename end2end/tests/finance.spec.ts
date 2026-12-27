@@ -191,6 +191,33 @@ test.describe("GbR finances", () => {
         .filter({ hasText: gigName })
         .getByTestId("finance-unpaid-hint"),
     ).toBeVisible();
+
+    const repaidName = entryName("expense repaid", createdNames);
+    const repaidId = await createExpense(page.request, {
+      description: repaidName,
+      amount_cents: REPAYMENT_CENTS,
+      spent_on: today(),
+      paid_by: await currentMemberId(page.request),
+    });
+    await createGig(page.request, {
+      name: entryName("gig repaid", createdNames),
+      played_on: today(),
+      fee_cents: GIG_FEE_CENTS,
+      repayments: [{ expense_id: repaidId, amount_cents: REPAYMENT_CENTS }],
+    });
+    await gotoHydrated(page, "/finance");
+    await expect(
+      page
+        .getByTestId("finance-expense-row")
+        .filter({ hasText: repaidName })
+        .getByTestId("finance-repaid-hint"),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByTestId("finance-expense-row")
+        .filter({ hasText: repaidName })
+        .getByTestId("finance-open-hint"),
+    ).toHaveCount(0);
   });
 
   test("participant edits a gig and records costs", async ({ page }) => {
@@ -318,13 +345,31 @@ test.describe("GbR finances", () => {
     ).toContainText(/50[.,]00 €/);
 
     await gotoHydrated(page, `/finance/expense/${expenseId}`);
-    await expect(page.getByTestId("finance-progress-text")).toContainText(
-      /30[.,]00 €/,
+    await expect(page.getByTestId("finance-expense-payer")).toContainText(
+      /Bezahlt von|Paid by/,
     );
-    await expect(page.getByTestId("finance-progress-text")).toContainText(
-      /80[.,]00 €/,
+    await expect(
+      page
+        .getByTestId("finance-expense-summary")
+        .getByText(/Bezahlt von|Paid by/),
+    ).toHaveCount(0);
+    await expect(
+      page
+        .getByTestId("finance-expense-summary")
+        .getByTestId("finance-repayment-row")
+        .filter({ hasText: gigName }),
+    ).toContainText(/30[.,]00 €/);
+    await expect(page.getByTestId("finance-open-hint")).toContainText(
+      /50[.,]00 €/,
     );
-    await expect(page.getByTestId("finance-delete-expense")).toBeDisabled();
+    await expect(page.getByTestId("finance-delete-expense")).toBeEnabled();
+    await page.getByTestId("finance-delete-expense").click();
+    await page.getByTestId("finance-confirm-delete").click();
+    await expect(page.getByTestId("finance-delete-dialog")).toContainText(
+      /Rückzahlungen entfernt|repayments are removed/,
+    );
+    await page.getByTestId("finance-cancel-delete").click();
+    await expect(page.getByTestId("finance-expense-detail")).toBeVisible();
   });
 
   test("participant deletes a gig from the detail page", async ({ page }) => {
@@ -616,6 +661,7 @@ test.describe("GbR finances", () => {
 
     await gotoHydrated(page, `/finance/expense/${expenseId}/edit`);
     await expect(page.getByTestId("finance-expense-paid-by")).toBeDisabled();
+    await expect(page.getByTestId("finance-payer-locked")).toBeVisible();
   });
 
   test("partial payouts stay open and carry to the next gig", async ({

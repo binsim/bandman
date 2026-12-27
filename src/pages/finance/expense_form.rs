@@ -249,6 +249,9 @@ fn ExpenseForm(data: ExpenseFormData, current_member: Member) -> impl IntoView {
                         }).collect_view()}
                     </select>
                 </label>
+                {payer_locked.then(|| view! {
+                    <p class="muted" data-testid="finance-payer-locked">{move || tr!("finance-error-payer-locked")}</p>
+                })}
             </section>
             <div class="finance-form-actions">
                 <FinanceField error=Signal::derive(move || {

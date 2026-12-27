@@ -148,10 +148,10 @@ pub fn FinanceDetailHeader(
     edit_href: String,
     edit_test_id: &'static str,
     delete_test_id: &'static str,
-    delete_disabled: bool,
     on_delete: Callback<()>,
     #[prop(optional)] status_key: Option<&'static str>,
     #[prop(optional)] status_class: &'static str,
+    #[prop(optional)] payer_name: Option<String>,
 ) -> impl IntoView {
     view! {
         <FinanceBackLink href="/finance".to_string()/>
@@ -160,9 +160,17 @@ pub fn FinanceDetailHeader(
                 <h1>{title}</h1>
                 <p class="muted">
                     {move || format_date(date)}
+                    {payer_name.map(|name| view! {
+                        " · "
+                        <span data-testid="finance-expense-payer">
+                            {move || tr!("finance-paid-by-name", {"name" => name.clone()})}
+                        </span>
+                    })}
                     {status_key.map(|key| view! {
                         " · "
-                        <span class=status_class data-testid="finance-gig-status">{move || gig_status_label(key)}</span>
+                        <span class=status_class data-testid="finance-gig-status">
+                            {move || gig_status_label(key)}
+                        </span>
                     })}
                 </p>
             </div>
@@ -171,7 +179,6 @@ pub fn FinanceDetailHeader(
                     {move || tr!("finance-edit")}
                 </a>
                 <button class="btn btn-ghost btn-danger" type="button" data-testid=delete_test_id
-                    disabled=delete_disabled
                     on:click=move |_| on_delete.run(())>
                     {move || tr!("finance-delete")}
                 </button>

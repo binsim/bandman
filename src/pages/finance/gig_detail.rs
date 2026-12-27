@@ -144,7 +144,6 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                 edit_href=format!("/finance/gig/{gig_id}/edit")
                 edit_test_id="finance-edit-gig"
                 delete_test_id="finance-delete-gig"
-                delete_disabled=false
                 status_key=status_key
                 status_class=status_class
                 on_delete=Callback::new(move |_| confirming.set(true))

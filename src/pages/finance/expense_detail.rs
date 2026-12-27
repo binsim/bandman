@@ -1,8 +1,6 @@
 use super::api::{finance_delete_expense, finance_expense};
-use super::detail::{
-    FinanceDetailHeader, FinanceFormError, finance_route_id, spawn_finance_delete,
-};
-use super::money::{format_date, money};
+use super::detail::{FinanceDetailHeader, finance_route_id, spawn_finance_delete};
+use super::money::{format_date, money, signed_money};
 use crate::components::confirm_dialog::ConfirmDeleteDialog;
 use crate::models::ExpenseDetail;
 use leptos::prelude::*;
@@ -47,14 +45,8 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     let expense_id = detail.id;
-    let repaid = detail.repaid_cents;
     let open = detail.amount_cents - detail.repaid_cents;
-    let delete_locked = repaid > 0;
-    let progress = if detail.amount_cents <= 0 {
-        0.0
-    } else {
-        repaid as f64 * 100.0 / detail.amount_cents as f64
-    };
+    let payer_name = detail.paid_by_name.clone();
     let navigate = use_navigate();
     let delete = Callback::new({
         let navigate = navigate.clone();
@@ -73,55 +65,43 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
                 edit_href=format!("/finance/expense/{expense_id}/edit")
                 edit_test_id="finance-edit-expense"
                 delete_test_id="finance-delete-expense"
-                delete_disabled=delete_locked
-                on_delete=Callback::new(move |_| confirming.set(true))
+                payer_name=payer_name
+                on_delete=Callback::new(move |_| {
+                    error.set(None);
+                    confirming.set(true);
+                })
             />
-            <section class="card finance-expense-summary">
-                <p class="muted">{move || tr!("finance-amount")}</p>
-                <p class="finance-result">{move || money(detail.amount_cents)}</p>
-                <p class="finance-paid-by">
-                    <span class="muted">{move || tr!("finance-paid-by")}</span>
-                    <strong>{detail.paid_by_name.clone()}</strong>
-                </p>
-                <div
-                    class="finance-progress"
-                    role="progressbar"
-                    aria-valuemin="0"
-                    aria-valuemax=detail.amount_cents
-                    aria-valuenow=repaid
-                >
-                    <span style=format!("width: {progress}%")></span>
-                </div>
-                <p class="muted" data-testid="finance-progress-text">{move || tr!("finance-progress", {"repaid" => money(repaid), "amount" => money(detail.amount_cents)})}</p>
-                {if open > 0 {
-                    view! { <p class="finance-hint" data-testid="finance-open-hint">{move || tr!("finance-open-amount", {"amount" => money(open)})}</p> }.into_any()
-                } else {
-                    view! { <p class="finance-settled">{move || tr!("finance-fully-repaid")}</p> }.into_any()
-                }}
-                {delete_locked.then(|| view! {
-                    <p class="muted">{move || tr!("finance-delete-locked")}</p>
-                })}
+            <section class="card finance-statement" data-testid="finance-expense-summary">
+                <table class="finance-statement-table">
+                    <tbody>
+                        <tr>
+                            <td>{move || tr!("finance-amount")}</td>
+                            <td class="finance-amount">{move || money(detail.amount_cents)}</td>
+                        </tr>
+                        {detail.repayments.into_iter().map(|item| {
+                            let href = format!("/finance/gig/{}", item.gig_id);
+                            view! {
+                                <tr data-testid="finance-repayment-row">
+                                    <td>
+                                        <A href=href attr:class="finance-statement-link finance-statement-party">
+                                            <strong>{item.gig_name}</strong>
+                                            {" "}
+                                            <span class="muted">{move || format_date(item.played_on)}</span>
+                                        </A>
+                                    </td>
+                                    <td class="finance-amount">{move || signed_money(-item.amount_cents)}</td>
+                                </tr>
+                            }
+                        }).collect_view()}
+                    </tbody>
+                    <tfoot>
+                        <tr class="finance-statement-total">
+                            <td>{move || tr!("finance-open")}</td>
+                            <td class="finance-amount" data-testid="finance-open-hint">{move || money(open)}</td>
+                        </tr>
+                    </tfoot>
+                </table>
             </section>
-            <section class="card finance-lines">
-                <h2>{move || tr!("finance-repayments")}</h2>
-                {if detail.repayments.is_empty() {
-                    view! { <p class="muted">{move || tr!("finance-no-repayments")}</p> }.into_any()
-                } else {
-                    detail.repayments.into_iter().map(|item| {
-                        let href = format!("/finance/gig/{}", item.gig_id);
-                        view! {
-                            <A href=href attr:class="finance-line-link">
-                                <span>
-                                    <strong>{item.gig_name}</strong>
-                                    <span class="muted">{move || format_date(item.played_on)}</span>
-                                </span>
-                                <strong>{move || money(item.amount_cents)}</strong>
-                            </A>
-                        }
-                    }).collect_view().into_any()
-                }}
-            </section>
-            <FinanceFormError error/>
             <ConfirmDeleteDialog
                 open=confirming
                 pending
