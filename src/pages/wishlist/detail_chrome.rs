@@ -2,7 +2,7 @@ use crate::components::layout::PopupModal;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
-pub(super) fn member_initial(name: &str) -> String {
+pub(crate) fn member_initial(name: &str) -> String {
     name.chars()
         .next()
         .unwrap_or('B')
@@ -11,7 +11,7 @@ pub(super) fn member_initial(name: &str) -> String {
 }
 
 #[component]
-pub(super) fn WishlistDiscussionPanel(initial: String) -> impl IntoView {
+pub(crate) fn WishlistDiscussionPanel(initial: String) -> impl IntoView {
     view! {
         <div class="wishlist-issue-timeline-row">
             <span class="wishlist-issue-avatar wishlist-issue-timeline-avatar" aria-hidden="true">
@@ -30,7 +30,7 @@ pub(super) fn WishlistDiscussionPanel(initial: String) -> impl IntoView {
 }
 
 #[component]
-pub(super) fn WishlistPdfPanel() -> impl IntoView {
+pub(crate) fn WishlistPdfPanel() -> impl IntoView {
     view! {
         <section class="wishlist-issue-sidebar-section wishlist-pdf-panel" data-testid="wishlist-pdf-panel">
             <header>
@@ -92,7 +92,7 @@ pub(super) fn MoveToProgramButton(
 }
 
 #[component]
-pub(super) fn ConfirmDeleteDialog(
+pub(crate) fn ConfirmDeleteDialog(
     popup_test_id: &'static str,
     dialog_test_id: &'static str,
     title: Signal<String>,

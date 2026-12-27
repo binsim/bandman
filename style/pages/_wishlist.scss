@@ -1964,7 +1964,8 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
     order: 5;
     margin-top: var(--space-3);
   }
-  .wishlist-create-medley-from-song { order: 6; }
+  .wishlist-create-medley-from-song,
+  .plan-special-note-panel { order: 6; }
   .wishlist-pdf-panel { order: 7; }
   .wishlist-program-panel { order: 8; }
   .wishlist-delete-panel { order: 9; }
@@ -2004,6 +2005,28 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
 
   .wishlist-issue-sidebar-section {
     padding: var(--space-2) 0;
+  }
+
+  .wishlist-issue-layout .wishlist-song-category-panel,
+  .wishlist-issue-layout:not(:has(.wishlist-song-category-panel))
+    .wishlist-song-labels-panel,
+  .wishlist-issue-layout:not(:has(.wishlist-song-category-panel)):not(
+      :has(.wishlist-song-labels-panel)
+    )
+    .wishlist-song-information-panel {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .wishlist-issue-layout:has(.wishlist-song-labels-panel)
+    .wishlist-song-information-panel {
+    border-top: 1px solid var(--color-border);
+  }
+
+  .wishlist-issue-layout:not(:has([data-testid="wishlist-reviews-panel"]))
+    .wishlist-issue-timeline-row {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-border);
   }
 
   .wishlist-icon-button,

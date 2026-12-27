@@ -124,7 +124,15 @@ pub(crate) fn animate_reorder(
 ) {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {
-        if previous.is_empty() || prefers_reduced_motion() {
+        if previous.is_empty() {
+            return;
+        }
+        if prefers_reduced_motion() {
+            for (item_id, _) in previous {
+                if let Some(item) = find_item(item_attr, &item_id) {
+                    let _ = item.remove_attribute("style");
+                }
+            }
             return;
         }
         let generation = reorder_generation();

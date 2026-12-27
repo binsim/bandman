@@ -179,6 +179,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             program_position: None,
             round_id: None,
+            plan_only: false,
         }
     }
 

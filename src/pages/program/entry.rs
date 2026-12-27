@@ -1,9 +1,10 @@
 use super::{
-    category::ProgramEntryView,
+    category::{ProgramEntryView, program_detail_href},
     drag::{ProgramDrag, ProgramDragKind, entry_key, start_entry_drag},
     layout::{can_move_entry, category_rounds, entry_category, entry_round_id, item_matches_entry},
     listing::{PlaceTarget, ProgramEntryActions},
 };
+use crate::pages::pointer_drag::click_target_is_interactive;
 use crate::{
     components::{
         icons::{ChevronDownIcon, ChevronUpIcon, MoveIcon, PlusIcon},
@@ -13,6 +14,7 @@ use crate::{
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
+use leptos_router::hooks::use_navigate;
 
 /// A program entry: one song or a medley, with mobile buttons for order and placement.
 #[component]
@@ -38,6 +40,8 @@ pub(super) fn ProgramEntryRow(
     };
     let round_id = move || entry_round_id(&items.get(), entry);
     let can_move = move |delta: i32| can_move_entry(&items.get(), &rounds.get(), entry, delta);
+    let navigate = use_navigate();
+    let href = program_detail_href(entry);
 
     view! {
         <div
@@ -53,6 +57,14 @@ pub(super) fn ProgramEntryRow(
                 start_entry_drag(drag, entry, category_id, &event)
             }
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
+            on:click={
+                let href = href.clone();
+                move |event: leptos::ev::MouseEvent| {
+                    if !click_target_is_interactive(&event) {
+                        navigate(&href, Default::default());
+                    }
+                }
+            }
         >
             <ProgramEntryView entry songs/>
             <div class="program-entry-actions">

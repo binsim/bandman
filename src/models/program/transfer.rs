@@ -25,7 +25,9 @@ pub async fn move_song(pool: &PgPool, item_id: Uuid) -> Result<(), ProgramError>
     }
 
     let position = next_unassigned_position(&mut transaction, song.1).await?;
-    sqlx::query("UPDATE wishlist_items SET program_position = $1, round_id = NULL WHERE id = $2")
+    sqlx::query(
+        "UPDATE wishlist_items SET program_position = $1, round_id = NULL, plan_only = FALSE WHERE id = $2",
+    )
         .bind(position)
         .bind(item_id)
         .execute(&mut *transaction)

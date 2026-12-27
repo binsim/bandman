@@ -45,13 +45,13 @@ export function medleySongTitleFor(role: WishlistRole, index: number): string {
 }
 
 export const testSongTitlePattern =
-  /^(?:Heavy Cross .+|Medley Song (?:Member|Participant|Admin) .+|TestSong (?:Member|Participant|Admin) .+|Metadata song (?:Member|Participant|Admin) .+|Column song (?:Member|Participant|Admin) .+|Existing category song (?:Member|Participant|Admin) .+|Editable metadata (?:Member|Participant|Admin) .+|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) .+|Medley source (?:Member|Participant|Admin) .+|Medley addition (?:Member|Participant|Admin) .+|Uncategorized group (?:Member|Participant|Admin) .+|Dummy Title (?:Member|Participant|Admin) .+|Detail title (?:Member|Participant|Admin) .+|Detail info (?:Member|Participant|Admin) .+|Detail field (?:Member|Participant|Admin) .+|Detail feedback (?:Member|Participant|Admin) .+|Detail delete (?:Member|Participant|Admin) .+|Detail category (?:Member|Participant|Admin) .+|Medley candidate (?:Member|Participant|Admin) .+|Medley edit candidate (?:Member|Participant|Admin) .+|Detail viewport .+|Move menu .+|Drag move .+|Mobile drag .+|Medley created song (?:Member|Participant|Admin) .+|Program song (?:mobile |layout )?\d{13}b?|Program medley [AB] (?:layout )?\d{13})$/;
+  /^(?:Heavy Cross .+|Medley Song (?:Member|Participant|Admin) .+|TestSong (?:Member|Participant|Admin) .+|Metadata song (?:Member|Participant|Admin) .+|Column song (?:Member|Participant|Admin) .+|Existing category song (?:Member|Participant|Admin) .+|Editable metadata (?:Member|Participant|Admin) .+|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) .+|Medley source (?:Member|Participant|Admin) .+|Medley addition (?:Member|Participant|Admin) .+|Uncategorized group (?:Member|Participant|Admin) .+|Dummy Title (?:Member|Participant|Admin) .+|Detail title (?:Member|Participant|Admin) .+|Detail info (?:Member|Participant|Admin) .+|Detail field (?:Member|Participant|Admin) .+|Detail feedback (?:Member|Participant|Admin) .+|Detail delete (?:Member|Participant|Admin) .+|Detail category (?:Member|Participant|Admin) .+|Medley candidate (?:Member|Participant|Admin) .+|Medley edit candidate (?:Member|Participant|Admin) .+|Detail viewport .+|Move menu .+|Drag move .+|Mobile drag .+|Medley created song (?:Member|Participant|Admin) .+|Program song (?:mobile |layout |link |link edited )?\d{13}b?|Program medley [AB] (?:layout |link )?\d{13}|Plan song .+\d{13}b?|Plan special .+\d{13}|Plan medley [AB] \d{13})$/;
 
 export const testMedleyNamePattern =
-  /^(?:(?:Test Medley|Edit Medley|Details medley) (?:Member|Participant|Admin) .+|A medley title that should wrap safely within its column .+|Program medley (?:layout )?\d{13})$/;
+  /^(?:(?:Test Medley|Edit Medley|Details medley) (?:Member|Participant|Admin) .+|A medley title that should wrap safely within its column .+|Program medley (?:layout |link )?\d{13}|Plan medley (?:link )?\d{13})$/;
 
 const testCategoryNamePattern =
-  /^(?:Party (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|Party \d{13}|Program (?:mobile |layout |columns )?\d{13})$/;
+  /^(?:Party (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|Party \d{13}|Program (?:mobile |layout |columns |link )?\d{13}|Plan (?:link )?\d{13})$/;
 
 const testLabelNamePattern =
   /^(?:(?:Short|Zed) (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|(?:Short|Two guitars) \d{13})$/;
@@ -234,9 +234,10 @@ async function listCleanupData(request: APIRequestContext): Promise<{
   categories: { id: string; name: string }[];
   labels: { id: string; name: string }[];
 }> {
-  const [wishlistResponse, programResponse] = await Promise.all([
+  const [wishlistResponse, programResponse, planResponse] = await Promise.all([
     request.post("/api/wishlist_list"),
     request.post("/api/program_list"),
+    request.post("/api/plan_list"),
   ]);
   if (!wishlistResponse.ok()) {
     throw new Error(
@@ -246,6 +247,11 @@ async function listCleanupData(request: APIRequestContext): Promise<{
   if (!programResponse.ok()) {
     throw new Error(
       `Could not list program for cleanup: ${await programResponse.text()}`,
+    );
+  }
+  if (!planResponse.ok()) {
+    throw new Error(
+      `Could not list plan for cleanup: ${await planResponse.text()}`,
     );
   }
   const wishlist = (await wishlistResponse.json()) as {
@@ -259,8 +265,15 @@ async function listCleanupData(request: APIRequestContext): Promise<{
     items: CleanupSong[];
     rounds: { id: string; category_id: string | null }[];
   };
+  const plan = (await planResponse.json()) as {
+    wishlist: Array<CleanupSong & { plan_only: boolean }>;
+  };
   const songs = new Map<string, CleanupSong>();
-  for (const item of [...wishlist.items, ...program.items]) {
+  for (const item of [
+    ...wishlist.items,
+    ...program.items,
+    ...plan.wishlist.filter((song) => song.plan_only),
+  ]) {
     songs.set(item.id, item);
   }
   return {

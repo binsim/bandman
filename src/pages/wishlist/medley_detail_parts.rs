@@ -141,6 +141,7 @@ pub(super) fn MedleySongEntry(
     items: RwSignal<Vec<WishlistItem>>,
     current_member: Member,
     on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
+    in_program: bool,
 ) -> impl IntoView {
     let song_id = item.id;
     let song = RwSignal::new(item);
@@ -183,12 +184,14 @@ pub(super) fn MedleySongEntry(
                 on_updated=on_info_updated
                 compact=true
             />
-            <WishlistFeedbackControl
-                item=song
-                current_member
-                on_feedback_changed
-                expandable=true
-            />
+            <Show when=move || !in_program>
+                <WishlistFeedbackControl
+                    item=song
+                    current_member=current_member.clone()
+                    on_feedback_changed
+                    expandable=true
+                />
+            </Show>
         </li>
     }
 }

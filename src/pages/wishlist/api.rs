@@ -7,11 +7,25 @@ use leptos::prelude::*;
 
 #[server(WishlistList, "/api")]
 pub(super) async fn wishlist_list() -> Result<WishlistData, ServerFnError> {
+    wishlist_data(false).await
+}
+
+/// Wishlist and program songs, so detail pages can open entries from either board.
+#[server(WishlistDetailList, "/api")]
+pub(super) async fn wishlist_detail_list() -> Result<WishlistData, ServerFnError> {
+    wishlist_data(true).await
+}
+
+#[cfg(feature = "ssr")]
+async fn wishlist_data(include_program: bool) -> Result<WishlistData, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
-    let items = WishlistItem::list(&pool)
-        .await
-        .map_err(|error| ServerFnError::new(error.to_string()))?;
+    let items = if include_program {
+        WishlistItem::list_all(&pool).await
+    } else {
+        WishlistItem::list(&pool).await
+    }
+    .map_err(|error| ServerFnError::new(error.to_string()))?;
     let categories = SongCategory::list(&pool)
         .await
         .map_err(|error| ServerFnError::new(error.to_string()))?;

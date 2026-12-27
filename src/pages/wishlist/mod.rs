@@ -2,7 +2,7 @@ mod add_dialog;
 mod api;
 pub(crate) mod cards;
 mod detail;
-mod detail_chrome;
+pub(crate) mod detail_chrome;
 mod grouping;
 mod labels_panel;
 mod listing;

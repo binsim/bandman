@@ -32,6 +32,7 @@ pub(super) fn WishlistMedleyDetail(
     id: uuid::Uuid,
     items: RwSignal<Vec<WishlistItem>>,
     member: Member,
+    in_program: bool,
 ) -> impl IntoView {
     let songs = Memo::new(move |_| medley_songs(&items.get(), id));
     let medley_name = Memo::new(move |_| {
@@ -86,9 +87,14 @@ pub(super) fn WishlistMedleyDetail(
             move_pending.set(true);
             move_error.set(None);
             let navigate = navigate.clone();
+            let return_to = if super::detail::detail_query() == "?from=plan" {
+                "/plan".to_string()
+            } else {
+                "/".to_string()
+            };
             leptos::task::spawn_local(async move {
                 match wishlist_move_medley_to_program(id).await {
-                    Ok(()) => navigate("/", Default::default()),
+                    Ok(()) => navigate(&return_to, Default::default()),
                     Err(message) => move_error.set(Some(message.to_string())),
                 }
                 move_pending.set(false);
@@ -104,9 +110,10 @@ pub(super) fn WishlistMedleyDetail(
             pending.set(true);
             error.set(None);
             let navigate = navigate.clone();
+            let return_to = super::detail::detail_return().0;
             leptos::task::spawn_local(async move {
                 match wishlist_disband_medley(id).await {
-                    Ok(()) => navigate("/wishlist", Default::default()),
+                    Ok(()) => navigate(&return_to, Default::default()),
                     Err(message) => error.set(Some(message.to_string())),
                 }
                 pending.set(false);
@@ -115,7 +122,7 @@ pub(super) fn WishlistMedleyDetail(
     });
 
     view! {
-        <a class="wishlist-detail-back" href="/wishlist">{move || tr!("wishlist-back-to-board")}</a>
+        <a class="wishlist-detail-back" href=super::detail::detail_return().0 data-testid="wishlist-detail-back">{super::detail::detail_return().1}</a>
         <Show when=move || error.get().is_some()>
             <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>
@@ -145,12 +152,14 @@ pub(super) fn WishlistMedleyDetail(
                         <section class="wishlist-issue-comment wishlist-medley-songs-panel" data-testid="wishlist-medley">
                             <header class="wishlist-issue-comment-header">
                                 <strong>{move || tr!("wishlist-medley-songs-title")}</strong>
-                                <EditIconButton
-                                    label=Signal::derive(move || tr!("wishlist-medley-edit"))
-                                    test_id="medley-edit-button"
-                                    disabled=pending.into()
-                                    on_click=Callback::new(move |_| editing_songs.set(true))
-                                />
+                                <Show when=move || !in_program>
+                                    <EditIconButton
+                                        label=Signal::derive(move || tr!("wishlist-medley-edit"))
+                                        test_id="medley-edit-button"
+                                        disabled=pending.into()
+                                        on_click=Callback::new(move |_| editing_songs.set(true))
+                                    />
+                                </Show>
                             </header>
                             <div class="wishlist-issue-comment-body">
                                 <ol class="wishlist-medley-songs">
@@ -164,6 +173,7 @@ pub(super) fn WishlistMedleyDetail(
                                                     items
                                                     current_member=member_store.get_value()
                                                     on_feedback_changed
+                                                    in_program
                                                 />
                                             }
                                         }
@@ -184,17 +194,21 @@ pub(super) fn WishlistMedleyDetail(
                 <WishlistDiscussionPanel initial=discussion_initial.clone()/>
             </div>
             <aside class="wishlist-issue-sidebar">
-                <MedleyCategoryField items medley_id=id pending/>
+                <Show when=move || !in_program>
+                    <MedleyCategoryField items medley_id=id pending/>
+                </Show>
                 <MedleyLabelsPanel items medley_id=id pending/>
                 <WishlistPdfPanel />
-                <MoveToProgramButton
-                    name=Signal::derive(move || medley_name.get())
-                    is_medley=true
-                    on_confirm=move_to_program
-                    pending=move_pending
-                    error=move_error
-                />
-                <Show when=move || can_edit>
+                <Show when=move || !in_program>
+                    <MoveToProgramButton
+                        name=Signal::derive(move || medley_name.get())
+                        is_medley=true
+                        on_confirm=move_to_program
+                        pending=move_pending
+                        error=move_error
+                    />
+                </Show>
+                <Show when=move || can_edit && !in_program>
                     <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
                         <button
                             class="btn btn-ghost btn-danger btn-sm wishlist-delete-button"

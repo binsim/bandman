@@ -58,22 +58,30 @@ pub(super) fn ProgramCategory(
     }
 }
 
-/// Read-only song or medley card, using the same layout as the wishlist.
+pub(super) fn program_detail_href(entry: ProgramEntryRef) -> String {
+    match entry {
+        ProgramEntryRef::Song(id) => format!("/wishlist/song/{id}?from=program"),
+        ProgramEntryRef::Medley(id) => format!("/wishlist/medley/{id}?from=program"),
+    }
+}
+
+/// Song or medley card, using the same layout as the wishlist.
 #[component]
 pub(super) fn ProgramEntryView(entry: ProgramEntryRef, songs: Vec<WishlistItem>) -> impl IntoView {
+    let href = program_detail_href(entry);
     match entry {
         ProgramEntryRef::Song(_) => {
             let song = songs.into_iter().next().unwrap_or_else(|| unreachable!());
             view! {
                 <div class="wishlist-item-line">
-                    <SongCardBody item=song/>
+                    <SongCardBody item=song href=href/>
                 </div>
             }
             .into_any()
         }
         ProgramEntryRef::Medley(_) => {
             let songs = RwSignal::new(songs);
-            view! { <MedleyCardInner songs=songs.into()/> }.into_any()
+            view! { <MedleyCardInner songs=songs.into() href=href/> }.into_any()
         }
     }
 }

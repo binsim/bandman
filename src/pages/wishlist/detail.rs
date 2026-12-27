@@ -1,6 +1,6 @@
 use super::{
     api::wishlist_move_to_program,
-    api::{wishlist_create_medley, wishlist_list},
+    api::{wishlist_create_medley, wishlist_detail_list},
     detail_chrome::{
         MoveToProgramButton, WishlistDiscussionPanel, WishlistPdfPanel, member_initial,
     },
@@ -16,7 +16,29 @@ use super::{
 use crate::models::{Member, MemberRole, WishlistData, WishlistItem};
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::{use_navigate, use_params_map};
+use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
+
+/// Where the back link, delete, and disband should return to.
+pub(super) fn detail_return() -> (String, String) {
+    let from = use_query_map().with(|query| query.get("from").map(|value| value.to_string()));
+    match from.as_deref() {
+        Some("plan") => ("/plan".to_string(), tr!("plan-back").to_string()),
+        Some("program") => ("/".to_string(), tr!("program-back").to_string()),
+        _ => (
+            "/wishlist".to_string(),
+            tr!("wishlist-back-to-board").to_string(),
+        ),
+    }
+}
+
+pub(super) fn detail_query() -> String {
+    let from = use_query_map().with(|query| query.get("from").map(|value| value.to_string()));
+    match from.as_deref() {
+        Some("plan") => "?from=plan".to_string(),
+        Some("program") => "?from=program".to_string(),
+        _ => String::new(),
+    }
+}
 
 #[component]
 pub fn WishlistSongDetailPage() -> impl IntoView {
@@ -40,7 +62,7 @@ fn WishlistDetailPage(is_medley: bool) -> impl IntoView {
                 .and_then(|id| uuid::Uuid::parse_str(id).ok())
         })
     });
-    let wishlist = Resource::new(|| (), |_| async move { wishlist_list().await });
+    let wishlist = Resource::new(|| (), |_| async move { wishlist_detail_list().await });
 
     view! {
         <div class="wishlist-detail-page">
@@ -92,10 +114,12 @@ fn WishlistDetailLoaded(
             }
         });
     });
+    let return_to = detail_return().0;
     let on_deleted = Callback::new({
         let navigate = navigate.clone();
+        let return_to = return_to.clone();
         move |_: uuid::Uuid| {
-            navigate("/wishlist", Default::default());
+            navigate(&return_to, Default::default());
         }
     });
     let feedback_member_id = member.id;
@@ -126,7 +150,11 @@ fn WishlistDetailLoaded(
             .into_any()
         } else {
             let medley_id = medley_id.unwrap_or_default();
-            view! { <WishlistMedleyDetail id=medley_id items member/> }.into_any()
+            let in_program = items
+                .get_untracked()
+                .iter()
+                .any(|item| item.medley_id == Some(medley_id) && item.program_position.is_some());
+            view! { <WishlistMedleyDetail id=medley_id items member in_program/> }.into_any()
         }
     } else {
         let Some(initial_item) = items.get_untracked().into_iter().find(|item| item.id == id)
@@ -136,6 +164,7 @@ fn WishlistDetailLoaded(
             }
             .into_any();
         };
+        let in_program = initial_item.program_position.is_some();
         let item = RwSignal::new(initial_item);
         let label_ids = RwSignal::new(
             item.get_untracked()
@@ -145,7 +174,8 @@ fn WishlistDetailLoaded(
                 .collect(),
         );
         let can_edit = member.role == MemberRole::Admin
-            || item.get_untracked().proposed_by_id == Some(member.id);
+            || item.get_untracked().proposed_by_id == Some(member.id)
+            || item.get_untracked().plan_only;
         let editing = RwSignal::new(false);
         let edit_pending = RwSignal::new(false);
         let label_save_pending = RwSignal::new(false);
@@ -160,7 +190,11 @@ fn WishlistDetailLoaded(
             items
                 .get()
                 .into_iter()
-                .filter(|candidate| candidate.medley_id.is_none() && candidate.id != id)
+                .filter(|candidate| {
+                    candidate.medley_id.is_none()
+                        && candidate.id != id
+                        && candidate.program_position.is_none()
+                })
                 .collect::<Vec<_>>()
         });
         let create_medley = Callback::new({
@@ -183,11 +217,13 @@ fn WishlistDetailLoaded(
                     .as_ref()
                     .map(|category| category.id);
                 let navigate = navigate.clone();
+                let query = detail_query();
                 leptos::task::spawn_local(async move {
                     match wishlist_create_medley(ids, name, category_id).await {
-                        Ok(medley_id) => {
-                            navigate(&format!("/wishlist/medley/{medley_id}"), Default::default())
-                        }
+                        Ok(medley_id) => navigate(
+                            &format!("/wishlist/medley/{medley_id}{query}"),
+                            Default::default(),
+                        ),
                         Err(message) => medley_error.set(Some(medley_error_message(message))),
                     }
                     medley_pending.set(false);
@@ -248,9 +284,14 @@ fn WishlistDetailLoaded(
                 move_pending.set(true);
                 move_error.set(None);
                 let navigate = navigate.clone();
+                let return_to = if detail_query() == "?from=plan" {
+                    "/plan".to_string()
+                } else {
+                    "/".to_string()
+                };
                 leptos::task::spawn_local(async move {
                     match wishlist_move_to_program(id).await {
-                        Ok(()) => navigate("/", Default::default()),
+                        Ok(()) => navigate(&return_to, Default::default()),
                         Err(message) => move_error.set(Some(message.to_string())),
                     }
                     move_pending.set(false);
@@ -258,7 +299,7 @@ fn WishlistDetailLoaded(
             }
         });
         view! {
-            <a class="wishlist-detail-back" href="/wishlist">{move || tr!("wishlist-back-to-board")}</a>
+            <a class="wishlist-detail-back" href=detail_return().0 data-testid="wishlist-detail-back">{detail_return().1}</a>
             <header class="wishlist-issue-heading">
                 <div class="wishlist-issue-state-line">
                     <span class="wishlist-issue-state" data-testid="wishlist-issue-open">
@@ -272,7 +313,9 @@ fn WishlistDetailLoaded(
             <div class="wishlist-issue-layout" data-testid="wishlist-song-detail">
                 <div class="wishlist-issue-main">
                     <WishlistDiscussionPanel initial=discussion_initial.clone()/>
-                    <Show when=move || item.get().medley_id.is_none()>
+                    <Show when=move || {
+                        item.get().medley_id.is_none() && !in_program && !item.get().plan_only
+                    }>
                         <section class="wishlist-create-medley-from-song">
                             <Show
                                 when=move || !start_medley.get()
@@ -337,18 +380,22 @@ fn WishlistDetailLoaded(
                     </Show>
                 </div>
                 <aside class="wishlist-issue-sidebar">
-                    <SongCategoryField item pending=edit_pending on_updated/>
+                    <Show when=move || !in_program>
+                        <SongCategoryField item pending=edit_pending on_updated/>
+                    </Show>
                     <SongInformationPanel item can_edit pending=edit_pending on_updated/>
-                    <section class="wishlist-issue-sidebar-section" data-testid="wishlist-reviews-panel">
-                        <header>
-                            <h2>{move || tr!("wishlist-reviews-title")}</h2>
-                        </header>
-                        <WishlistFeedbackControl
-                            item
-                            current_member=reviews_member.clone()
-                            on_feedback_changed
-                        />
-                    </section>
+                    <Show when=move || !in_program>
+                        <section class="wishlist-issue-sidebar-section" data-testid="wishlist-reviews-panel">
+                            <header>
+                                <h2>{move || tr!("wishlist-reviews-title")}</h2>
+                            </header>
+                            <WishlistFeedbackControl
+                                item
+                                current_member=reviews_member.clone()
+                                on_feedback_changed
+                            />
+                        </section>
+                    </Show>
                     <WishlistLabelsPanel
                         selected_ids=label_ids
                         pending=edit_pending
@@ -357,7 +404,7 @@ fn WishlistDetailLoaded(
                         on_change=save_labels
                     />
                     <WishlistPdfPanel />
-                    <Show when=move || item.get().medley_id.is_none()>
+                    <Show when=move || item.get().medley_id.is_none() && !in_program>
                         <MoveToProgramButton
                             name=Signal::derive(move || item.get().title)
                             is_medley=false
