@@ -14,13 +14,17 @@ pub(crate) mod finance_books;
 #[cfg(feature = "ssr")]
 pub(crate) mod finance_load;
 #[cfg(feature = "ssr")]
+pub(crate) mod finance_receipt;
+#[cfg(feature = "ssr")]
 pub(crate) mod finance_write;
 
 #[cfg(feature = "ssr")]
 pub use credentials::{BootstrapError, BootstrapStatus};
 #[cfg(feature = "ssr")]
 pub use finance_expense::FinanceExpense;
-pub use finance_expense::{ExpenseDetail, ExpenseDraft, ExpenseFormData, ExpenseRepayment};
+pub use finance_expense::{
+    ExpenseDetail, ExpenseDraft, ExpenseFormData, ExpenseRepayment, MAX_RECEIPT_BYTES,
+};
 #[cfg(feature = "ssr")]
 pub use finance_gig::FinanceGig;
 pub use finance_gig::{

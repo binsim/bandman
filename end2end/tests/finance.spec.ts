@@ -73,6 +73,10 @@ test.describe("Finance access", () => {
         form: { year: String(new Date().getFullYear()) },
       });
       expect(response.ok()).toBeFalsy();
+      const receipt = await request.get(
+        "/api/finance/expense/00000000-0000-4000-8000-000000000001/receipt",
+      );
+      expect(receipt.ok()).toBeFalsy();
     });
 
     test("members cannot open nested finance pages", async ({ page }) => {
@@ -117,6 +121,24 @@ test.describe("GbR finances", () => {
     await expect(page.getByTestId("finance-open-hint")).toContainText(
       /80[.,]00 €/,
     );
+    await expect(
+      page.getByTestId("finance-expense-receipt-panel"),
+    ).toBeVisible();
+    await page.getByTestId("finance-expense-receipt").setInputFiles({
+      name: "rechnung.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
+    });
+    await expect(page.getByTestId("finance-expense-receipt-link")).toHaveText(
+      "rechnung.pdf",
+    );
+    const receiptUrl = await page
+      .getByTestId("finance-expense-receipt-link")
+      .getAttribute("href");
+    expect(receiptUrl).toBeTruthy();
+    const receipt = await page.request.get(receiptUrl!);
+    expect(receipt.ok()).toBeTruthy();
+    expect(receipt.headers()["content-type"]).toContain("application/pdf");
   });
 
   test("participant edits an expense", async ({ page }) => {

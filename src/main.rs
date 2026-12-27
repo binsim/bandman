@@ -39,6 +39,7 @@ async fn main() {
     let routes = generate_route_list(App);
 
     let app = Router::new()
+        .merge(bandman::finance_receipt::routes())
         .leptos_routes(&state, routes, {
             let leptos_options = leptos_options.clone();
             move || shell(leptos_options.clone())

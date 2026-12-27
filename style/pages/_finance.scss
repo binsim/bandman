@@ -21,6 +21,33 @@
   width: min(100%, 42rem);
 }
 
+.finance-expense-detail {
+  width: 100%;
+}
+
+.finance-expense-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 42rem) minmax(14rem, 1fr);
+  align-items: start;
+  gap: var(--space-8);
+}
+
+.finance-expense-main {
+  width: min(100%, 42rem);
+}
+
+.finance-expense-main,
+.finance-expense-sidebar {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.finance-expense-delete-button {
+  width: 100%;
+  justify-content: center;
+}
+
 .finance-gig-detail {
   width: min(100%, 58rem);
   gap: var(--space-3);
@@ -171,6 +198,56 @@ body > main .finance-gig-detail .finance-section-head {
   grid-template-columns: minmax(0, 1fr) minmax(10rem, 14rem);
 }
 
+.finance-receipt-panel {
+  display: grid;
+  gap: var(--space-2);
+
+  h2 {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  a {
+    color: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  > p {
+    margin: 0;
+  }
+}
+
+body > main .finance-receipt-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 2rem;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.finance-receipt-add,
+.finance-receipt-remove {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover,
+  &:focus-visible,
+  &:focus-within {
+    text-decoration: underline;
+  }
+}
+
 .finance-gig-detail .finance-form .finance-share-option {
   padding: 0;
   border: 0;
@@ -214,12 +291,9 @@ body > main .finance-gig-detail .finance-section-head {
   }
 
   .finance-amount {
+    width: 7.5rem;
     padding-left: var(--space-3);
     text-align: right;
-  }
-
-  .finance-amount {
-    width: 7.5rem;
     white-space: nowrap;
   }
 
@@ -650,6 +724,16 @@ body > main .finance-gig-detail .finance-section-head {
   }
 
   .finance-list header {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .finance-expense-layout {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+  }
+
+  body > main .finance-receipt-panel > header {
     flex-direction: row;
     align-items: center;
   }

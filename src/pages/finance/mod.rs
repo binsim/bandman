@@ -7,6 +7,7 @@ mod gig_form;
 mod gig_settlement;
 mod money;
 mod overview;
+mod receipt;
 
 use crate::models::Member;
 use leptos::prelude::*;

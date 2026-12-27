@@ -58,50 +58,71 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
     });
 
     view! {
-        <section class="finance-detail" data-testid="finance-expense-detail">
-            <FinanceDetailHeader
-                title=detail.description.clone()
-                date=detail.spent_on
-                edit_href=format!("/finance/expense/{expense_id}/edit")
-                edit_test_id="finance-edit-expense"
-                delete_test_id="finance-delete-expense"
-                payer_name=payer_name
-                on_delete=Callback::new(move |_| {
-                    error.set(None);
-                    confirming.set(true);
-                })
-            />
-            <section class="card finance-statement" data-testid="finance-expense-summary">
-                <table class="finance-statement-table">
-                    <tbody>
-                        <tr>
-                            <td>{move || tr!("finance-amount")}</td>
-                            <td class="finance-amount">{move || money(detail.amount_cents)}</td>
-                        </tr>
-                        {detail.repayments.into_iter().map(|item| {
-                            let href = format!("/finance/gig/{}", item.gig_id);
-                            view! {
-                                <tr data-testid="finance-repayment-row">
-                                    <td>
-                                        <A href=href attr:class="finance-statement-link finance-statement-party">
-                                            <strong>{item.gig_name}</strong>
-                                            {" "}
-                                            <span class="muted">{move || format_date(item.played_on)}</span>
-                                        </A>
-                                    </td>
-                                    <td class="finance-amount">{move || signed_money(-item.amount_cents)}</td>
+        <section class="finance-detail finance-expense-detail" data-testid="finance-expense-detail">
+            <div class="finance-expense-main">
+                <FinanceDetailHeader
+                    title=detail.description.clone()
+                    date=detail.spent_on
+                    edit_href=format!("/finance/expense/{expense_id}/edit")
+                    edit_test_id="finance-edit-expense"
+                    delete_test_id="finance-delete-expense"
+                    hide_delete=true
+                    payer_name=payer_name
+                    on_delete=Callback::new(move |_| {
+                        error.set(None);
+                        confirming.set(true);
+                    })
+                />
+            </div>
+            <div class="finance-expense-layout">
+                <div class="finance-expense-main">
+                    <section class="card finance-statement" data-testid="finance-expense-summary">
+                        <table class="finance-statement-table">
+                            <tbody>
+                                <tr>
+                                    <td>{move || tr!("finance-amount")}</td>
+                                    <td class="finance-amount">{move || money(detail.amount_cents)}</td>
                                 </tr>
-                            }
-                        }).collect_view()}
-                    </tbody>
-                    <tfoot>
-                        <tr class="finance-statement-total">
-                            <td>{move || tr!("finance-open")}</td>
-                            <td class="finance-amount" data-testid="finance-open-hint">{move || money(open)}</td>
-                        </tr>
-                    </tfoot>
-                </table>
-            </section>
+                                {detail.repayments.into_iter().map(|item| {
+                                    let href = format!("/finance/gig/{}", item.gig_id);
+                                    view! {
+                                        <tr data-testid="finance-repayment-row">
+                                            <td>
+                                                <A href=href attr:class="finance-statement-link finance-statement-party">
+                                                    <strong>{item.gig_name}</strong>
+                                                    {" "}
+                                                    <span class="muted">{move || format_date(item.played_on)}</span>
+                                                </A>
+                                            </td>
+                                            <td class="finance-amount">{move || signed_money(-item.amount_cents)}</td>
+                                        </tr>
+                                    }
+                                }).collect_view()}
+                            </tbody>
+                            <tfoot>
+                                <tr class="finance-statement-total">
+                                    <td>{move || tr!("finance-open")}</td>
+                                    <td class="finance-amount" data-testid="finance-open-hint">{move || money(open)}</td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </section>
+                </div>
+                <aside class="finance-expense-sidebar">
+                    <super::receipt::ExpenseReceiptPanel
+                        expense_id
+                        initial_name=detail.receipt_name.clone()
+                    />
+                    <button class="btn btn-ghost btn-danger btn-sm finance-expense-delete-button"
+                        type="button" data-testid="finance-delete-expense"
+                        on:click=move |_| {
+                            error.set(None);
+                            confirming.set(true);
+                        }>
+                        {move || tr!("finance-delete")}
+                    </button>
+                </aside>
+            </div>
             <ConfirmDeleteDialog
                 open=confirming
                 pending

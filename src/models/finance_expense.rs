@@ -2,6 +2,8 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub const MAX_RECEIPT_BYTES: usize = 10 * 1024 * 1024;
+
 #[cfg(feature = "ssr")]
 use sqlx::{PgPool, Postgres, Transaction};
 
@@ -23,6 +25,7 @@ pub struct ExpenseDetail {
     pub paid_by_name: String,
     pub repaid_cents: i64,
     pub repayments: Vec<ExpenseRepayment>,
+    pub receipt_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -51,6 +54,8 @@ pub enum FinanceExpenseError {
     HasRepayments,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
+    #[error("{0}")]
+    Io(String),
 }
 
 #[cfg(feature = "ssr")]
@@ -80,7 +85,7 @@ impl FinanceExpense {
         let row = sqlx::query_as::<_, ExpenseRow>(
             r#"
             SELECT e.id, e.description, e.amount_cents, e.spent_on, e.paid_by, m.name AS paid_by_name,
-                   COALESCE(SUM(r.amount_cents), 0)::BIGINT AS repaid_cents
+                   COALESCE(SUM(r.amount_cents), 0)::BIGINT AS repaid_cents, e.receipt_name
             FROM finance_expenses e
             JOIN members m ON m.id = e.paid_by
             LEFT JOIN finance_repayments r ON r.expense_id = e.id
@@ -114,6 +119,7 @@ impl FinanceExpense {
             paid_by: row.paid_by,
             paid_by_name: row.paid_by_name,
             repaid_cents: row.repaid_cents,
+            receipt_name: row.receipt_name,
             repayments: repayments
                 .into_iter()
                 .map(|item| ExpenseRepayment {
@@ -197,6 +203,7 @@ impl FinanceExpense {
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
+        crate::models::finance_receipt::remove_receipt_file(id).await;
         Ok(())
     }
 }
@@ -269,6 +276,7 @@ struct ExpenseRow {
     paid_by: Uuid,
     paid_by_name: String,
     repaid_cents: i64,
+    receipt_name: Option<String>,
 }
 
 #[cfg(feature = "ssr")]

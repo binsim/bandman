@@ -67,6 +67,8 @@ pub fn localize_finance_error(message: &str) -> String {
         "This expense already has repayments and cannot be deleted" => {
             tr!("finance-delete-locked")
         }
+        "Choose a PDF file" => tr!("finance-error-receipt-pdf"),
+        "The PDF file must be 10 MB or smaller" => tr!("finance-error-receipt-size"),
         "Gig not found" | "Expense not found" => tr!("finance-not-found"),
         other => other.to_string(),
     }
@@ -149,6 +151,7 @@ pub fn FinanceDetailHeader(
     edit_test_id: &'static str,
     delete_test_id: &'static str,
     on_delete: Callback<()>,
+    #[prop(optional)] hide_delete: bool,
     #[prop(optional)] status_key: Option<&'static str>,
     #[prop(optional)] status_class: &'static str,
     #[prop(optional)] payer_name: Option<String>,
@@ -178,10 +181,12 @@ pub fn FinanceDetailHeader(
                 <a class="btn btn-ghost" href=edit_href data-testid=edit_test_id>
                     {move || tr!("finance-edit")}
                 </a>
-                <button class="btn btn-ghost btn-danger" type="button" data-testid=delete_test_id
-                    on:click=move |_| on_delete.run(())>
-                    {move || tr!("finance-delete")}
-                </button>
+                {(!hide_delete).then(|| view! {
+                    <button class="btn btn-ghost btn-danger" type="button" data-testid=delete_test_id
+                        on:click=move |_| on_delete.run(())>
+                        {move || tr!("finance-delete")}
+                    </button>
+                })}
             </div>
         </div>
     }
