@@ -1,11 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { gotoHydrated, reloadHydrated } from "../helpers";
-import { testRunId, type CreatedSong } from "../wishlist-fixtures";
+import {
+  moveSongToCategory,
+  testRunId,
+  type CreatedSong,
+} from "../wishlist-fixtures";
 import { testWishlistRoles } from "./support";
 import {
   expectInCategory,
   getSongRow,
-  moveWishlistItemToCategory,
   openSongDetails,
   toggleDetailLabel,
   visibleColumnDropPoint,
@@ -21,13 +24,15 @@ testWishlistRoles("medley", { heavyCross: true }, (tools) => {
     const { categoryId, categoryName } = tools.fixtures();
     const sourceTitle = `Medley source ${role} ${testRunId}`;
     const addedTitle = `Medley addition ${role} ${testRunId}`;
-    await tools.createSong(page.request, { title: sourceTitle });
+    const sourceSong = await tools.createSong(page.request, {
+      title: sourceTitle,
+    });
     const added = await tools.createSong(page.request, { title: addedTitle });
+    await moveSongToCategory(page.request, sourceSong.id, categoryId);
     await gotoHydrated(page, "/wishlist");
     const source = getSongRow(page, sourceTitle);
     await expect(source).toBeVisible();
 
-    await moveWishlistItemToCategory(page, source, categoryId, categoryName);
     await openSongDetails(page, source);
     await page.getByTestId("wishlist-create-medley-from-song").click();
     const medleyName = `Details medley ${role} ${testRunId}`;
@@ -194,15 +199,17 @@ testWishlistRoles("medley", { heavyCross: true }, (tools) => {
 
   test("medley labels can be changed on the detail page", async ({ page }) => {
     const { categoryId, categoryName, labelIds, labelNames } = tools.fixtures();
+    const medleySong = tools.songs.find((song) =>
+      song.title.startsWith(`Medley candidate ${role} 1 `),
+    );
+    if (!medleySong) {
+      throw new Error(`Missing medley song for ${role}`);
+    }
+    await moveSongToCategory(page.request, medleySong.id, categoryId);
+    await gotoHydrated(page, "/wishlist");
     await page.getByTestId("filter-all-songs").click();
     const medleyLine = page.locator(`[data-medley-name="${roleMedleyName}"]`);
     await expect(medleyLine).toBeVisible();
-    await moveWishlistItemToCategory(
-      page,
-      medleyLine,
-      categoryId,
-      categoryName,
-    );
     await expectInCategory(page, medleyLine, categoryId, categoryName);
     await medleyLine.getByTestId("wishlist-open-medley-details").click();
     await expect(page.getByTestId("wishlist-medley-detail")).toBeVisible();

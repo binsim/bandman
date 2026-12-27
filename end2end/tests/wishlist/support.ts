@@ -222,8 +222,22 @@ export async function deleteWishlistFixtures(
     storageState: ADMIN_FILE,
   });
   try {
-    const wishlist = await wishlistList(adminContext.request);
-    const existingSongIds = new Set(wishlist.items.map((item) => item.id));
+    const [wishlist, programResponse] = await Promise.all([
+      wishlistList(adminContext.request),
+      adminContext.request.post("/api/program_list"),
+    ]);
+    if (!programResponse.ok()) {
+      throw new Error(
+        `Could not list program: ${await programResponse.text()}`,
+      );
+    }
+    const program = (await programResponse.json()) as {
+      items: { id: string }[];
+    };
+    const existingSongIds = new Set([
+      ...wishlist.items.map((item) => item.id),
+      ...program.items.map((item) => item.id),
+    ]);
     for (const id of songIds) {
       if (!existingSongIds.has(id)) continue;
       const response = await adminContext.request.post("/api/wishlist_delete", {

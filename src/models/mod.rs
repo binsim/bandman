@@ -4,6 +4,7 @@ pub mod finance_gig;
 pub mod finance_money;
 pub mod finance_split;
 pub mod member;
+pub mod program;
 pub mod song_metadata;
 pub mod wishlist;
 
@@ -34,6 +35,7 @@ pub use finance_gig::{
 };
 pub use finance_money::{format_euro, parse_euro_cents};
 pub use member::{Member, MemberRole};
+pub use program::{ProgramData, ProgramEntryRef, ProgramRound, ProgramRoundLayout};
 pub use song_metadata::{
     SONG_LABEL_COLORS, SongCategory, SongLabel, SongMetadataAssignment, SongMetadataOptions,
     SongMetadataSelection,

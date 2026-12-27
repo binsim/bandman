@@ -177,6 +177,8 @@ mod tests {
             feedback: Vec::new(),
             proposed_by: String::new(),
             created_at: chrono::Utc::now(),
+            program_position: None,
+            round_id: None,
         }
     }
 
