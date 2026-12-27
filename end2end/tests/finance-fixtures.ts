@@ -8,6 +8,11 @@ type FinanceOverview = {
   expenses: { id: string; description: string }[];
 };
 
+type PrivateOverview = {
+  years: number[];
+  expenses: { id: string; description: string }[];
+};
+
 type GigDetail = {
   claims: { member_id: string; name: string; due_cents: number }[];
 };
@@ -40,6 +45,25 @@ export async function createExpense(
   });
   if (!response.ok()) {
     throw new Error(`Could not create expense: ${await response.text()}`);
+  }
+  return (await response.json()) as string;
+}
+
+export async function createPrivateExpense(
+  request: APIRequestContext,
+  expense: {
+    description: string;
+    amount_cents: number;
+    spent_on: string;
+  },
+): Promise<string> {
+  const response = await request.post("/api/finance_save_private_expense", {
+    data: { draft: { id: null, ...expense } },
+  });
+  if (!response.ok()) {
+    throw new Error(
+      `Could not create private expense: ${await response.text()}`,
+    );
   }
   return (await response.json()) as string;
 }
@@ -121,6 +145,20 @@ export async function deleteExpense(
   }
 }
 
+export async function deletePrivateExpense(
+  request: APIRequestContext,
+  expenseId: string,
+): Promise<void> {
+  const response = await request.post("/api/finance_delete_private_expense", {
+    form: { expense_id: expenseId },
+  });
+  if (!response.ok()) {
+    throw new Error(
+      `Could not delete private expense ${expenseId}: ${await response.text()}`,
+    );
+  }
+}
+
 async function loadOverview(
   request: APIRequestContext,
   year: number,
@@ -172,5 +210,55 @@ export async function cleanupFinanceTestData(
   await Promise.all([...gigIds].map((gigId) => deleteGig(request, gigId)));
   await Promise.all(
     [...expenseIds].map((expenseId) => deleteExpense(request, expenseId)),
+  );
+  await cleanupPrivateTestData(request, names, options);
+}
+
+async function loadPrivateOverview(
+  request: APIRequestContext,
+  year: number,
+): Promise<PrivateOverview> {
+  const response = await request.post("/api/finance_private_overview", {
+    form: { year: String(year) },
+  });
+  if (!response.ok()) {
+    throw new Error(
+      `Could not list private finances for ${year}: ${await response.text()}`,
+    );
+  }
+  return (await response.json()) as PrivateOverview;
+}
+
+async function cleanupPrivateTestData(
+  request: APIRequestContext,
+  names?: string[],
+  options?: { allYears?: boolean },
+): Promise<void> {
+  const currentYear = new Date().getFullYear();
+  const first = await loadPrivateOverview(request, currentYear);
+  const years = options?.allYears ? first.years : [currentYear];
+  const expenseIds = new Set<string>();
+  const matches = (value: string) =>
+    names ? names.includes(value) : value.startsWith(FINANCE_TEST_PREFIX);
+
+  const collect = (data: PrivateOverview) => {
+    for (const expense of data.expenses) {
+      if (matches(expense.description)) {
+        expenseIds.add(expense.id);
+      }
+    }
+  };
+
+  collect(first);
+  for (const year of years) {
+    if (year !== currentYear) {
+      collect(await loadPrivateOverview(request, year));
+    }
+  }
+
+  await Promise.all(
+    [...expenseIds].map((expenseId) =>
+      deletePrivateExpense(request, expenseId),
+    ),
   );
 }

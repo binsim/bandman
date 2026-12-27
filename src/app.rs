@@ -6,6 +6,7 @@ use crate::pages::{
     finance::{
         FinanceExpenseDetailPage, FinanceExpenseEditPage, FinanceExpenseNewPage,
         FinanceGigDetailPage, FinanceGigEditPage, FinanceGigNewPage, FinancePage,
+        FinancePrivateDetailPage, FinancePrivateEditPage, FinancePrivateNewPage,
     },
     login::LoginPage,
     plan::PlanPage,
@@ -103,6 +104,9 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("finance"), StaticSegment("expense"), StaticSegment("new")) view=FinanceExpenseNewPage/>
                             <Route path=(StaticSegment("finance"), StaticSegment("expense"), ParamSegment("id"), StaticSegment("edit")) view=FinanceExpenseEditPage/>
                             <Route path=(StaticSegment("finance"), StaticSegment("expense"), ParamSegment("id")) view=FinanceExpenseDetailPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("private"), StaticSegment("new")) view=FinancePrivateNewPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("private"), ParamSegment("id"), StaticSegment("edit")) view=FinancePrivateEditPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("private"), ParamSegment("id")) view=FinancePrivateDetailPage/>
                             <Route path=StaticSegment("admin") view=AdminPage/>
                         </Routes>
                     </AppShell>

@@ -11,6 +11,7 @@ import {
   cleanupFinanceTestData,
   createExpense,
   createGig,
+  createPrivateExpense,
   currentMemberId,
   FINANCE_TEST_PREFIX,
   gigClaims,
@@ -84,6 +85,8 @@ test.describe("Finance access", () => {
       await expect(page.getByTestId("finance-access-denied")).toBeVisible();
       await gotoHydrated(page, "/finance/expense/new");
       await expect(page.getByTestId("finance-access-denied")).toBeVisible();
+      await gotoHydrated(page, "/finance/private/new");
+      await expect(page.getByTestId("finance-access-denied")).toBeVisible();
     });
   });
 });
@@ -139,6 +142,48 @@ test.describe("GbR finances", () => {
     const receipt = await page.request.get(receiptUrl!);
     expect(receipt.ok()).toBeTruthy();
     expect(receipt.headers()["content-type"]).toContain("application/pdf");
+  });
+
+  test("participant records a private expense", async ({ page }) => {
+    const expenseName = entryName("private", createdNames);
+
+    await gotoHydrated(page, "/finance");
+    await page.getByTestId("finance-tab-private").click();
+    await expect(page.getByTestId("finance-private-summary")).toBeVisible();
+    await page.getByTestId("finance-add-private").click();
+    await expect(page.getByTestId("finance-private-new")).toBeVisible();
+    await page.getByTestId("finance-private-description").fill(expenseName);
+    await page.getByTestId("finance-private-amount").fill("25.00");
+    await page.getByTestId("finance-private-date").fill(today());
+    await page.getByTestId("finance-save-private").click();
+
+    await expect(page.getByTestId("finance-private-detail")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: expenseName }),
+    ).toBeVisible();
+    await expect(
+      page.getByTestId("finance-private-summary-detail"),
+    ).toContainText(/25[.,]00 €/);
+    await page.getByTestId("finance-expense-receipt").setInputFiles({
+      name: "privat.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
+    });
+    await expect(page.getByTestId("finance-expense-receipt-link")).toHaveText(
+      "privat.pdf",
+    );
+    const receiptUrl = await page
+      .getByTestId("finance-expense-receipt-link")
+      .getAttribute("href");
+    expect(receiptUrl).toContain("/api/finance/private/");
+    const receipt = await page.request.get(receiptUrl!);
+    expect(receipt.ok()).toBeTruthy();
+
+    await page.getByTestId("finance-back").click();
+    await expect(
+      page.getByTestId("finance-private-row").filter({ hasText: expenseName }),
+    ).toContainText(/25[.,]00 €/);
+    await expect(page.getByTestId("finance-private-total")).toBeVisible();
   });
 
   test("participant edits an expense", async ({ page }) => {
@@ -449,6 +494,11 @@ test.describe("GbR finances", () => {
     await expect(
       page.getByTestId("finance-expense-row").filter({ hasText: expenseName }),
     ).toBeVisible();
+    await page.getByTestId("finance-tab-private").click();
+    await expect(page.getByTestId("finance-year")).toHaveValue(
+      String(lastYear),
+    );
+    await expect(page.getByTestId("finance-private-summary")).toBeVisible();
   });
 
   test("gig costs can exceed the fee", async ({ page }) => {
@@ -743,7 +793,7 @@ test.describe("GbR finances", () => {
         ),
       ).toBe(true);
       await page.getByTestId("finance-tab-private").click();
-      await expect(page.getByTestId("finance-private-soon")).toBeVisible();
+      await expect(page.getByTestId("finance-private-summary")).toBeVisible();
     },
   );
 });
@@ -755,5 +805,43 @@ test.describe("Admin finances", () => {
     await gotoHydrated(page, "/finance");
     await expect(page.getByTestId("finance-page")).toBeVisible();
     await expect(page.getByTestId("finance-summary")).toBeVisible();
+  });
+
+  test("admin cannot see another person's private expense", async ({
+    page,
+    browser,
+  }) => {
+    const expenseName = `${FINANCE_TEST_PREFIX}private hidden ${Date.now()}`;
+    const participant = await browser.newContext({
+      storageState: PARTICIPANT_FILE,
+    });
+    const participantPage = await participant.newPage();
+    const expenseId = await createPrivateExpense(participantPage.request, {
+      description: expenseName,
+      amount_cents: 2_500,
+      spent_on: today(),
+    });
+
+    try {
+      await gotoHydrated(page, "/finance?tab=private");
+      await expect(page.getByTestId("finance-private-list")).toBeVisible();
+      await expect(page.getByTestId("finance-private-list")).not.toContainText(
+        expenseName,
+      );
+      await gotoHydrated(page, `/finance/private/${expenseId}`);
+      await expect(page.getByTestId("finance-not-found")).toBeVisible();
+      const receipt = await page.request.get(
+        `/api/finance/private/${expenseId}/receipt`,
+      );
+      expect(receipt.status()).toBe(404);
+    } finally {
+      await participantPage.request.post(
+        "/api/finance_delete_private_expense",
+        {
+          form: { expense_id: expenseId },
+        },
+      );
+      await participant.close();
+    }
   });
 });

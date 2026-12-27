@@ -69,7 +69,9 @@ pub fn localize_finance_error(message: &str) -> String {
         }
         "Choose a PDF file" => tr!("finance-error-receipt-pdf"),
         "The PDF file must be 10 MB or smaller" => tr!("finance-error-receipt-size"),
-        "Gig not found" | "Expense not found" => tr!("finance-not-found"),
+        "Gig not found" | "Expense not found" | "Private expense not found" => {
+            tr!("finance-not-found")
+        }
         other => other.to_string(),
     }
 }
@@ -91,11 +93,25 @@ pub fn spawn_finance_delete<N, F, Fut>(
     F: FnOnce() -> Fut + 'static,
     Fut: std::future::Future<Output = Result<(), ServerFnError>> + 'static,
 {
+    spawn_finance_delete_to(pending, error, navigate, "/finance", delete);
+}
+
+pub fn spawn_finance_delete_to<N, F, Fut>(
+    pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    navigate: N,
+    destination: &'static str,
+    delete: F,
+) where
+    N: Fn(&str, leptos_router::NavigateOptions) + Clone + 'static,
+    F: FnOnce() -> Fut + 'static,
+    Fut: std::future::Future<Output = Result<(), ServerFnError>> + 'static,
+{
     pending.set(true);
     error.set(None);
     leptos::task::spawn_local(async move {
         match delete().await {
-            Ok(()) => navigate("/finance", Default::default()),
+            Ok(()) => navigate(destination, Default::default()),
             Err(message) => error.set(Some(finance_error_message(message))),
         }
         pending.set(false);
@@ -155,9 +171,10 @@ pub fn FinanceDetailHeader(
     #[prop(optional)] status_key: Option<&'static str>,
     #[prop(optional)] status_class: &'static str,
     #[prop(optional)] payer_name: Option<String>,
+    #[prop(optional)] back_href: Option<String>,
 ) -> impl IntoView {
     view! {
-        <FinanceBackLink href="/finance".to_string()/>
+        <FinanceBackLink href=back_href.unwrap_or_else(|| "/finance".to_string())/>
         <div class="finance-detail-header">
             <div>
                 <h1>{title}</h1>

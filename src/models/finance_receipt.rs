@@ -9,6 +9,10 @@ pub fn receipt_path(expense_id: Uuid) -> PathBuf {
     PathBuf::from("uploads/finance").join(format!("{expense_id}.pdf"))
 }
 
+pub fn private_receipt_path(expense_id: Uuid) -> PathBuf {
+    PathBuf::from("uploads/finance/private").join(format!("{expense_id}.pdf"))
+}
+
 pub fn validate_receipt(filename: &str, bytes: &[u8]) -> Result<String, FinanceExpenseError> {
     if bytes.len() > MAX_RECEIPT_BYTES {
         return Err(FinanceExpenseError::Invalid(
@@ -54,15 +58,7 @@ pub async fn save_receipt(
         return Err(FinanceExpenseError::NotFound);
     }
 
-    let path = receipt_path(expense_id);
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|error| FinanceExpenseError::Io(error.to_string()))?;
-    }
-    tokio::fs::write(&path, bytes)
-        .await
-        .map_err(|error| FinanceExpenseError::Io(error.to_string()))?;
+    write_receipt(&receipt_path(expense_id), bytes).await?;
     sqlx::query("UPDATE finance_expenses SET receipt_name = $1 WHERE id = $2")
         .bind(&receipt_name)
         .bind(expense_id)
@@ -113,6 +109,96 @@ pub async fn delete_receipt(pool: &PgPool, expense_id: Uuid) -> Result<(), Finan
 
 pub async fn remove_receipt_file(expense_id: Uuid) {
     let _ = tokio::fs::remove_file(receipt_path(expense_id)).await;
+}
+
+pub async fn save_private_receipt(
+    pool: &PgPool,
+    member_id: Uuid,
+    expense_id: Uuid,
+    filename: &str,
+    bytes: &[u8],
+) -> Result<String, FinanceExpenseError> {
+    let receipt_name = validate_receipt(filename, bytes)?;
+    ensure_private_expense(pool, member_id, expense_id).await?;
+    write_receipt(&private_receipt_path(expense_id), bytes).await?;
+    sqlx::query(
+        "UPDATE finance_private_expenses SET receipt_name = $1 WHERE id = $2 AND member_id = $3",
+    )
+    .bind(&receipt_name)
+    .bind(expense_id)
+    .bind(member_id)
+    .execute(pool)
+    .await?;
+    Ok(receipt_name)
+}
+
+pub async fn load_private_receipt(
+    pool: &PgPool,
+    member_id: Uuid,
+    expense_id: Uuid,
+) -> Result<(String, Vec<u8>), FinanceExpenseError> {
+    let receipt_name: Option<String> = sqlx::query_scalar(
+        "SELECT receipt_name FROM finance_private_expenses WHERE id = $1 AND member_id = $2",
+    )
+    .bind(expense_id)
+    .bind(member_id)
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+    let Some(receipt_name) = receipt_name else {
+        return Err(FinanceExpenseError::NotFound);
+    };
+    let bytes = tokio::fs::read(private_receipt_path(expense_id))
+        .await
+        .map_err(|_| FinanceExpenseError::NotFound)?;
+    Ok((receipt_name, bytes))
+}
+
+pub async fn delete_private_receipt(
+    pool: &PgPool,
+    member_id: Uuid,
+    expense_id: Uuid,
+) -> Result<(), FinanceExpenseError> {
+    ensure_private_expense(pool, member_id, expense_id).await?;
+    sqlx::query(
+        "UPDATE finance_private_expenses SET receipt_name = NULL WHERE id = $1 AND member_id = $2",
+    )
+    .bind(expense_id)
+    .bind(member_id)
+    .execute(pool)
+    .await?;
+    remove_private_receipt_file(expense_id).await;
+    Ok(())
+}
+
+pub async fn remove_private_receipt_file(expense_id: Uuid) {
+    let _ = tokio::fs::remove_file(private_receipt_path(expense_id)).await;
+}
+
+async fn ensure_private_expense(
+    pool: &PgPool,
+    member_id: Uuid,
+    expense_id: Uuid,
+) -> Result<(), FinanceExpenseError> {
+    let exists: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM finance_private_expenses WHERE id = $1 AND member_id = $2",
+    )
+    .bind(expense_id)
+    .bind(member_id)
+    .fetch_optional(pool)
+    .await?;
+    exists.map(|_| ()).ok_or(FinanceExpenseError::NotFound)
+}
+
+async fn write_receipt(path: &std::path::Path, bytes: &[u8]) -> Result<(), FinanceExpenseError> {
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|error| FinanceExpenseError::Io(error.to_string()))?;
+    }
+    tokio::fs::write(path, bytes)
+        .await
+        .map_err(|error| FinanceExpenseError::Io(error.to_string()))
 }
 
 #[cfg(test)]
@@ -175,5 +261,47 @@ mod tests {
             .unwrap();
         FinanceExpense::delete(&pool, id).await.unwrap();
         assert!(!receipt_path(id).exists());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn private_receipts_stay_with_their_owner(pool: PgPool) {
+        let owner = Member::create(&pool, "Anna", MemberRole::Participant)
+            .await
+            .unwrap();
+        let other = Member::create(&pool, "Ben", MemberRole::Admin)
+            .await
+            .unwrap();
+        let id = crate::models::FinancePrivate::save(
+            &pool,
+            owner.id,
+            &crate::models::PrivateExpenseDraft {
+                id: None,
+                description: "Saiten".into(),
+                amount_cents: 2_500,
+                spent_on: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+
+        save_private_receipt(&pool, owner.id, id, "Saiten.pdf", b"%PDF-1.4 private")
+            .await
+            .unwrap();
+        assert!(matches!(
+            load_private_receipt(&pool, other.id, id).await,
+            Err(FinanceExpenseError::NotFound)
+        ));
+        assert!(matches!(
+            save_private_receipt(&pool, other.id, id, "Fremd.pdf", b"%PDF-1.4 other").await,
+            Err(FinanceExpenseError::NotFound)
+        ));
+        let (name, bytes) = load_private_receipt(&pool, owner.id, id).await.unwrap();
+        assert_eq!(name, "Saiten.pdf");
+        assert_eq!(bytes, b"%PDF-1.4 private");
+
+        crate::models::FinancePrivate::delete(&pool, owner.id, id)
+            .await
+            .unwrap();
+        assert!(!private_receipt_path(id).exists());
     }
 }

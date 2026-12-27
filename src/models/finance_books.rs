@@ -20,8 +20,12 @@ struct SettledBooks {
     settled: Vec<SettledGig>,
 }
 
-pub(super) async fn overview(pool: &PgPool, year: i32) -> Result<FinanceOverview, FinanceGigError> {
-    let years = load_years(pool, year).await?;
+pub(super) async fn overview(
+    pool: &PgPool,
+    member_id: Uuid,
+    year: i32,
+) -> Result<FinanceOverview, FinanceGigError> {
+    let years = load_years(pool, year, member_id).await?;
     let books = load_settled(pool).await?;
     let mut gigs = Vec::new();
     let mut income_cents = 0;

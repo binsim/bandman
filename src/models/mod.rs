@@ -2,6 +2,7 @@ pub mod finance_carry;
 pub mod finance_expense;
 pub mod finance_gig;
 pub mod finance_money;
+pub mod finance_private;
 pub mod finance_split;
 pub mod member;
 pub mod program;
@@ -34,6 +35,11 @@ pub use finance_gig::{
     GigRepaymentDraft, OpenExpense,
 };
 pub use finance_money::{format_euro, parse_euro_cents};
+#[cfg(feature = "ssr")]
+pub use finance_private::FinancePrivate;
+pub use finance_private::{
+    PrivateExpenseDetail, PrivateExpenseDraft, PrivateExpenseRow, PrivateOverview,
+};
 pub use member::{Member, MemberRole};
 pub use program::{ProgramData, ProgramEntryRef, ProgramRound, ProgramRoundLayout};
 pub use song_metadata::{

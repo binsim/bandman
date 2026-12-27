@@ -264,26 +264,35 @@ pub(super) async fn load_expense_rows(
     Ok(expenses)
 }
 
-pub(super) async fn load_years(
+pub(crate) async fn load_years(
     pool: &PgPool,
     current_year: i32,
-) -> Result<Vec<i32>, FinanceGigError> {
+    member_id: Uuid,
+) -> Result<Vec<i32>, sqlx::Error> {
     let mut years = sqlx::query_scalar::<_, i32>(
         r#"
         SELECT DISTINCT year FROM (
             SELECT EXTRACT(YEAR FROM played_on)::INT AS year FROM finance_gigs
             UNION
             SELECT EXTRACT(YEAR FROM spent_on)::INT AS year FROM finance_expenses
+            UNION
+            SELECT EXTRACT(YEAR FROM spent_on)::INT AS year
+            FROM finance_private_expenses
+            WHERE member_id = $1
         ) years
         ORDER BY year DESC
         "#,
     )
+    .bind(member_id)
     .fetch_all(pool)
     .await?;
-    if !years.contains(&current_year) {
-        years.push(current_year);
-        years.sort_by(|left, right| right.cmp(left));
+    let this_year = chrono::Local::now().year();
+    for year in [current_year, this_year] {
+        if !years.contains(&year) {
+            years.push(year);
+        }
     }
+    years.sort_by(|left, right| right.cmp(left));
     Ok(years)
 }
 

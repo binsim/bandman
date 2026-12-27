@@ -4,7 +4,11 @@ use leptos_fluent::tr;
 use uuid::Uuid;
 
 #[component]
-pub fn ExpenseReceiptPanel(expense_id: Uuid, initial_name: Option<String>) -> impl IntoView {
+pub fn ExpenseReceiptPanel(
+    expense_id: Uuid,
+    initial_name: Option<String>,
+    #[prop(optional)] private: bool,
+) -> impl IntoView {
     let receipt_name = RwSignal::new(initial_name);
     let receipt_input = NodeRef::<leptos::html::Input>::new();
     let pending = RwSignal::new(false);
@@ -14,7 +18,7 @@ pub fn ExpenseReceiptPanel(expense_id: Uuid, initial_name: Option<String>) -> im
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            match upload_receipt(expense_id, receipt_input).await {
+            match upload_receipt(expense_id, private, receipt_input).await {
                 Ok(()) => {
                     if let Some(name) = selected_receipt_name(receipt_input) {
                         receipt_name.set(Some(name));
@@ -33,7 +37,7 @@ pub fn ExpenseReceiptPanel(expense_id: Uuid, initial_name: Option<String>) -> im
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            match delete_receipt(expense_id).await {
+            match delete_receipt(expense_id, private).await {
                 Ok(()) => receipt_name.set(None),
                 Err(message) => error.set(Some(localize_finance_error(&message))),
             }
@@ -60,7 +64,7 @@ pub fn ExpenseReceiptPanel(expense_id: Uuid, initial_name: Option<String>) -> im
             </header>
             {move || match receipt_name.get() {
                 Some(name) => view! {
-                    <a href=receipt_href(expense_id) target="_blank" rel="noreferrer"
+                    <a href=receipt_href(expense_id, private) target="_blank" rel="noreferrer"
                         data-testid="finance-expense-receipt-link">{name}</a>
                 }.into_any(),
                 None => view! {
@@ -82,33 +86,38 @@ pub fn ExpenseReceiptPanel(expense_id: Uuid, initial_name: Option<String>) -> im
     }
 }
 
-fn receipt_href(expense_id: Uuid) -> String {
-    format!("/api/finance/expense/{expense_id}/receipt")
+fn receipt_href(expense_id: Uuid, private: bool) -> String {
+    if private {
+        format!("/api/finance/private/{expense_id}/receipt")
+    } else {
+        format!("/api/finance/expense/{expense_id}/receipt")
+    }
 }
 
 async fn upload_receipt(
     expense_id: Uuid,
+    private: bool,
     input: NodeRef<leptos::html::Input>,
 ) -> Result<(), String> {
     #[cfg(feature = "hydrate")]
     {
-        hydrate_upload(expense_id, input).await
+        hydrate_upload(expense_id, private, input).await
     }
     #[cfg(not(feature = "hydrate"))]
     {
-        let _ = (expense_id, input);
+        let _ = (expense_id, private, input);
         Ok(())
     }
 }
 
-async fn delete_receipt(expense_id: Uuid) -> Result<(), String> {
+async fn delete_receipt(expense_id: Uuid, private: bool) -> Result<(), String> {
     #[cfg(feature = "hydrate")]
     {
-        hydrate_delete(expense_id).await
+        hydrate_delete(expense_id, private).await
     }
     #[cfg(not(feature = "hydrate"))]
     {
-        let _ = expense_id;
+        let _ = (expense_id, private);
         Ok(())
     }
 }
@@ -136,6 +145,7 @@ fn selected_file(input: NodeRef<leptos::html::Input>) -> Option<web_sys::File> {
 #[cfg(feature = "hydrate")]
 async fn hydrate_upload(
     expense_id: Uuid,
+    private: bool,
     input: NodeRef<leptos::html::Input>,
 ) -> Result<(), String> {
     let Some(file) = selected_file(input) else {
@@ -147,18 +157,19 @@ async fn hydrate_upload(
     let form = web_sys::FormData::new().map_err(|_| "Choose a PDF file".to_string())?;
     form.append_with_blob_and_filename("file", &file, &file.name())
         .map_err(|_| "Choose a PDF file".to_string())?;
-    send_receipt_request("POST", expense_id, Some(form)).await
+    send_receipt_request("POST", expense_id, private, Some(form)).await
 }
 
 #[cfg(feature = "hydrate")]
-async fn hydrate_delete(expense_id: Uuid) -> Result<(), String> {
-    send_receipt_request("DELETE", expense_id, None).await
+async fn hydrate_delete(expense_id: Uuid, private: bool) -> Result<(), String> {
+    send_receipt_request("DELETE", expense_id, private, None).await
 }
 
 #[cfg(feature = "hydrate")]
 async fn send_receipt_request(
     method: &str,
     expense_id: Uuid,
+    private: bool,
     body: Option<web_sys::FormData>,
 ) -> Result<(), String> {
     use wasm_bindgen::JsCast;
@@ -170,8 +181,9 @@ async fn send_receipt_request(
     if let Some(body) = body.as_ref() {
         opts.set_body(body);
     }
-    let request = web_sys::Request::new_with_str_and_init(&receipt_href(expense_id), &opts)
-        .map_err(|_| "Choose a PDF file".to_string())?;
+    let request =
+        web_sys::Request::new_with_str_and_init(&receipt_href(expense_id, private), &opts)
+            .map_err(|_| "Choose a PDF file".to_string())?;
     let window = web_sys::window().ok_or_else(|| "Choose a PDF file".to_string())?;
     let response = JsFuture::from(window.fetch_with_request(&request))
         .await

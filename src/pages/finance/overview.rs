@@ -38,14 +38,7 @@ pub fn finance_overview_resource(
 #[component]
 pub fn FinanceOverviewPanel(
     overview: Resource<Result<FinanceOverview, ServerFnError>>,
-    years: RwSignal<Vec<i32>>,
 ) -> impl IntoView {
-    Effect::new(move |_| {
-        if let Some(Ok(data)) = overview.get() {
-            years.set(data.years);
-        }
-    });
-
     view! {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match overview.get() {

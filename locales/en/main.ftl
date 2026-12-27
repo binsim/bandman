@@ -278,7 +278,6 @@ finance-loading = Loading finances…
 finance-access-denied = Sign in as an admin or participant to open finances.
 finance-tab-gbr = GbR
 finance-tab-private = Private
-finance-private-soon = Private expenses will be added in a later step.
 finance-year = Year
 finance-result = Result
 finance-income = Income

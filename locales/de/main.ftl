@@ -278,7 +278,6 @@ finance-loading = Finanzen werden geladen…
 finance-access-denied = Melde dich als Admin oder Teilnehmer an, um die Finanzen zu öffnen.
 finance-tab-gbr = GbR
 finance-tab-private = Privat
-finance-private-soon = Private Ausgaben folgen in einem späteren Schritt.
 finance-year = Jahr
 finance-result = Ergebnis
 finance-income = Einnahmen

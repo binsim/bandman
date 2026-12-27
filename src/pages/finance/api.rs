@@ -1,9 +1,9 @@
 use crate::models::{
     ExpenseDetail, ExpenseDraft, ExpenseFormData, FinanceOverview, GigDetail, GigDraft,
-    GigFormData, GigPayoutDraft,
+    GigFormData, GigPayoutDraft, PrivateExpenseDetail, PrivateExpenseDraft, PrivateOverview,
 };
 #[cfg(feature = "ssr")]
-use crate::models::{FinanceExpense, FinanceGig};
+use crate::models::{FinanceExpense, FinanceGig, FinancePrivate};
 use leptos::prelude::*;
 use leptos::server_fn::codec::Json;
 use uuid::Uuid;
@@ -11,8 +11,8 @@ use uuid::Uuid;
 #[server(FinanceOverviewLoad, "/api")]
 pub async fn finance_overview(year: i32) -> Result<FinanceOverview, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_finance_member().await?;
-    FinanceGig::overview(&pool, year)
+    let member = crate::auth::session::require_finance_member().await?;
+    FinanceGig::overview(&pool, member.id, year)
         .await
         .map_err(|error| ServerFnError::new(error.to_string()))
 }
@@ -99,6 +99,46 @@ pub async fn finance_delete_expense(expense_id: Uuid) -> Result<(), ServerFnErro
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_finance_member().await?;
     FinanceExpense::delete(&pool, expense_id)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(FinancePrivateOverviewLoad, "/api")]
+pub async fn finance_private_overview(year: i32) -> Result<PrivateOverview, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_finance_member().await?;
+    FinancePrivate::overview(&pool, member.id, year)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(FinancePrivateExpenseLoad, "/api")]
+pub async fn finance_private_expense(
+    expense_id: Uuid,
+) -> Result<PrivateExpenseDetail, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_finance_member().await?;
+    FinancePrivate::get(&pool, member.id, expense_id)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(FinanceSavePrivateExpense, "/api", input = Json)]
+pub async fn finance_save_private_expense(
+    draft: PrivateExpenseDraft,
+) -> Result<Uuid, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_finance_member().await?;
+    FinancePrivate::save(&pool, member.id, &draft)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))
+}
+
+#[server(FinanceDeletePrivateExpense, "/api")]
+pub async fn finance_delete_private_expense(expense_id: Uuid) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_finance_member().await?;
+    FinancePrivate::delete(&pool, member.id, expense_id)
         .await
         .map_err(|error| ServerFnError::new(error.to_string()))
 }

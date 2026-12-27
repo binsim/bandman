@@ -166,8 +166,12 @@ pub struct FinanceGig;
 
 #[cfg(feature = "ssr")]
 impl FinanceGig {
-    pub async fn overview(pool: &PgPool, year: i32) -> Result<FinanceOverview, FinanceGigError> {
-        finance_books::overview(pool, year).await
+    pub async fn overview(
+        pool: &PgPool,
+        member_id: Uuid,
+        year: i32,
+    ) -> Result<FinanceOverview, FinanceGigError> {
+        finance_books::overview(pool, member_id, year).await
     }
 
     pub async fn form_data(
@@ -628,7 +632,7 @@ mod tests {
         .unwrap();
         let detail = FinanceGig::get(&pool, gig_id).await.unwrap();
 
-        let overview = FinanceGig::overview(&pool, year).await.unwrap();
+        let overview = FinanceGig::overview(&pool, anna.id, year).await.unwrap();
         assert!(
             overview
                 .gigs
@@ -652,7 +656,7 @@ mod tests {
             .await
             .unwrap();
 
-        let overview = FinanceGig::overview(&pool, year).await.unwrap();
+        let overview = FinanceGig::overview(&pool, anna.id, year).await.unwrap();
         assert!(
             overview
                 .gigs
@@ -660,7 +664,9 @@ mod tests {
                 .any(|gig| gig.id == gig_id && !gig.unpaid)
         );
 
-        let other_year = FinanceGig::overview(&pool, year - 1).await.unwrap();
+        let other_year = FinanceGig::overview(&pool, anna.id, year - 1)
+            .await
+            .unwrap();
         assert!(other_year.gigs.iter().all(|gig| gig.id != gig_id));
     }
 
@@ -684,7 +690,7 @@ mod tests {
         assert_eq!(detail.fee_cents, None);
         assert!(detail.claims.is_empty());
 
-        let overview = FinanceGig::overview(&pool, 2027).await.unwrap();
+        let overview = FinanceGig::overview(&pool, anna.id, 2027).await.unwrap();
         assert!(overview.years.contains(&2027));
         assert_eq!(overview.income_cents, 0);
         assert_eq!(overview.result_cents, 0);
@@ -708,10 +714,14 @@ mod tests {
         .await
         .unwrap();
         let current_year = chrono::Local::now().year();
-        let overview = FinanceGig::overview(&pool, current_year + 1).await.unwrap();
+        let overview = FinanceGig::overview(&pool, anna.id, current_year + 1)
+            .await
+            .unwrap();
         assert_eq!(overview.expense_cents, 0);
         assert!(overview.expenses.iter().all(|item| item.id != expense_id));
-        let current = FinanceGig::overview(&pool, current_year).await.unwrap();
+        let current = FinanceGig::overview(&pool, anna.id, current_year)
+            .await
+            .unwrap();
         assert_eq!(
             current
                 .expenses
@@ -751,7 +761,7 @@ mod tests {
         let detail = FinanceGig::get(&pool, gig_id).await.unwrap();
         assert_eq!(detail.fee_cents, Some(10_000));
         assert!(!detail.claims.is_empty());
-        let overview = FinanceGig::overview(&pool, 2027).await.unwrap();
+        let overview = FinanceGig::overview(&pool, anna.id, 2027).await.unwrap();
         assert_eq!(overview.income_cents, 10_000);
         assert_eq!(overview.missing_fee_count, 0);
     }
@@ -789,7 +799,7 @@ mod tests {
         }];
         FinanceGig::save(&pool, &draft).await.unwrap();
 
-        let overview = FinanceGig::overview(&pool, 2026).await.unwrap();
+        let overview = FinanceGig::overview(&pool, anna.id, 2026).await.unwrap();
         let gig_deductions: i64 = overview.gigs.iter().map(|gig| gig.deduction_cents).sum();
         assert_eq!(overview.income_cents, 10_000);
         assert!(gig_deductions > 2_000);

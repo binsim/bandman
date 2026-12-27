@@ -1,7 +1,9 @@
 use super::{
     api::wishlist_disband_medley,
     api::wishlist_move_medley_to_program,
-    detail_chrome::{MoveToProgramButton, WishlistDiscussionPanel, WishlistPdfPanel, member_initial},
+    detail_chrome::{
+        MoveToProgramButton, WishlistDiscussionPanel, WishlistPdfPanel, member_initial,
+    },
     medley_detail_parts::{MedleyLabelsPanel, MedleySongEntry, MedleyTitleEditor},
     medley_editor::MedleySongsEditor,
     song_category::MedleyCategoryField,

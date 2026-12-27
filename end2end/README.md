@@ -7,7 +7,7 @@ Browser tests for critical server-rendered and hydrated flows.
 - Server-rendered home page and member login
 - Theme and language controls
 - Admin access, member validation and CRUD, last-admin protections, sorting, and delete confirmation
-- Finance access, GbR expenses, gigs, planned fees, member shares, payouts, carry-over, and partial repayments
+- Finance access, GbR expenses, gigs, planned fees, member shares, payouts, carry-over, partial repayments, and private expenses
 - Wishlist flows for member, participant, and admin roles
 - Program rounds, moving songs from the wishlist, and phone placement buttons
 
