@@ -604,3 +604,156 @@ async fn disposing_a_plan_only_song_can_move_it_into_the_program(pool: PgPool) {
             .any(|item| item.id == song_id)
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn disposing_finishes_after_the_song_already_moved_to_the_program(pool: PgPool) {
+    let member = admin(&pool).await;
+    let entry = add_special(
+        &pool,
+        "Half moved",
+        None,
+        None,
+        PlanSection::Repeat,
+        member.id,
+        &member.name,
+    )
+    .await
+    .unwrap();
+    let ProgramEntryRef::Song(song_id) = entry.kind else {
+        panic!("special wish should be a song");
+    };
+
+    program::move_song(&pool, song_id).await.unwrap();
+    assert_eq!(list(&pool).await.unwrap().len(), 1);
+
+    dispose_plan_item(&pool, song_id, false).await.unwrap();
+    assert!(list(&pool).await.unwrap().is_empty());
+    assert!(
+        WishlistItem::list_program(&pool)
+            .await
+            .unwrap()
+            .iter()
+            .any(|item| item.id == song_id)
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn dissolving_a_planned_medley_reindexes_the_section(pool: PgPool) {
+    let member = admin(&pool).await;
+    let first = song(&pool, "Dissolve one").await;
+    let second = song(&pool, "Dissolve two").await;
+    let leftover = song(&pool, "Stay planned").await;
+    let medley_id =
+        WishlistItem::create_medley(&pool, &[first.id, second.id], "Dissolve me", member.id)
+            .await
+            .unwrap();
+    add_entry(
+        &pool,
+        ProgramEntryRef::Medley(medley_id),
+        PlanSection::Preparing,
+    )
+    .await
+    .unwrap();
+    add_entry(
+        &pool,
+        ProgramEntryRef::Song(leftover.id),
+        PlanSection::Preparing,
+    )
+    .await
+    .unwrap();
+
+    WishlistItem::remove_medley_item(&pool, medley_id, first.id)
+        .await
+        .unwrap();
+
+    let entries = list(&pool).await.unwrap();
+    assert_eq!(
+        catalog_ids(&entries),
+        vec![ProgramEntryRef::Song(leftover.id)]
+    );
+    assert_eq!(entries[0].position, 0);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn disposing_a_promoted_song_only_removes_it_from_the_plan(pool: PgPool) {
+    let member = admin(&pool).await;
+    let entry = add_special(
+        &pool,
+        "Promoted wish",
+        None,
+        None,
+        PlanSection::Preparing,
+        member.id,
+        &member.name,
+    )
+    .await
+    .unwrap();
+    let ProgramEntryRef::Song(song_id) = entry.kind else {
+        panic!("special wish should be a song");
+    };
+
+    WishlistItem::create_with_music_details(
+        &pool,
+        WishlistSongDetails {
+            title: "Promoted wish",
+            artist: None,
+            link: None,
+            link_title: None,
+            tempo: None,
+            musical_key: None,
+        },
+        &[],
+        WishlistCategory::Song,
+        member.id,
+        &member.name,
+    )
+    .await
+    .unwrap();
+
+    dispose_plan_item(&pool, song_id, true).await.unwrap();
+    assert!(list(&pool).await.unwrap().is_empty());
+    assert!(
+        WishlistItem::list(&pool)
+            .await
+            .unwrap()
+            .iter()
+            .any(|item| item.id == song_id)
+    );
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn disbanding_a_planned_medley_reindexes_the_section(pool: PgPool) {
+    let member = admin(&pool).await;
+    let first = song(&pool, "Disband one").await;
+    let second = song(&pool, "Disband two").await;
+    let leftover = song(&pool, "Stay after disband").await;
+    let medley_id =
+        WishlistItem::create_medley(&pool, &[first.id, second.id], "Disband me", member.id)
+            .await
+            .unwrap();
+    add_entry(
+        &pool,
+        ProgramEntryRef::Medley(medley_id),
+        PlanSection::Preparing,
+    )
+    .await
+    .unwrap();
+    add_entry(
+        &pool,
+        ProgramEntryRef::Song(leftover.id),
+        PlanSection::Preparing,
+    )
+    .await
+    .unwrap();
+
+    WishlistItem::disband_medley(&pool, medley_id, member.id, true)
+        .await
+        .unwrap();
+
+    let entries = list(&pool).await.unwrap();
+    assert_eq!(
+        catalog_ids(&entries),
+        vec![ProgramEntryRef::Song(leftover.id)]
+    );
+    assert_eq!(entries[0].position, 0);
+}

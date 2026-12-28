@@ -17,6 +17,8 @@ use uuid::Uuid;
 pub use layout::{create_round, delete_round, rename_round, save_layout};
 #[cfg(feature = "ssr")]
 pub use transfer::{move_medley, move_song};
+#[cfg(feature = "ssr")]
+pub(crate) use transfer::{move_medley_on, move_song_on};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgramRound {

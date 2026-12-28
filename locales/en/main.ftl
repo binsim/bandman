@@ -310,6 +310,7 @@ plan-section-next = Next rehearsal
 plan-section-repeat = Repeat
 plan-section-empty = Nothing here yet.
 plan-add = Add
+plan-add-to = Add to { $section }
 plan-add-title = Add to this section
 plan-add-search = Search songs and medleys
 plan-add-search-hint = Search to add a song or medley.

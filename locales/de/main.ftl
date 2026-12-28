@@ -310,6 +310,7 @@ plan-section-next = Nächste Probe
 plan-section-repeat = Wiederholen
 plan-section-empty = Hier ist noch nichts.
 plan-add = Hinzufügen
+plan-add-to = Zu { $section } hinzufügen
 plan-add-title = Zu diesem Bereich hinzufügen
 plan-add-search = Songs und Medleys suchen
 plan-add-search-hint = Suche, um einen Song oder ein Medley hinzuzufügen.

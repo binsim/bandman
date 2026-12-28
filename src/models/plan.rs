@@ -158,6 +158,19 @@ pub(crate) async fn remove_songs(
     compact_sections(connection, sections).await
 }
 
+/// Locks a medley row before the plan board so catalog deletes share one lock order.
+#[cfg(feature = "ssr")]
+pub(crate) async fn lock_medley_row(
+    connection: &mut PgConnection,
+    medley_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT id FROM wishlist_medleys WHERE id = $1 FOR UPDATE")
+        .bind(medley_id)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
+}
+
 /// Records plan sections that will disappear with a song or medley delete.
 #[cfg(feature = "ssr")]
 pub(crate) async fn sections_for_catalog_delete(
@@ -165,6 +178,9 @@ pub(crate) async fn sections_for_catalog_delete(
     song_id: Option<Uuid>,
     medley_id: Option<Uuid>,
 ) -> Result<Vec<String>, sqlx::Error> {
+    if let Some(medley_id) = medley_id {
+        lock_medley_row(connection, medley_id).await?;
+    }
     lock_plan_board(connection).await?;
     sqlx::query_scalar(
         "SELECT DISTINCT section FROM rehearsal_plan_entries

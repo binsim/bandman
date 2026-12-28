@@ -1,5 +1,5 @@
 use super::{
-    category::{ProgramEntryView, program_detail_href},
+    category::program_detail_href,
     drag::{ProgramDrag, ProgramDragKind, entry_key, start_entry_drag},
     layout::{can_move_entry, category_rounds, entry_category, entry_round_id, item_matches_entry},
     listing::{PlaceTarget, ProgramEntryActions},
@@ -9,6 +9,7 @@ use crate::{
     components::{icons::PlusIcon, order_buttons::OrderButtons},
     models::{ProgramEntryRef, ProgramRound, WishlistItem},
     pages::wishlist::add_dialog::WishlistAddDialog,
+    pages::wishlist::cards::CatalogEntryCard,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -64,7 +65,7 @@ pub(super) fn ProgramEntryRow(
                 }
             }
         >
-            <ProgramEntryView entry songs/>
+            <CatalogEntryCard entry songs=RwSignal::new(songs).into() href=href.clone()/>
             <div class="program-entry-actions">
                 <Show
                     when=move || round_id().flatten().is_some()

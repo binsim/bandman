@@ -12,6 +12,14 @@ pub(super) fn PlanPlaceDialog(
     persist: Callback<(uuid::Uuid, PlanSection)>,
 ) -> impl IntoView {
     let close = Callback::new(move |_: ()| placing.set(None));
+    let options_ref = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        if placing.get().is_some()
+            && let Some(options) = options_ref.get()
+        {
+            focus_first_button(&options);
+        }
+    });
     view! {
         <WishlistAddDialog
             open=Signal::derive(move || placing.get().is_some())
@@ -20,7 +28,7 @@ pub(super) fn PlanPlaceDialog(
             test_id="plan-place-dialog"
             close_test_id="plan-place-close"
         >
-            <div class="board-place-options">
+            <div class="board-place-options" node_ref=options_ref>
                 {move || {
                     let current_section = placing.get().and_then(|entry_id| {
                         entries
@@ -54,6 +62,19 @@ pub(super) fn PlanPlaceDialog(
         </WishlistAddDialog>
     }
 }
+
+#[cfg(feature = "hydrate")]
+fn focus_first_button(container: &web_sys::HtmlElement) {
+    use wasm_bindgen::JsCast;
+    if let Ok(Some(button)) = container.query_selector("button")
+        && let Ok(button) = button.dyn_into::<web_sys::HtmlElement>()
+    {
+        let _ = button.focus();
+    }
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn focus_first_button<T>(_container: &T) {}
 
 pub(super) fn section_title(section: PlanSection) -> String {
     match section {

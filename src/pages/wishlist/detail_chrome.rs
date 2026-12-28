@@ -108,6 +108,20 @@ pub(crate) fn ConfirmDeleteDialog(
     #[prop(optional)] extra_test_id: Option<&'static str>,
     #[prop(optional)] on_extra: Option<Callback<()>>,
 ) -> impl IntoView {
+    let dialog_ref = NodeRef::<leptos::html::Section>::new();
+    Effect::new(move |_| {
+        if let Some(dialog) = dialog_ref.get() {
+            focus_dialog(&dialog);
+        }
+    });
+    crate::components::dismissible::listen_dismiss(
+        Signal::derive(|| true),
+        dialog_ref,
+        Callback::new(|_| {}),
+        on_cancel,
+        None,
+        pending,
+    );
     view! {
         <PopupModal data_testid=popup_test_id>
             <div class="admin-delete-backdrop" data-testid=dialog_test_id>
@@ -116,6 +130,7 @@ pub(crate) fn ConfirmDeleteDialog(
                     role="dialog"
                     aria-modal="true"
                     aria-label=move || title.get()
+                    node_ref=dialog_ref
                     on:keydown=move |event: leptos::ev::KeyboardEvent| {
                         if event.key() == "Escape" && !pending.get() {
                             on_cancel.run(());
@@ -167,3 +182,16 @@ pub(crate) fn ConfirmDeleteDialog(
         </PopupModal>
     }
 }
+
+#[cfg(feature = "hydrate")]
+fn focus_dialog(dialog: &web_sys::HtmlElement) {
+    use wasm_bindgen::JsCast;
+    if let Ok(Some(button)) = dialog.query_selector("button")
+        && let Ok(button) = button.dyn_into::<web_sys::HtmlElement>()
+    {
+        let _ = button.focus();
+    }
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn focus_dialog<T>(_dialog: &T) {}

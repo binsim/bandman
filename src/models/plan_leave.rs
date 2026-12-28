@@ -3,7 +3,7 @@ use super::plan::{
     sections_for_catalog_delete,
 };
 use super::program::{self, ProgramEntryRef, ProgramError};
-use sqlx::{FromRow, PgPool, Row};
+use sqlx::{FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
 pub async fn remove_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError> {
@@ -22,33 +22,57 @@ pub async fn dispose_plan_item(
     song_id: Uuid,
     delete_song: bool,
 ) -> Result<(), PlanError> {
-    let Some((entry, plan_only)) = load_song_entry(pool, song_id).await? else {
-        return dispose_already_done(pool, song_id, delete_song).await;
+    let mut transaction = pool.begin().await?;
+    let flags: Option<(bool, Option<i32>)> = sqlx::query_as(
+        "SELECT plan_only, program_position FROM wishlist_items WHERE id = $1 FOR UPDATE",
+    )
+    .bind(song_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some((plan_only, program_position)) = flags else {
+        return if delete_song {
+            Ok(())
+        } else {
+            Err(PlanError::NotFound)
+        };
     };
-    if !plan_only {
-        return Err(PlanError::NotFound);
-    }
+    let entry = load_song_entry_on(&mut transaction, song_id).await?;
+
     if delete_song {
-        let mut transaction = pool.begin().await?;
-        sqlx::query("SELECT id FROM wishlist_items WHERE id = $1 FOR UPDATE")
-            .bind(song_id)
-            .execute(&mut *transaction)
-            .await?;
-        let sections = sections_for_catalog_delete(&mut transaction, Some(song_id), None).await?;
-        let deleted = sqlx::query("DELETE FROM wishlist_items WHERE id = $1 AND plan_only")
-            .bind(song_id)
-            .execute(&mut *transaction)
-            .await?
-            .rows_affected();
-        if deleted == 0 {
-            return dispose_already_done(pool, song_id, true).await;
+        if plan_only {
+            let sections =
+                sections_for_catalog_delete(&mut transaction, Some(song_id), None).await?;
+            sqlx::query("DELETE FROM wishlist_items WHERE id = $1 AND plan_only")
+                .bind(song_id)
+                .execute(&mut *transaction)
+                .await?;
+            compact_sections(&mut transaction, sections).await?;
+            transaction.commit().await?;
+            return Ok(());
         }
-        compact_sections(&mut transaction, sections).await?;
+        if let Some(entry) = entry {
+            delete_plan_entry_on(&mut transaction, entry.id).await?;
+        }
         transaction.commit().await?;
         return Ok(());
     }
-    move_catalog_to_program(pool, ProgramEntryRef::Song(song_id)).await?;
-    delete_plan_entry(pool, entry.id).await
+
+    if !plan_only && program_position.is_none() {
+        return Err(PlanError::NotFound);
+    }
+    if program_position.is_none() {
+        match program::move_song_on(&mut transaction, song_id).await {
+            Ok(()) | Err(ProgramError::AlreadyInProgram) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    if let Some(entry) = entry {
+        delete_plan_entry_on(&mut transaction, entry.id).await?;
+    } else if plan_only {
+        return Err(PlanError::NotFound);
+    }
+    transaction.commit().await?;
+    Ok(())
 }
 
 /// Marks a plan entry as done. Wishlist songs and medleys move into the program.
@@ -62,44 +86,47 @@ pub async fn finish_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError
     if entry.section != super::plan::PlanSection::Repeat {
         return Err(PlanError::NotFound);
     }
-    move_catalog_to_program(pool, entry.kind).await?;
-    delete_plan_entry(pool, entry.id).await
-}
-
-async fn dispose_already_done(
-    pool: &PgPool,
-    song_id: Uuid,
-    delete_song: bool,
-) -> Result<(), PlanError> {
-    let flags: Option<(bool, Option<i32>)> =
-        sqlx::query_as("SELECT plan_only, program_position FROM wishlist_items WHERE id = $1")
-            .bind(song_id)
-            .fetch_optional(pool)
-            .await?;
-    match (delete_song, flags) {
-        (true, None) => Ok(()),
-        (false, Some((false, Some(_)))) => Ok(()),
-        _ => Err(PlanError::NotFound),
+    let mut transaction = pool.begin().await?;
+    match entry.kind {
+        ProgramEntryRef::Song(id) => match program::move_song_on(&mut transaction, id).await {
+            Ok(()) | Err(ProgramError::AlreadyInProgram) => {}
+            Err(error) => return Err(error.into()),
+        },
+        ProgramEntryRef::Medley(id) => match program::move_medley_on(&mut transaction, id).await {
+            Ok(()) | Err(ProgramError::AlreadyInProgram) => {}
+            Err(error) => return Err(error.into()),
+        },
     }
+    delete_plan_entry_on(&mut transaction, entry.id).await?;
+    transaction.commit().await?;
+    Ok(())
 }
 
 async fn delete_plan_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError> {
     let mut transaction = pool.begin().await?;
-    lock_plan_board(&mut transaction).await?;
+    delete_plan_entry_on(&mut transaction, entry_id).await?;
+    transaction.commit().await?;
+    Ok(())
+}
+
+async fn delete_plan_entry_on(
+    connection: &mut PgConnection,
+    entry_id: Uuid,
+) -> Result<(), PlanError> {
+    lock_plan_board(connection).await?;
     let section: Option<String> =
         sqlx::query_scalar("SELECT section FROM rehearsal_plan_entries WHERE id = $1 FOR UPDATE")
             .bind(entry_id)
-            .fetch_optional(&mut *transaction)
+            .fetch_optional(&mut *connection)
             .await?;
     let Some(section) = section else {
         return Ok(());
     };
     sqlx::query("DELETE FROM rehearsal_plan_entries WHERE id = $1")
         .bind(entry_id)
-        .execute(&mut *transaction)
+        .execute(&mut *connection)
         .await?;
-    compact_section(&mut transaction, &section).await?;
-    transaction.commit().await?;
+    compact_section(connection, &section).await?;
     Ok(())
 }
 
@@ -116,27 +143,23 @@ async fn load_entry_optional(
     .await?)
 }
 
-async fn load_song_entry(
-    pool: &PgPool,
+async fn load_song_entry_on(
+    connection: &mut PgConnection,
     song_id: Uuid,
-) -> Result<Option<(PlanEntry, bool)>, PlanError> {
+) -> Result<Option<PlanEntry>, PlanError> {
     let Some(row) = sqlx::query(
         "SELECT entry.id, entry.wishlist_item_id, entry.medley_id, entry.section, entry.position,
-                entry.note, item.plan_only
+                entry.note
          FROM rehearsal_plan_entries AS entry
-         JOIN wishlist_items AS item ON item.id = entry.wishlist_item_id
          WHERE entry.wishlist_item_id = $1",
     )
     .bind(song_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *connection)
     .await?
     else {
         return Ok(None);
     };
-    Ok(Some((
-        PlanEntry::from_row(&row)?,
-        row.try_get("plan_only")?,
-    )))
+    Ok(Some(PlanEntry::from_row(&row)?))
 }
 
 async fn song_is_plan_only(pool: &PgPool, kind: ProgramEntryRef) -> Result<bool, PlanError> {
@@ -146,18 +169,4 @@ async fn song_is_plan_only(pool: &PgPool, kind: ProgramEntryRef) -> Result<bool,
     crate::models::WishlistItem::is_plan_only(pool, song_id)
         .await
         .map_err(Into::into)
-}
-
-async fn move_catalog_to_program(
-    pool: &PgPool,
-    reference: ProgramEntryRef,
-) -> Result<(), PlanError> {
-    let moved = match reference {
-        ProgramEntryRef::Song(id) => program::move_song(pool, id).await,
-        ProgramEntryRef::Medley(id) => program::move_medley(pool, id).await,
-    };
-    match moved {
-        Ok(()) | Err(ProgramError::AlreadyInProgram) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
 }

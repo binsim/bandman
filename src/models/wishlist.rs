@@ -307,6 +307,16 @@ where
     }
 }
 
+/// Locks a medley, then rejects it when it is already in the program.
+#[cfg(feature = "ssr")]
+async fn lock_editable_medley(
+    connection: &mut sqlx::PgConnection,
+    medley_id: Uuid,
+) -> Result<(), WishlistError> {
+    crate::models::plan::lock_medley_row(connection, medley_id).await?;
+    ensure_medley_in_wishlist(&mut *connection, medley_id).await
+}
+
 #[cfg(feature = "ssr")]
 impl WishlistItem {
     pub async fn list(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
@@ -810,10 +820,10 @@ impl WishlistItem {
         }
 
         let mut transaction = pool.begin().await?;
-        ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
+        lock_editable_medley(&mut transaction, medley_id).await?;
         ensure_items_in_wishlist(&mut *transaction, item_ids).await?;
         let medley = sqlx::query_as::<_, (Option<Uuid>, String, Option<Uuid>)>(
-            "SELECT song_category_id, name, created_by FROM wishlist_medleys WHERE id = $1 FOR UPDATE",
+            "SELECT song_category_id, name, created_by FROM wishlist_medleys WHERE id = $1",
         )
         .bind(medley_id)
         .fetch_optional(&mut *transaction)
@@ -915,10 +925,10 @@ impl WishlistItem {
             return Err(WishlistError::InvalidMedleySelection);
         }
         let mut transaction = pool.begin().await?;
-        ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
+        lock_editable_medley(&mut transaction, medley_id).await?;
         ensure_items_in_wishlist(&mut *transaction, item_ids).await?;
         let medley = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
-            "SELECT id, song_category_id FROM wishlist_medleys WHERE id = $1 FOR UPDATE",
+            "SELECT id, song_category_id FROM wishlist_medleys WHERE id = $1",
         )
         .bind(medley_id)
         .fetch_optional(&mut *transaction)
@@ -970,16 +980,11 @@ impl WishlistItem {
         item_id: Uuid,
     ) -> Result<(), WishlistError> {
         let mut transaction = pool.begin().await?;
-        ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
-        let medley_exists = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM wishlist_medleys WHERE id = $1 FOR UPDATE",
-        )
-        .bind(medley_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        if medley_exists.is_none() {
-            return Err(WishlistError::NotFound);
-        }
+        lock_editable_medley(&mut transaction, medley_id).await?;
+        sqlx::query("SELECT id FROM wishlist_items WHERE id = $1 FOR UPDATE")
+            .bind(item_id)
+            .execute(&mut *transaction)
+            .await?;
         let removed = sqlx::query(
             "DELETE FROM wishlist_medley_items WHERE medley_id = $1 AND wishlist_item_id = $2",
         )
@@ -997,10 +1002,17 @@ impl WishlistItem {
                 .fetch_one(&mut *transaction)
                 .await?;
         if remaining < 2 {
+            let sections = crate::models::plan::sections_for_catalog_delete(
+                &mut transaction,
+                None,
+                Some(medley_id),
+            )
+            .await?;
             sqlx::query("DELETE FROM wishlist_medleys WHERE id = $1")
                 .bind(medley_id)
                 .execute(&mut *transaction)
                 .await?;
+            crate::models::plan::compact_sections(&mut transaction, sections).await?;
         } else {
             let offset: i32 = sqlx::query_scalar(
                 "SELECT COALESCE(MAX(position), 0) + 1 FROM wishlist_medley_items WHERE medley_id = $1",
@@ -1048,16 +1060,7 @@ impl WishlistItem {
         }
 
         let mut transaction = pool.begin().await?;
-        ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
-        let medley_exists = sqlx::query_scalar::<_, Uuid>(
-            "SELECT id FROM wishlist_medleys WHERE id = $1 FOR UPDATE",
-        )
-        .bind(medley_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        if medley_exists.is_none() {
-            return Err(WishlistError::NotFound);
-        }
+        lock_editable_medley(&mut transaction, medley_id).await?;
 
         let mut item_ids: Vec<Uuid> = sqlx::query_scalar(
             "SELECT wishlist_item_id FROM wishlist_medley_items WHERE medley_id = $1 ORDER BY position FOR UPDATE",
@@ -1100,8 +1103,8 @@ impl WishlistItem {
         member_id: Uuid,
         is_admin: bool,
     ) -> Result<(), WishlistError> {
-        ensure_medley_in_wishlist(pool, medley_id).await?;
         let mut transaction = pool.begin().await?;
+        lock_editable_medley(&mut transaction, medley_id).await?;
         let sections = crate::models::plan::sections_for_catalog_delete(
             &mut transaction,
             None,
@@ -1197,14 +1200,38 @@ impl WishlistItem {
         member_id: Uuid,
         is_admin: bool,
     ) -> Result<(), WishlistError> {
+        for _ in 0..5 {
+            match Self::delete_once(pool, item_id, member_id, is_admin).await? {
+                DeleteAttempt::Done => return Ok(()),
+                DeleteAttempt::Retry => continue,
+            }
+        }
+        Err(WishlistError::NotFound)
+    }
+
+    async fn delete_once(
+        pool: &PgPool,
+        item_id: Uuid,
+        member_id: Uuid,
+        is_admin: bool,
+    ) -> Result<DeleteAttempt, WishlistError> {
         let mut transaction = pool.begin().await?;
+        let peeked_medley: Option<Uuid> = sqlx::query_scalar(
+            "SELECT medley_id FROM wishlist_medley_items WHERE wishlist_item_id = $1",
+        )
+        .bind(item_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
+        if let Some(medley_id) = peeked_medley {
+            crate::models::plan::lock_medley_row(&mut transaction, medley_id).await?;
+        }
         let row = sqlx::query_as::<_, (Option<Uuid>, bool)>(
             r#"
             SELECT membership.medley_id, item.plan_only
             FROM wishlist_items AS item
             LEFT JOIN wishlist_medley_items AS membership
                 ON membership.wishlist_item_id = item.id
-            WHERE item.id = $1 AND (item.proposed_by = $2 OR $3 OR item.plan_only)
+            WHERE item.id = $1 AND (item.proposed_by = $2 OR $3)
             FOR UPDATE OF item
             "#,
         )
@@ -1225,6 +1252,9 @@ impl WishlistItem {
                 WishlistError::NotFound
             });
         };
+        if medley_id != peeked_medley {
+            return Ok(DeleteAttempt::Retry);
+        }
         if plan_only {
             return Err(WishlistError::DeleteForbidden);
         }
@@ -1298,7 +1328,7 @@ impl WishlistItem {
         }
         crate::models::plan::compact_sections(&mut transaction, sections).await?;
         transaction.commit().await?;
-        Ok(())
+        Ok(DeleteAttempt::Done)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1836,6 +1866,12 @@ async fn ensure_unique_medley_name(
     } else {
         Ok(())
     }
+}
+
+#[cfg(feature = "ssr")]
+enum DeleteAttempt {
+    Done,
+    Retry,
 }
 
 #[cfg(feature = "ssr")]

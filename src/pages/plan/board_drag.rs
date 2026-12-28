@@ -17,6 +17,7 @@ pub(super) struct PlanMoveQueue {
     reload: Callback<()>,
     pending: StoredValue<VecDeque<(uuid::Uuid, PlanSection, usize)>>,
     saving: RwSignal<bool>,
+    reload_after: RwSignal<bool>,
 }
 
 pub(super) fn create_move_queue(
@@ -30,7 +31,16 @@ pub(super) fn create_move_queue(
         reload,
         pending: StoredValue::new(VecDeque::new()),
         saving: RwSignal::new(false),
+        reload_after: RwSignal::new(false),
     }
+}
+
+pub(super) fn reload_when_idle(queue: PlanMoveQueue) {
+    if queue.saving.get_untracked() || queue.pending.with_value(|pending| !pending.is_empty()) {
+        queue.reload_after.set(true);
+        return;
+    }
+    queue.reload.run(());
 }
 
 pub(super) fn persist_move(
@@ -70,6 +80,12 @@ fn flush_moves(queue: PlanMoveQueue) {
             queue.pending.update_value(|pending| pending.clear());
         }
         queue.saving.set(false);
+        if queue.pending.with_value(|pending| pending.is_empty())
+            && queue.reload_after.get_untracked()
+        {
+            queue.reload_after.set(false);
+            queue.reload.run(());
+        }
         flush_moves(queue);
     });
 }
@@ -89,6 +105,7 @@ pub(super) fn install_plan_drag(
 
     let snapshot = StoredValue::new(None::<Vec<PlanEntry>>);
     let remove_hot = RwSignal::new(false);
+    let drop_section = expect_context::<RwSignal<Option<PlanSection>>>();
     provide_context(remove_hot);
     let persist_remove = move |entry_id: uuid::Uuid| {
         super::board::request_remove(entry_id, entries, catalog, leaving, save_error, reload);
@@ -102,6 +119,7 @@ pub(super) fn install_plan_drag(
             }
             if over_remove_target(next.x, next.y) {
                 remove_hot.set(true);
+                drop_section.set(None);
                 if snapshot
                     .get_value()
                     .is_some_and(|previous| entries.get_untracked() != previous)
@@ -111,6 +129,7 @@ pub(super) fn install_plan_drag(
             } else {
                 remove_hot.set(false);
                 if let Some((section, index)) = drop_target_at(next.x, next.y, next.payload) {
+                    drop_section.set(Some(section));
                     let previous = item_tops(".plan-board", ENTRY_ATTR);
                     let before = entries.get_untracked();
                     entries
@@ -118,11 +137,14 @@ pub(super) fn install_plan_drag(
                     if entries.get_untracked() != before {
                         animate_reorder(previous, Some(&next.payload.to_string()), ENTRY_ATTR);
                     }
-                } else if snapshot
-                    .get_value()
-                    .is_some_and(|previous| entries.get_untracked() != previous)
-                {
-                    restore_drag_preview(entries, snapshot, Some(next.payload));
+                } else {
+                    drop_section.set(None);
+                    if snapshot
+                        .get_value()
+                        .is_some_and(|previous| entries.get_untracked() != previous)
+                    {
+                        restore_drag_preview(entries, snapshot, Some(next.payload));
+                    }
                 }
             }
             preview_dragged_item(next);
@@ -131,23 +153,33 @@ pub(super) fn install_plan_drag(
             if !current.dragging {
                 snapshot.set_value(None);
                 remove_hot.set(false);
+                drop_section.set(None);
                 return;
             }
             if remove_hot.get_untracked() || over_remove_target(x, y) {
                 restore_drag_preview(entries, snapshot, None);
                 persist_remove(current.payload);
             } else if let Some((section, index)) = drop_target_at(x, y, current.payload) {
-                persist_move(queue, current.payload, section, index);
+                let unchanged = snapshot
+                    .get_value()
+                    .is_some_and(|previous| previous == entries.get_untracked());
+                if unchanged {
+                    restore_drag_preview(entries, snapshot, None);
+                } else {
+                    persist_move(queue, current.payload, section, index);
+                }
             } else {
                 restore_drag_preview(entries, snapshot, None);
             }
             snapshot.set_value(None);
             remove_hot.set(false);
+            drop_section.set(None);
         },
         move |_| {
             restore_drag_preview(entries, snapshot, None);
             snapshot.set_value(None);
             remove_hot.set(false);
+            drop_section.set(None);
         },
     );
 }

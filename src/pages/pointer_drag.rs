@@ -39,7 +39,7 @@ pub(crate) fn drag_disabled() -> bool {
         web_sys::window()
             .and_then(|window| {
                 window
-                    .match_media("(max-width: 700px), (pointer: coarse)")
+                    .match_media("(max-width: 899px), (pointer: coarse)")
                     .ok()
                     .flatten()
             })
@@ -65,7 +65,9 @@ pub(crate) fn pointer_target_is_interactive(event: &leptos::ev::PointerEvent) ->
         .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
         .and_then(|target| {
             target
-                .closest("button, input, select, textarea, [role='button']")
+                .closest(
+                    "button:not(.wishlist-medley-toggle), input, select, textarea, [role='button']",
+                )
                 .ok()
                 .flatten()
         })
@@ -81,7 +83,7 @@ pub(crate) fn click_target_is_interactive(event: &leptos::ev::MouseEvent) -> boo
         .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
         .and_then(|target| {
             target
-                .closest("a, button, input, select, textarea, [role='button']")
+                .closest("a, button, input, select, textarea, [role='button'], .plan-entry-note")
                 .ok()
                 .flatten()
         })

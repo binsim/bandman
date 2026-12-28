@@ -14,7 +14,6 @@ pub(super) fn PlanAddDialog(
     section: RwSignal<Option<PlanSection>>,
     entries: RwSignal<Vec<PlanEntry>>,
     catalog: RwSignal<Vec<WishlistItem>>,
-    save_error: RwSignal<Option<String>>,
     reload: Callback<()>,
 ) -> impl IntoView {
     let query = RwSignal::new(String::new());
@@ -31,7 +30,7 @@ pub(super) fn PlanAddDialog(
             && !creating_special.get()
             && let Some(input) = search_ref.get()
         {
-            focus_input(&input);
+            focus_search(&input);
         }
     });
 
@@ -42,6 +41,7 @@ pub(super) fn PlanAddDialog(
         title.set(String::new());
         artist.set(String::new());
         link.set(String::new());
+        pending.set(false);
         form_error.set(None);
     });
 
@@ -69,7 +69,7 @@ pub(super) fn PlanAddDialog(
             if planned.contains(&reference) {
                 continue;
             }
-            let candidate = PlanAddCandidate::from_item(reference, &item);
+            let candidate = PlanAddCandidate::from_item(reference, &item, &catalog.get());
             if !candidate.matches(&needle) {
                 continue;
             }
@@ -79,17 +79,24 @@ pub(super) fn PlanAddDialog(
     });
 
     let add_catalog = move |reference: ProgramEntryRef| {
-        let Some(section) = section.get_untracked() else {
+        let Some(target) = section.get_untracked() else {
             return;
         };
         pending.set(true);
+        form_error.set(None);
         leptos::task::spawn_local(async move {
-            match plan_add_entry(reference, section).await {
+            match plan_add_entry(reference, target).await {
                 Ok(_) => {
-                    close.run(());
-                    reload.run(());
+                    if section.get_untracked() == Some(target) {
+                        close.run(());
+                        reload.run(());
+                    }
                 }
-                Err(error) => save_error.set(Some(error.to_string())),
+                Err(error) => {
+                    if section.get_untracked() == Some(target) {
+                        form_error.set(Some(error.to_string()));
+                    }
+                }
             }
             pending.set(false);
         });
@@ -116,9 +123,15 @@ pub(super) fn PlanAddDialog(
                             data-testid="plan-add-search"
                             node_ref=search_ref
                             prop:value=move || query.get()
-                            on:input=move |event| query.set(event_target_value(&event))
+                            on:input=move |event| {
+                                query.set(event_target_value(&event));
+                                form_error.set(None);
+                            }
                         />
                     </label>
+                    <Show when=move || form_error.get().is_some()>
+                        <p class="form-error" role="alert">{move || form_error.get().unwrap_or_default()}</p>
+                    </Show>
                     <div class="plan-add-options">
                         <Show when=move || query.get().trim().is_empty()>
                             <p class="muted" data-testid="plan-add-hint">
@@ -161,9 +174,13 @@ pub(super) fn PlanAddDialog(
                             <button
                                 class="plan-add-candidate"
                                 type="button"
+                                disabled=move || pending.get()
                                 data-testid="plan-add-special"
                                 on:click=move |_| {
                                     title.set(query.get_untracked().trim().to_string());
+                                    artist.set(String::new());
+                                    link.set(String::new());
+                                    form_error.set(None);
                                     creating_special.set(true);
                                 }
                             >
@@ -185,7 +202,7 @@ pub(super) fn PlanAddDialog(
                     error=form_error
                     submit_label=Signal::derive(move || tr!("plan-special-add").to_string())
                     on_submit=Callback::new(move |_| {
-                        let Some(section) = section.get_untracked() else {
+                        let Some(target) = section.get_untracked() else {
                             return;
                         };
                         pending.set(true);
@@ -198,18 +215,29 @@ pub(super) fn PlanAddDialog(
                                 title_value,
                                 Some(artist_value),
                                 Some(link_value),
-                                section,
+                                target,
                             ).await {
                                 Ok(_) => {
-                                    close.run(());
-                                    reload.run(());
+                                    if section.get_untracked() == Some(target) {
+                                        close.run(());
+                                        reload.run(());
+                                    }
                                 }
-                                Err(error) => form_error.set(Some(error.to_string())),
+                                Err(error) => {
+                                    if section.get_untracked() == Some(target) {
+                                        form_error.set(Some(error.to_string()));
+                                    }
+                                }
                             }
                             pending.set(false);
                         });
                     })
-                    on_cancel=Callback::new(move |_| creating_special.set(false))
+                    on_cancel=Callback::new(move |_| {
+                        creating_special.set(false);
+                        artist.set(String::new());
+                        link.set(String::new());
+                        form_error.set(None);
+                    })
                 />
             </Show>
         </WishlistAddDialog>
@@ -225,7 +253,11 @@ struct PlanAddCandidate {
 }
 
 impl PlanAddCandidate {
-    fn from_item(reference: ProgramEntryRef, item: &WishlistItem) -> Self {
+    fn from_item(
+        reference: ProgramEntryRef,
+        item: &WishlistItem,
+        catalog: &[WishlistItem],
+    ) -> Self {
         match reference {
             ProgramEntryRef::Song(_) => {
                 let detail = item
@@ -244,12 +276,18 @@ impl PlanAddCandidate {
                     search_text,
                 }
             }
-            ProgramEntryRef::Medley(_) => {
+            ProgramEntryRef::Medley(medley_id) => {
                 let title = item.medley_name.clone().unwrap_or_default();
                 let count = item.medley_size.unwrap_or(0);
+                let song_titles = catalog
+                    .iter()
+                    .filter(|song| song.medley_id == Some(medley_id))
+                    .map(|song| song.title.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 Self {
                     reference,
-                    search_text: title.to_lowercase(),
+                    search_text: format!("{title} {song_titles}").to_lowercase(),
                     title,
                     detail: Some(
                         tr!("wishlist-medley-song-count", { "count" => count }).to_string(),
@@ -265,9 +303,9 @@ impl PlanAddCandidate {
 }
 
 #[cfg(feature = "hydrate")]
-fn focus_input(input: &web_sys::HtmlInputElement) {
+fn focus_search(input: &web_sys::HtmlInputElement) {
     let _ = input.focus();
 }
 
 #[cfg(not(feature = "hydrate"))]
-fn focus_input<T>(_input: &T) {}
+fn focus_search<T>(_input: &T) {}

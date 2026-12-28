@@ -1,7 +1,7 @@
 use super::{
     add_dialog::PlanAddDialog,
     api::plan_remove_entry,
-    board_drag::{create_move_queue, install_plan_drag, persist_move},
+    board_drag::{create_move_queue, install_plan_drag, persist_move, reload_when_idle},
     catalog::{entry_plan_only, section_entries},
     dispose::PlanLeaveHost,
     drag::PlanDrag,
@@ -43,9 +43,8 @@ pub(super) fn apply_local_move(
     let from = entries[position].section;
     let mut entry = entries.remove(position);
     entry.section = section;
-    let mut target: Vec<_> = entries
-        .iter()
-        .filter(|item| item.section == section)
+    let mut target: Vec<_> = section_entries(entries, section)
+        .into_iter()
         .map(|item| item.id)
         .collect();
     let index = index.min(target.len());
@@ -75,8 +74,11 @@ pub(super) fn PlanBoard(
     let adding = RwSignal::new(Option::<PlanSection>::None);
     let placing = RwSignal::new(Option::<uuid::Uuid>::None);
     let leaving = RwSignal::new(Option::<uuid::Uuid>::None);
+    let drop_section = RwSignal::new(Option::<PlanSection>::None);
+    provide_context(drop_section);
 
     let move_queue = create_move_queue(entries, save_error, reload);
+    let reload = Callback::new(move |_| reload_when_idle(move_queue));
     provide_context(PlanEntryActions {
         move_by: Callback::new(move |(entry_id, delta): (uuid::Uuid, i32)| {
             let current = entries.get_untracked();
@@ -127,7 +129,7 @@ pub(super) fn PlanBoard(
             }).collect_view()}
         </div>
         <PlanRemoveDrop drag/>
-        <PlanAddDialog section=adding entries catalog save_error reload/>
+        <PlanAddDialog section=adding entries catalog reload/>
         <PlanLeaveHost leaving entries catalog reload/>
         <PlanPlaceDialog placing entries persist=Callback::new(move |(entry_id, section)| {
             let index = section_entries(&entries.get_untracked(), section).len();
@@ -146,10 +148,12 @@ fn PlanSectionColumn(
     reload: Callback<()>,
     adding: RwSignal<Option<PlanSection>>,
 ) -> impl IntoView {
+    let drop_section = expect_context::<RwSignal<Option<PlanSection>>>();
     let items = Memo::new(move |_| section_entries(&entries.get(), section));
     view! {
         <section
             class="plan-section card"
+            class:is-pointer-drop-target=move || drop_section.get() == Some(section)
             data-plan-section=section.as_str()
             data-testid="plan-section"
         >
@@ -158,8 +162,8 @@ fn PlanSectionColumn(
                 <button
                     class="btn btn-primary btn-sm plan-add"
                     type="button"
-                    aria-label=move || tr!("plan-add")
-                    title=move || tr!("plan-add")
+                    aria-label=move || tr!("plan-add-to", { "section" => section_title(section) })
+                    title=move || tr!("plan-add-to", { "section" => section_title(section) })
                     data-testid="plan-add"
                     on:click=move |_| adding.set(Some(section))
                 >
@@ -172,7 +176,7 @@ fn PlanSectionColumn(
                 </Show>
                 <For
                     each=move || items.get()
-                    key=|entry| (entry.id, entry.note.clone(), entry.kind)
+                    key=|entry| entry.id
                     children=move |entry| {
                         view! {
                             <PlanEntryCard entry entries catalog save_error reload/>

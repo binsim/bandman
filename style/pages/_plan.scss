@@ -29,6 +29,17 @@
   }
 }
 
+.plan-section.is-pointer-drop-target {
+  border-color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent-soft) 55%, var(--color-surface));
+}
+
+.plan-entry .wishlist-song-summary h3,
+.plan-entry .wishlist-medley-heading h3 {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
 @media (min-width: 900px) {
   .plan-board {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -107,7 +118,7 @@
   cursor: pointer;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 899px), (pointer: coarse) {
   .plan-entry.is-pointer-draggable {
     touch-action: auto;
   }
@@ -157,11 +168,31 @@
   display: none;
 }
 
-.plan-entry-actions:not(:has(.plan-entry-finish)) {
-  display: none;
+.plan-entry:focus-within .plan-entry-actions .plan-entry-order,
+.plan-entry:focus-within .plan-entry-actions .plan-entry-remove {
+  display: grid;
 }
 
-@media (max-width: 700px), (pointer: coarse) {
+@media (min-width: 900px) and (pointer: fine) {
+  .plan-entry {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .plan-entry:has(.plan-entry-finish) {
+    padding-inline-end: 6.75rem;
+  }
+
+  .plan-entry-actions {
+    position: absolute;
+    top: var(--space-2);
+    right: var(--space-2);
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+
+@media (max-width: 899px), (pointer: coarse) {
   .plan-entry {
     grid-template-columns: minmax(0, 1fr);
   }

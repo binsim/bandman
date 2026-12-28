@@ -18,6 +18,12 @@ export function planEntry(page: Page, title: string) {
   });
 }
 
+export function planAddCandidate(page: Page, title: string) {
+  return page.getByTestId("plan-add-candidate").filter({
+    has: page.getByText(title, { exact: true }),
+  });
+}
+
 export async function addCatalogEntry(
   page: Page,
   section: PlanSectionName,
@@ -26,12 +32,7 @@ export async function addCatalogEntry(
   await planSection(page, section).getByTestId("plan-add").click();
   await expect(page.getByTestId("plan-add-dialog")).toBeVisible();
   await page.getByTestId("plan-add-search").fill(title);
-  await page
-    .getByTestId("plan-add-candidate")
-    .filter({
-      has: page.locator(".plan-add-candidate-title", { hasText: title }),
-    })
-    .click();
+  await planAddCandidate(page, title).click();
   await expect(page.getByTestId("plan-add-dialog")).toBeHidden();
   await expect(
     planSection(page, section).getByText(title, { exact: true }),
@@ -100,34 +101,68 @@ export async function addPlanSpecial(
   return { id: entry.id, songId: entry.kind.Song };
 }
 
+async function settledBox(locator: Locator) {
+  await expect(locator).toBeVisible();
+  let previous = await locator.boundingBox();
+  await expect
+    .poll(async () => {
+      const next = await locator.boundingBox();
+      const stable =
+        previous !== null &&
+        next !== null &&
+        Math.abs(previous.x - next.x) < 0.5 &&
+        Math.abs(previous.y - next.y) < 0.5 &&
+        Math.abs(previous.width - next.width) < 0.5 &&
+        Math.abs(previous.height - next.height) < 0.5;
+      previous = next;
+      return stable;
+    })
+    .toBe(true);
+  return previous!;
+}
+
 export async function dragPlanEntry(
   page: Page,
   source: Locator,
   target: Locator,
-  apiPath = "/api/plan_move_entry",
+  apiPath: string | null = "/api/plan_move_entry",
 ): Promise<void> {
-  await expect(source).toBeVisible();
-  await source.evaluate((element) => element.scrollIntoView({ block: "end" }));
-  const startBox = (await source.boundingBox())!;
-  const startX = startBox.x + 12;
-  const startY = startBox.y + 12;
-  await page.mouse.move(startX, startY);
-  await page.mouse.down();
-  await page.mouse.move(startX + 20, startY + 16, { steps: 4 });
-  await expect(target).toBeVisible();
+  await startPlanDrag(page, source);
   await target.evaluate((element) =>
     element.scrollIntoView({ inline: "nearest", block: "nearest" }),
   );
-  const dropBox = (await target.boundingBox())!;
+  const dropBox = await settledBox(target);
   await page.mouse.move(
     dropBox.x + dropBox.width / 2,
     dropBox.y + dropBox.height / 2,
     { steps: 10 },
   );
-  await Promise.all([
-    page.waitForResponse((response) => response.url().includes(apiPath)),
-    page.mouse.up(),
-  ]);
+  if (apiPath) {
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => response.url().includes(apiPath)),
+      page.mouse.up(),
+    ]);
+    if (!response.ok()) {
+      throw new Error(
+        `Plan drag request failed: ${response.status()} ${await response.text()}`,
+      );
+    }
+    return;
+  }
+  await page.mouse.up();
+}
+
+export async function startPlanDrag(
+  page: Page,
+  source: Locator,
+): Promise<void> {
+  await source.evaluate((element) => element.scrollIntoView({ block: "end" }));
+  const startBox = await settledBox(source);
+  const startX = startBox.x + 12;
+  const startY = startBox.y + 12;
+  await page.mouse.move(startX, startY);
+  await page.mouse.down();
+  await page.mouse.move(startX + 20, startY + 16, { steps: 4 });
 }
 
 type PlanListSong = {

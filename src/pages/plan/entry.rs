@@ -34,12 +34,24 @@ pub(super) fn PlanEntryCard(
     let drag = expect_context::<RwSignal<Option<PlanDrag>>>();
     let actions = expect_context::<PlanEntryActions>();
     let entry_id = entry.id;
-    let section = entry.section;
     let kind = entry.kind;
     let navigate = use_navigate();
     let note = RwSignal::new(entry.note.clone().unwrap_or_default());
+    let note_focused = RwSignal::new(false);
+    let click_started_on_note = RwSignal::new(false);
     let confirming = RwSignal::new(false);
     let pending = RwSignal::new(false);
+    Effect::new(move |_| {
+        let stored = entries
+            .get()
+            .into_iter()
+            .find(|item| item.id == entry_id)
+            .and_then(|item| item.note)
+            .unwrap_or_default();
+        if !note_focused.get() {
+            note.set(stored);
+        }
+    });
 
     let songs = { Memo::new(move |_| catalog_songs(kind, &catalog.get())) };
     let in_program = {
@@ -54,16 +66,55 @@ pub(super) fn PlanEntryCard(
         Memo::new(move |_| section_index(&entries.get(), entry_id).is_some_and(|index| index > 0));
     let can_move_down = Memo::new(move |_| {
         let current = entries.get();
+        let Some(entry) = current.iter().find(|item| item.id == entry_id) else {
+            return false;
+        };
         section_index(&current, entry_id)
-            .is_some_and(|index| index + 1 < section_entries(&current, section).len())
+            .is_some_and(|index| index + 1 < section_entries(&current, entry.section).len())
     });
 
     let save_note = move || {
         let value = note.get_untracked();
+        let stored = {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        };
+        let current = entries
+            .get_untracked()
+            .into_iter()
+            .find(|entry| entry.id == entry_id)
+            .and_then(|entry| entry.note);
+        if stored == current {
+            note.set(stored.unwrap_or_default());
+            return;
+        }
+        let sent = stored.clone();
         leptos::task::spawn_local(async move {
-            if let Err(error) = plan_set_note(entry_id, Some(value)).await {
-                save_error.set(Some(error.to_string()));
-                reload.run(());
+            match plan_set_note(entry_id, stored.clone()).await {
+                Ok(()) => {
+                    entries.update(|entries| {
+                        if let Some(entry) = entries.iter_mut().find(|entry| entry.id == entry_id) {
+                            entry.note = stored.clone();
+                        }
+                    });
+                    let typed = note.get_untracked();
+                    let typed = typed.trim();
+                    let unchanged = match &sent {
+                        Some(sent) => typed == sent,
+                        None => typed.is_empty(),
+                    };
+                    if unchanged {
+                        note.set(sent.unwrap_or_default());
+                    }
+                }
+                Err(error) => {
+                    save_error.set(Some(error.to_string()));
+                    reload.run(());
+                }
             }
         });
     };
@@ -95,17 +146,27 @@ pub(super) fn PlanEntryCard(
             }
             data-plan-entry=entry_id.to_string()
             data-testid="plan-entry"
-            on:pointerdown=move |event| start_entry_drag(drag, entry_id, &event)
+            on:pointerdown=move |event| {
+                click_started_on_note.set(pointer_target_in_note(&event));
+                start_entry_drag(drag, entry_id, &event);
+            }
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
-                if click_target_is_interactive(&event) {
+                if click_target_is_interactive(&event) || click_started_on_note.get_untracked() {
+                    click_started_on_note.set(false);
                     return;
                 }
                 navigate(&detail_href(kind), Default::default());
             }
         >
             <CatalogEntryCard entry=kind songs=songs.into() href=detail_href(kind)/>
-            <label class="plan-entry-note">
+            <label
+                class="plan-entry-note"
+                on:pointerdown=move |event| {
+                    click_started_on_note.set(true);
+                    event.stop_propagation();
+                }
+            >
                 <span class="sr-only">{move || tr!("plan-entry-note")}</span>
                 <input
                     class="input"
@@ -113,7 +174,14 @@ pub(super) fn PlanEntryCard(
                     placeholder=move || tr!("plan-entry-note")
                     data-testid="plan-entry-note"
                     prop:value=move || note.get()
+                    on:pointerdown=|event| event.stop_propagation()
+                    on:click=|event| event.stop_propagation()
                     on:input=move |event| note.set(event_target_value(&event))
+                    on:focus=move |_| note_focused.set(true)
+                    on:blur=move |_| {
+                        note_focused.set(false);
+                        save_note();
+                    }
                     on:change=move |_| save_note()
                 />
             </label>
@@ -144,12 +212,17 @@ pub(super) fn PlanEntryCard(
                     aria-label=move || tr!("plan-entry-remove")
                     title=move || tr!("plan-entry-remove")
                     data-testid="plan-entry-remove"
-                    disabled=move || pending.get()
                     on:click=move |_| actions.remove.run(entry_id)
                 >
                     <TrashIcon />
                 </button>
-                <Show when=move || section == PlanSection::Repeat>
+                <Show when=move || {
+                    entries
+                        .get()
+                        .into_iter()
+                        .find(|item| item.id == entry_id)
+                        .is_some_and(|item| item.section == PlanSection::Repeat)
+                }>
                     <button
                         class="btn btn-ghost btn-sm plan-entry-finish"
                         type="button"
@@ -185,6 +258,23 @@ pub(super) fn PlanEntryCard(
                 on_cancel=Callback::new(move |_| confirming.set(false))
             />
         </Show>
+    }
+}
+
+fn pointer_target_in_note(event: &leptos::ev::PointerEvent) -> bool {
+    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+    {
+        use wasm_bindgen::JsCast;
+        event
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+            .and_then(|target| target.closest(".plan-entry-note").ok().flatten())
+            .is_some()
+    }
+    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
+    {
+        let _ = event;
+        false
     }
 }
 
