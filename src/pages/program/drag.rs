@@ -2,11 +2,7 @@
 use crate::pages::list_reorder::update_dragged_preview;
 use crate::{
     models::ProgramEntryRef,
-    pages::{
-        drag_session::PointerDrag,
-        list_reorder::item_origin,
-        pointer_drag::{drag_disabled, pointer_target_is_interactive},
-    },
+    pages::{drag_session::PointerDrag, list_reorder::grab_offset, pointer_drag::can_start_drag},
 };
 use leptos::prelude::*;
 
@@ -69,15 +65,6 @@ pub(super) fn category_selector(category_id: Option<uuid::Uuid>) -> String {
         "[data-testid=\"program-category\"][data-program-category=\"{}\"]",
         category_key(category_id)
     )
-}
-
-fn grab_offset(item_attr: &str, item_id: &str, pointer_x: i32, pointer_y: i32) -> (i32, i32) {
-    let (origin_x, origin_y) = item_origin(item_attr, item_id).unwrap_or((pointer_x, pointer_y));
-    (pointer_x - origin_x, pointer_y - origin_y)
-}
-
-fn can_start_drag(event: &leptos::ev::PointerEvent) -> bool {
-    event.button() == 0 && !drag_disabled() && !pointer_target_is_interactive(event)
 }
 
 /// Keeps the dragged song, medley or round under the pointer after the list moves.

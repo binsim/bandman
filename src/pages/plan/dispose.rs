@@ -1,5 +1,5 @@
 use super::api::plan_dispose_song;
-use crate::components::layout::PopupModal;
+use crate::pages::wishlist::detail_chrome::ConfirmDeleteDialog;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -13,58 +13,22 @@ pub(super) fn PlanSongLeaveDialog(
     on_cancel: Callback<()>,
 ) -> impl IntoView {
     view! {
-        <PopupModal data_testid="plan-song-leave-confirmation">
-            <div class="admin-delete-backdrop" data-testid="plan-song-leave-dialog">
-                <section
-                    class="admin-delete-dialog"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label=move || tr!("plan-song-leave-title")
-                    on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                        if event.key() == "Escape" && !pending.get() {
-                            on_cancel.run(());
-                        }
-                    }
-                >
-                    <div class="admin-delete-dialog-content">
-                        <h2>{move || tr!("plan-song-leave-title")}</h2>
-                        <p>{move || tr!("plan-song-leave-confirm", {"name" => name.get()})}</p>
-                        <Show when=move || error.get().is_some()>
-                            <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-                        </Show>
-                        <div class="admin-delete-dialog-actions">
-                            <button
-                                class="btn btn-ghost btn-danger btn-sm"
-                                type="button"
-                                data-testid="plan-song-leave-delete"
-                                disabled=move || pending.get()
-                                on:click=move |_| on_delete.run(())
-                            >
-                                {move || tr!("plan-song-leave-delete")}
-                            </button>
-                            <button
-                                class="btn btn-primary btn-sm"
-                                type="button"
-                                data-testid="plan-song-leave-program"
-                                disabled=move || pending.get()
-                                on:click=move |_| on_program.run(())
-                            >
-                                {move || tr!("wishlist-move-to-program")}
-                            </button>
-                            <button
-                                class="btn btn-ghost btn-sm"
-                                type="button"
-                                data-testid="plan-song-leave-cancel"
-                                disabled=move || pending.get()
-                                on:click=move |_| on_cancel.run(())
-                            >
-                                {move || tr!("admin-cancel")}
-                            </button>
-                        </div>
-                    </div>
-                </section>
-            </div>
-        </PopupModal>
+        <ConfirmDeleteDialog
+            popup_test_id="plan-song-leave-confirmation"
+            dialog_test_id="plan-song-leave-dialog"
+            title=Signal::derive(move || tr!("plan-song-leave-title").to_string())
+            message=Signal::derive(move || tr!("plan-song-leave-confirm", {"name" => name.get()}))
+            confirm_label=Signal::derive(move || tr!("plan-song-leave-delete").to_string())
+            confirm_test_id="plan-song-leave-delete"
+            cancel_test_id="plan-song-leave-cancel"
+            pending=pending.into()
+            error=error.into()
+            on_confirm=on_delete
+            on_cancel=on_cancel
+            extra_label=Signal::derive(move || tr!("wishlist-move-to-program").to_string())
+            extra_test_id="plan-song-leave-program"
+            on_extra=on_program
+        />
     }
 }
 

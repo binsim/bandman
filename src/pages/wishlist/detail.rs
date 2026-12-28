@@ -31,6 +31,14 @@ pub(super) fn detail_return() -> (String, String) {
     }
 }
 
+pub(super) fn program_return_path() -> String {
+    if detail_query() == "?from=plan" {
+        "/plan".to_string()
+    } else {
+        "/".to_string()
+    }
+}
+
 pub(super) fn detail_query() -> String {
     let from = use_query_map().with(|query| query.get("from").map(|value| value.to_string()));
     match from.as_deref() {
@@ -194,6 +202,7 @@ fn WishlistDetailLoaded(
                     candidate.medley_id.is_none()
                         && candidate.id != id
                         && candidate.program_position.is_none()
+                        && !candidate.plan_only
                 })
                 .collect::<Vec<_>>()
         });
@@ -284,11 +293,7 @@ fn WishlistDetailLoaded(
                 move_pending.set(true);
                 move_error.set(None);
                 let navigate = navigate.clone();
-                let return_to = if detail_query() == "?from=plan" {
-                    "/plan".to_string()
-                } else {
-                    "/".to_string()
-                };
+                let return_to = program_return_path();
                 leptos::task::spawn_local(async move {
                     match wishlist_move_to_program(id).await {
                         Ok(()) => navigate(&return_to, Default::default()),
@@ -298,8 +303,9 @@ fn WishlistDetailLoaded(
                 });
             }
         });
+        let (back_href, back_label) = detail_return();
         view! {
-            <a class="wishlist-detail-back" href=detail_return().0 data-testid="wishlist-detail-back">{detail_return().1}</a>
+            <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
             <header class="wishlist-issue-heading">
                 <div class="wishlist-issue-state-line">
                     <span class="wishlist-issue-state" data-testid="wishlist-issue-open">
@@ -404,7 +410,9 @@ fn WishlistDetailLoaded(
                         on_change=save_labels
                     />
                     <WishlistPdfPanel />
-                    <Show when=move || item.get().medley_id.is_none() && !in_program>
+                    <Show when=move || {
+                        item.get().medley_id.is_none() && !in_program && !item.get().plan_only
+                    }>
                         <MoveToProgramButton
                             name=Signal::derive(move || item.get().title)
                             is_medley=false

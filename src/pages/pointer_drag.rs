@@ -8,6 +8,10 @@ pub(crate) fn follow_transform(delta_x: i32, delta_y: i32) -> String {
     format!("translate3d({delta_x}px, {delta_y}px, 0) scale(1.02)")
 }
 
+pub(crate) fn can_start_drag(event: &leptos::ev::PointerEvent) -> bool {
+    event.button() == 0 && !drag_disabled() && !pointer_target_is_interactive(event)
+}
+
 pub(crate) fn drag_disabled() -> bool {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {

@@ -1,4 +1,4 @@
-mod add_dialog;
+pub(crate) mod add_dialog;
 mod api;
 pub(crate) mod cards;
 mod detail;

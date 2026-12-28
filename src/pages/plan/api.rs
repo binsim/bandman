@@ -13,22 +13,10 @@ pub(super) async fn plan_list() -> Result<PlanData, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
     let entries = plan::list(&pool).await.map_err(server_error)?;
-    let mut wishlist = crate::models::WishlistItem::list(&pool)
+    let catalog = crate::models::WishlistItem::list_catalog(&pool)
         .await
         .map_err(server_error)?;
-    wishlist.extend(
-        crate::models::WishlistItem::list_plan_only(&pool)
-            .await
-            .map_err(server_error)?,
-    );
-    let program = crate::models::WishlistItem::list_program(&pool)
-        .await
-        .map_err(server_error)?;
-    Ok(PlanData {
-        entries,
-        wishlist,
-        program,
-    })
+    Ok(PlanData { entries, catalog })
 }
 
 #[server(PlanAddEntry, "/api")]

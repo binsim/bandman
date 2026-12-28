@@ -312,7 +312,6 @@ plan-section-empty = Nothing here yet.
 plan-add = Add
 plan-add-title = Add to this section
 plan-add-search = Search songs and medleys
-plan-special = Special wish
 plan-special-add = Add a special wish
 plan-song-leave-title = Remove this special wish from the plan?
 plan-song-leave-confirm = "{ $name }" exists only on the plan. Delete the song or move it into the program?

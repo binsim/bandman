@@ -1,0 +1,63 @@
+use crate::{
+    models::{PlanEntry, PlanSection},
+    pages::wishlist::add_dialog::WishlistAddDialog,
+};
+use leptos::prelude::*;
+use leptos_fluent::tr;
+
+#[component]
+pub(super) fn PlanPlaceDialog(
+    placing: RwSignal<Option<uuid::Uuid>>,
+    entries: RwSignal<Vec<PlanEntry>>,
+    persist: Callback<(uuid::Uuid, PlanSection)>,
+) -> impl IntoView {
+    let close = Callback::new(move |_: ()| placing.set(None));
+    view! {
+        <WishlistAddDialog
+            open=Signal::derive(move || placing.get().is_some())
+            on_close=close
+            title=tr!("plan-entry-place-title")
+            test_id="plan-place-dialog"
+        >
+            <div class="plan-add-options">
+                {move || {
+                    let current_section = placing.get().and_then(|entry_id| {
+                        entries
+                            .get()
+                            .into_iter()
+                            .find(|entry| entry.id == entry_id)
+                            .map(|entry| entry.section)
+                    });
+                    PlanSection::ALL
+                        .into_iter()
+                        .filter(|section| Some(*section) != current_section)
+                        .map(|section| {
+                            view! {
+                                <button
+                                    class="btn btn-ghost"
+                                    type="button"
+                                    data-testid="plan-place-section"
+                                    on:click=move |_| {
+                                        if let Some(entry_id) = placing.get() {
+                                            persist.run((entry_id, section));
+                                        }
+                                    }
+                                >
+                                    {section_title(section)}
+                                </button>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </div>
+        </WishlistAddDialog>
+    }
+}
+
+pub(super) fn section_title(section: PlanSection) -> String {
+    match section {
+        PlanSection::Preparing => tr!("plan-section-preparing").to_string(),
+        PlanSection::Next => tr!("plan-section-next").to_string(),
+        PlanSection::Repeat => tr!("plan-section-repeat").to_string(),
+    }
+}

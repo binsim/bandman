@@ -266,13 +266,13 @@ async function listCleanupData(request: APIRequestContext): Promise<{
     rounds: { id: string; category_id: string | null }[];
   };
   const plan = (await planResponse.json()) as {
-    wishlist: Array<CleanupSong & { plan_only: boolean }>;
+    catalog: Array<CleanupSong & { plan_only: boolean }>;
   };
   const songs = new Map<string, CleanupSong>();
   for (const item of [
     ...wishlist.items,
     ...program.items,
-    ...plan.wishlist.filter((song) => song.plan_only),
+    ...plan.catalog.filter((song) => song.plan_only),
   ]) {
     songs.set(item.id, item);
   }

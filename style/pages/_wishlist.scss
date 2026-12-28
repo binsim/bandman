@@ -1964,8 +1964,7 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
     order: 5;
     margin-top: var(--space-3);
   }
-  .wishlist-create-medley-from-song,
-  .plan-special-note-panel { order: 6; }
+  .wishlist-create-medley-from-song { order: 6; }
   .wishlist-pdf-panel { order: 7; }
   .wishlist-program-panel { order: 8; }
   .wishlist-delete-panel { order: 9; }

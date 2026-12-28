@@ -1,5 +1,5 @@
 use super::{
-    api::{wishlist_list, wishlist_update_medley},
+    api::{wishlist_detail_list, wishlist_update_medley},
     grouping::sort_wishlist_items,
     medley::{MedleyNewSongForm, WishlistSongPicker},
     medley_detail::medley_error_message,
@@ -50,7 +50,12 @@ pub(super) fn MedleySongsEditor(
         items
             .get()
             .into_iter()
-            .filter(|item| item.medley_id.is_none() && !selected.contains(&item.id))
+            .filter(|item| {
+                item.medley_id.is_none()
+                    && item.program_position.is_none()
+                    && !item.plan_only
+                    && !selected.contains(&item.id)
+            })
             .collect::<Vec<_>>()
     });
     let finish_drag = move || {
@@ -183,7 +188,7 @@ pub(super) fn MedleySongsEditor(
                         }
                         sort_wishlist_items(items);
                     });
-                    match wishlist_list().await {
+                    match wishlist_detail_list().await {
                         Ok(data) => items.set(data.items),
                         Err(message) => rename_error.set(Some(medley_error_message(message))),
                     }

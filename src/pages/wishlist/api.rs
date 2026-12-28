@@ -10,7 +10,7 @@ pub(super) async fn wishlist_list() -> Result<WishlistData, ServerFnError> {
     wishlist_data(false).await
 }
 
-/// Wishlist and program songs, so detail pages can open entries from either board.
+/// Wishlist, program and plan-only songs, so detail pages can open entries from any board.
 #[server(WishlistDetailList, "/api")]
 pub(super) async fn wishlist_detail_list() -> Result<WishlistData, ServerFnError> {
     wishlist_data(true).await

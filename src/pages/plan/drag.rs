@@ -1,17 +1,11 @@
 use crate::pages::{
-    drag_session::PointerDrag,
-    list_reorder::item_origin,
-    pointer_drag::{drag_disabled, pointer_target_is_interactive},
+    drag_session::PointerDrag, list_reorder::grab_offset, pointer_drag::can_start_drag,
 };
 use leptos::prelude::*;
 
 pub(super) const ENTRY_ATTR: &str = "data-plan-entry";
 
 pub(super) type PlanDrag = PointerDrag<uuid::Uuid>;
-
-fn can_start_drag(event: &leptos::ev::PointerEvent) -> bool {
-    event.button() == 0 && !drag_disabled() && !pointer_target_is_interactive(event)
-}
 
 pub(super) fn start_entry_drag(
     drag: RwSignal<Option<PlanDrag>>,
@@ -21,12 +15,15 @@ pub(super) fn start_entry_drag(
     if !can_start_drag(event) {
         return;
     }
-    let (origin_x, origin_y) = item_origin(ENTRY_ATTR, &entry_id.to_string())
-        .unwrap_or((event.client_x(), event.client_y()));
     drag.set(Some(PointerDrag::begin(
         entry_id,
         event,
-        (event.client_x() - origin_x, event.client_y() - origin_y),
+        grab_offset(
+            ENTRY_ATTR,
+            &entry_id.to_string(),
+            event.client_x(),
+            event.client_y(),
+        ),
         false,
     )));
 }

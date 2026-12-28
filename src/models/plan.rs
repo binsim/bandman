@@ -56,8 +56,7 @@ pub struct PlanEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlanData {
     pub entries: Vec<PlanEntry>,
-    pub wishlist: Vec<super::wishlist::WishlistItem>,
-    pub program: Vec<super::wishlist::WishlistItem>,
+    pub catalog: Vec<super::wishlist::WishlistItem>,
 }
 
 #[cfg(feature = "ssr")]
@@ -153,42 +152,6 @@ pub(crate) async fn remove_songs(
 }
 
 #[cfg(feature = "ssr")]
-pub(crate) fn validate_title(title: &str) -> Result<String, PlanError> {
-    let title = title.trim();
-    if title.is_empty() || title.chars().count() > 120 || title.chars().any(char::is_control) {
-        return Err(PlanError::InvalidTitle);
-    }
-    Ok(title.to_string())
-}
-
-#[cfg(feature = "ssr")]
-pub(crate) fn validate_artist(artist: Option<&str>) -> Result<Option<String>, PlanError> {
-    let Some(artist) = artist.map(str::trim).filter(|artist| !artist.is_empty()) else {
-        return Ok(None);
-    };
-    if artist.chars().count() > 120 || artist.chars().any(char::is_control) {
-        return Err(PlanError::InvalidArtist);
-    }
-    Ok(Some(artist.to_string()))
-}
-
-#[cfg(feature = "ssr")]
-pub(crate) fn validate_link(link: Option<&str>) -> Result<Option<String>, PlanError> {
-    let Some(link) = link.map(str::trim).filter(|link| !link.is_empty()) else {
-        return Ok(None);
-    };
-    let lower = link.to_ascii_lowercase();
-    if link.len() > 2048
-        || link.chars().any(char::is_whitespace)
-        || link.chars().any(char::is_control)
-        || !(lower.starts_with("https://") || lower.starts_with("http://"))
-    {
-        return Err(PlanError::InvalidLink);
-    }
-    Ok(Some(link.to_string()))
-}
-
-#[cfg(feature = "ssr")]
 pub(crate) fn validate_note(note: Option<&str>, max: usize) -> Result<Option<String>, PlanError> {
     let Some(note) = note.map(str::trim).filter(|note| !note.is_empty()) else {
         return Ok(None);
@@ -200,10 +163,9 @@ pub(crate) fn validate_note(note: Option<&str>, max: usize) -> Result<Option<Str
 }
 
 #[cfg(feature = "ssr")]
-pub use super::plan_write::{
-    add_entry, add_special, add_to_program, dispose_plan_song, finish_entry, move_entry,
-    remove_entry, set_entry_note,
-};
+pub use super::plan_leave::{dispose_plan_song, finish_entry, remove_entry};
+#[cfg(feature = "ssr")]
+pub use super::plan_write::{add_entry, add_special, move_entry, set_entry_note};
 
 #[cfg(all(test, feature = "ssr"))]
 #[path = "plan_tests.rs"]

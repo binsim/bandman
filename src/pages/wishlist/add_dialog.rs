@@ -3,15 +3,17 @@ use leptos::{ev, prelude::*};
 use leptos_fluent::tr;
 
 #[component]
-pub(super) fn WishlistAddDialog(
-    open: RwSignal<bool>,
+pub(crate) fn WishlistAddDialog(
+    #[prop(into)] open: Signal<bool>,
     on_close: Callback<()>,
     title: String,
     test_id: &'static str,
+    #[prop(optional)] close_test_id: Option<&'static str>,
     children: ChildrenFn,
 ) -> impl IntoView {
     let title = StoredValue::new(title);
     let children = StoredValue::new(children);
+    let close_test_id = close_test_id.unwrap_or("wishlist-add-dialog-close");
     let escape_listener = window_event_listener(ev::keydown, move |event: ev::KeyboardEvent| {
         if event.key() == "Escape" && open.get() {
             on_close.run(());
@@ -42,7 +44,7 @@ pub(super) fn WishlistAddDialog(
                             type="button"
                             aria-label=move || tr!("wishlist-close-dialog")
                             on:click=move |_| on_close.run(())
-                            data-testid="wishlist-add-dialog-close"
+                            data-testid=close_test_id
                         >
                             "×"
                         </button>

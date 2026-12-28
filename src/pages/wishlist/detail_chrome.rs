@@ -104,6 +104,9 @@ pub(crate) fn ConfirmDeleteDialog(
     error: Signal<Option<String>>,
     on_confirm: Callback<()>,
     on_cancel: Callback<()>,
+    #[prop(optional)] extra_label: Option<Signal<String>>,
+    #[prop(optional)] extra_test_id: Option<&'static str>,
+    #[prop(optional)] on_extra: Option<Callback<()>>,
 ) -> impl IntoView {
     view! {
         <PopupModal data_testid=popup_test_id>
@@ -135,6 +138,19 @@ pub(crate) fn ConfirmDeleteDialog(
                             >
                                 {move || confirm_label.get()}
                             </button>
+                            {extra_label.zip(extra_test_id).zip(on_extra).map(|((label, test_id), on_extra)| {
+                                view! {
+                                    <button
+                                        class="btn btn-primary btn-sm"
+                                        type="button"
+                                        data-testid=test_id
+                                        on:click=move |_| on_extra.run(())
+                                        disabled=move || pending.get()
+                                    >
+                                        {move || label.get()}
+                                    </button>
+                                }
+                            })}
                             <button
                                 class="btn btn-ghost btn-sm"
                                 type="button"

@@ -1,18 +1,15 @@
 use super::{
     add_dialog::PlanAddDialog,
-    api::plan_move_entry,
+    board_drag::{install_plan_drag, persist_move},
     catalog::catalog_songs,
     dispose::{PlanSongLeaveDialog, dispose_song},
-    drag::{ENTRY_ATTR, PlanDrag},
+    drag::PlanDrag,
     entry::{PlanEntryActions, PlanEntryCard},
+    place_dialog::{PlanPlaceDialog, section_title},
 };
 use crate::{
-    components::{
-        icons::{PlusIcon, TrashIcon},
-        layout::PopupModal,
-    },
+    components::icons::{PlusIcon, TrashIcon},
     models::{PlanEntry, PlanSection, WishlistItem},
-    pages::list_reorder::{animate_reorder, item_tops},
 };
 
 use leptos::portal::Portal;
@@ -29,7 +26,21 @@ fn section_entries(entries: &[PlanEntry], section: PlanSection) -> Vec<PlanEntry
     items
 }
 
-fn apply_local_move(
+fn reindex_section(entries: &mut [PlanEntry], section: PlanSection) {
+    let mut ids: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.section == section)
+        .map(|entry| (entry.position, entry.id))
+        .collect();
+    ids.sort_by_key(|(position, id)| (*position, *id));
+    for (position, (_, id)) in ids.into_iter().enumerate() {
+        if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
+            entry.position = position as i32;
+        }
+    }
+}
+
+pub(super) fn apply_local_move(
     entries: &mut Vec<PlanEntry>,
     entry_id: uuid::Uuid,
     section: PlanSection,
@@ -38,6 +49,7 @@ fn apply_local_move(
     let Some(position) = entries.iter().position(|entry| entry.id == entry_id) else {
         return;
     };
+    let from = entries[position].section;
     let mut entry = entries.remove(position);
     entry.section = section;
     let mut target: Vec<_> = entries
@@ -55,13 +67,15 @@ fn apply_local_move(
             item.position = position as i32;
         }
     }
+    if from != section {
+        reindex_section(entries, from);
+    }
 }
 
 #[component]
 pub(super) fn PlanBoard(
     entries: RwSignal<Vec<PlanEntry>>,
-    wishlist: RwSignal<Vec<WishlistItem>>,
-    program: RwSignal<Vec<WishlistItem>>,
+    catalog: RwSignal<Vec<WishlistItem>>,
     reload: Callback<()>,
 ) -> impl IntoView {
     let drag = RwSignal::new(Option::<PlanDrag>::None);
@@ -72,19 +86,6 @@ pub(super) fn PlanBoard(
     let leaving = RwSignal::new(Option::<uuid::Uuid>::None);
     let leave_pending = RwSignal::new(false);
     let leave_error = RwSignal::new(Option::<String>::None);
-
-    let persist_move = move |entry_id: uuid::Uuid, section: PlanSection, index: usize| {
-        let previous = item_tops(".plan-board", ENTRY_ATTR);
-        entries.update(|entries| apply_local_move(entries, entry_id, section, index));
-        animate_reorder(previous, None, ENTRY_ATTR);
-        save_error.set(None);
-        leptos::task::spawn_local(async move {
-            if let Err(error) = plan_move_entry(entry_id, section, index as i32).await {
-                save_error.set(Some(error.to_string()));
-                reload.run(());
-            }
-        });
-    };
 
     provide_context(PlanEntryActions {
         move_by: Callback::new(move |(entry_id, delta): (uuid::Uuid, i32)| {
@@ -101,102 +102,29 @@ pub(super) fn PlanBoard(
             if target < 0 || target as usize >= ordered.len() {
                 return;
             }
-            persist_move(entry_id, section, target as usize);
+            persist_move(
+                entries,
+                save_error,
+                reload,
+                apply_local_move,
+                entry_id,
+                section,
+                target as usize,
+            );
         }),
         open_place: Callback::new(move |entry_id| placing.set(Some(entry_id))),
+        leave: Callback::new(move |entry_id| leaving.set(Some(entry_id))),
     });
 
-    #[cfg(feature = "hydrate")]
-    {
-        use super::{
-            api::plan_remove_entry,
-            catalog::entry_plan_only,
-            drag::{drop_target_at, over_remove_target, preview_dragged_item},
-        };
-        use crate::pages::drag_session::listen_pointer_drag;
-        let snapshot = StoredValue::new(None::<Vec<PlanEntry>>);
-        let remove_hot = RwSignal::new(false);
-        provide_context(remove_hot);
-        let persist_remove = move |entry_id: uuid::Uuid| {
-            let plan_only = entries
-                .get_untracked()
-                .into_iter()
-                .find(|entry| entry.id == entry_id)
-                .is_some_and(|entry| {
-                    entry_plan_only(&entry, &wishlist.get_untracked(), &program.get_untracked())
-                });
-            if plan_only {
-                leaving.set(Some(entry_id));
-                return;
-            }
-            entries.update(|entries| entries.retain(|entry| entry.id != entry_id));
-            save_error.set(None);
-            leptos::task::spawn_local(async move {
-                if let Err(error) = plan_remove_entry(entry_id).await {
-                    save_error.set(Some(error.to_string()));
-                    reload.run(());
-                }
-            });
-        };
-        listen_pointer_drag(
-            drag,
-            true,
-            move |next| {
-                if snapshot.get_value().is_none() {
-                    snapshot.set_value(Some(entries.get_untracked()));
-                }
-                if over_remove_target(next.x, next.y) {
-                    remove_hot.set(true);
-                    if snapshot
-                        .get_value()
-                        .is_some_and(|previous| entries.get_untracked() != previous)
-                    {
-                        restore_drag_preview(entries, snapshot, Some(next.payload));
-                    }
-                } else {
-                    remove_hot.set(false);
-                    if let Some((section, index)) = drop_target_at(next.x, next.y, next.payload) {
-                        let previous = item_tops(".plan-board", ENTRY_ATTR);
-                        let before = entries.get_untracked();
-                        entries.update(|entries| {
-                            apply_local_move(entries, next.payload, section, index)
-                        });
-                        if entries.get_untracked() != before {
-                            animate_reorder(previous, Some(&next.payload.to_string()), ENTRY_ATTR);
-                        }
-                    } else if snapshot
-                        .get_value()
-                        .is_some_and(|previous| entries.get_untracked() != previous)
-                    {
-                        restore_drag_preview(entries, snapshot, Some(next.payload));
-                    }
-                }
-                preview_dragged_item(next);
-            },
-            move |current, x, y| {
-                if !current.dragging {
-                    snapshot.set_value(None);
-                    remove_hot.set(false);
-                    return;
-                }
-                if remove_hot.get_untracked() || over_remove_target(x, y) {
-                    restore_drag_preview(entries, snapshot, None);
-                    persist_remove(current.payload);
-                } else if let Some((section, index)) = drop_target_at(x, y, current.payload) {
-                    persist_move(current.payload, section, index);
-                } else {
-                    restore_drag_preview(entries, snapshot, None);
-                }
-                snapshot.set_value(None);
-                remove_hot.set(false);
-            },
-            move |_| {
-                restore_drag_preview(entries, snapshot, None);
-                snapshot.set_value(None);
-                remove_hot.set(false);
-            },
-        );
-    }
+    install_plan_drag(
+        drag,
+        entries,
+        catalog,
+        save_error,
+        leaving,
+        reload,
+        apply_local_move,
+    );
 
     view! {
         <Show when=move || save_error.get().is_some()>
@@ -211,18 +139,16 @@ pub(super) fn PlanBoard(
                     <PlanSectionColumn
                         section
                         entries
-                        wishlist
-                        program
+                        catalog
                         save_error
                         reload
                         adding
                     />
-
                 }
             }).collect_view()}
         </div>
         <PlanRemoveDrop drag/>
-        <PlanAddDialog section=adding entries wishlist program save_error reload/>
+        <PlanAddDialog section=adding entries catalog save_error reload/>
         <Show when=move || leaving.get().is_some()>
             <PlanSongLeaveDialog
                 name=Signal::derive(move || {
@@ -234,7 +160,7 @@ pub(super) fn PlanBoard(
                         .into_iter()
                         .find(|entry| entry.id == entry_id)
                         .and_then(|entry| {
-                            catalog_songs(entry.kind, &wishlist.get(), &program.get())
+                            catalog_songs(entry.kind, &catalog.get())
                                 .first()
                                 .map(|song| song.title.clone())
                         })
@@ -271,7 +197,15 @@ pub(super) fn PlanBoard(
         </Show>
         <PlanPlaceDialog placing entries persist=Callback::new(move |(entry_id, section)| {
             let index = section_entries(&entries.get_untracked(), section).len();
-            persist_move(entry_id, section, index);
+            persist_move(
+                entries,
+                save_error,
+                reload,
+                apply_local_move,
+                entry_id,
+                section,
+                index,
+            );
             placing.set(None);
         })/>
     }
@@ -281,8 +215,7 @@ pub(super) fn PlanBoard(
 fn PlanSectionColumn(
     section: PlanSection,
     entries: RwSignal<Vec<PlanEntry>>,
-    wishlist: RwSignal<Vec<WishlistItem>>,
-    program: RwSignal<Vec<WishlistItem>>,
+    catalog: RwSignal<Vec<WishlistItem>>,
     save_error: RwSignal<Option<String>>,
     reload: Callback<()>,
     adding: RwSignal<Option<PlanSection>>,
@@ -308,7 +241,6 @@ fn PlanSectionColumn(
                 </button>
             </header>
             <div class="plan-section-entries">
-
                 <Show when=move || items.get().is_empty()>
                     <p class="muted" data-testid="plan-section-empty">{move || tr!("plan-section-empty")}</p>
                 </Show>
@@ -317,7 +249,7 @@ fn PlanSectionColumn(
                     key=|entry| (entry.id, entry.note.clone(), entry.kind)
                     children=move |entry| {
                         view! {
-                            <PlanEntryCard entry entries wishlist program save_error reload/>
+                            <PlanEntryCard entry entries catalog save_error reload/>
                         }
                     }
                 />
@@ -343,80 +275,5 @@ fn PlanRemoveDrop(drag: RwSignal<Option<PlanDrag>>) -> impl IntoView {
                 <TrashIcon />
             </div>
         </Portal>
-    }
-}
-
-#[cfg(feature = "hydrate")]
-fn restore_drag_preview(
-    entries: RwSignal<Vec<PlanEntry>>,
-    snapshot: StoredValue<Option<Vec<PlanEntry>>>,
-    dragging: Option<uuid::Uuid>,
-) {
-    let Some(previous_entries) = snapshot.get_value() else {
-        return;
-    };
-    let previous = item_tops(".plan-board", ENTRY_ATTR);
-    if entries.get_untracked() != previous_entries {
-        entries.set(previous_entries);
-    }
-    let dragging = dragging.map(|entry_id| entry_id.to_string());
-    animate_reorder(previous, dragging.as_deref(), ENTRY_ATTR);
-}
-
-fn section_title(section: PlanSection) -> String {
-    match section {
-        PlanSection::Preparing => tr!("plan-section-preparing").to_string(),
-        PlanSection::Next => tr!("plan-section-next").to_string(),
-        PlanSection::Repeat => tr!("plan-section-repeat").to_string(),
-    }
-}
-
-#[component]
-fn PlanPlaceDialog(
-    placing: RwSignal<Option<uuid::Uuid>>,
-    entries: RwSignal<Vec<PlanEntry>>,
-    persist: Callback<(uuid::Uuid, PlanSection)>,
-) -> impl IntoView {
-    let close = move |_| placing.set(None);
-    view! {
-        <Show when=move || placing.get().is_some()>
-            <button class="plan-dialog-backdrop" type="button" aria-label=move || tr!("wishlist-close-dialog") on:click=close></button>
-            <PopupModal data_testid="plan-place-dialog">
-                <section class="plan-dialog popup-modal-panel" role="dialog" aria-modal="true">
-                    <h2>{move || tr!("plan-entry-place-title")}</h2>
-                    <div class="plan-add-options">
-                        {move || {
-                            let current_section = placing.get().and_then(|entry_id| {
-                                entries
-                                    .get()
-                                    .into_iter()
-                                    .find(|entry| entry.id == entry_id)
-                                    .map(|entry| entry.section)
-                            });
-                            PlanSection::ALL
-                                .into_iter()
-                                .filter(|section| Some(*section) != current_section)
-                                .map(|section| {
-                                    view! {
-                                        <button
-                                            class="btn btn-ghost"
-                                            type="button"
-                                            data-testid="plan-place-section"
-                                            on:click=move |_| {
-                                                if let Some(entry_id) = placing.get() {
-                                                    persist.run((entry_id, section));
-                                                }
-                                            }
-                                        >
-                                            {section_title(section)}
-                                        </button>
-                                    }
-                                })
-                                .collect_view()
-                        }}
-                    </div>
-                </section>
-            </PopupModal>
-        </Show>
     }
 }

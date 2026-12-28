@@ -42,15 +42,13 @@ pub fn PlanPage() -> impl IntoView {
 #[component]
 fn PlanLoaded(initial: PlanData, plan: Resource<Result<PlanData, ServerFnError>>) -> impl IntoView {
     let entries = RwSignal::new(initial.entries);
-    let wishlist = RwSignal::new(initial.wishlist);
-    let program = RwSignal::new(initial.program);
+    let catalog = RwSignal::new(initial.catalog);
     let loaded_once = StoredValue::new(false);
     Effect::new(move |_| {
         if let Some(Ok(data)) = plan.get() {
             if loaded_once.get_value() {
                 entries.set(data.entries);
-                wishlist.set(data.wishlist);
-                program.set(data.program);
+                catalog.set(data.catalog);
             }
             loaded_once.set_value(true);
         }
@@ -61,6 +59,6 @@ fn PlanLoaded(initial: PlanData, plan: Resource<Result<PlanData, ServerFnError>>
             <h1>{move || tr!("nav-plan")}</h1>
             <p class="muted">{move || tr!("plan-lead")}</p>
         </section>
-        <PlanBoard entries wishlist program reload/>
+        <PlanBoard entries catalog reload/>
     }
 }

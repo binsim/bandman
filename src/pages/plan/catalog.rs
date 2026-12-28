@@ -2,14 +2,17 @@ use crate::models::{PlanEntry, ProgramEntryRef, WishlistItem};
 
 pub(super) fn catalog_songs(
     reference: ProgramEntryRef,
-    wishlist: &[WishlistItem],
-    program: &[WishlistItem],
+    catalog: &[WishlistItem],
 ) -> Vec<WishlistItem> {
-    let source = wishlist.iter().chain(program.iter());
     match reference {
-        ProgramEntryRef::Song(id) => source.filter(|item| item.id == id).cloned().collect(),
+        ProgramEntryRef::Song(id) => catalog
+            .iter()
+            .filter(|item| item.id == id)
+            .cloned()
+            .collect(),
         ProgramEntryRef::Medley(id) => {
-            let mut songs: Vec<_> = source
+            let mut songs: Vec<_> = catalog
+                .iter()
                 .filter(|item| item.medley_id == Some(id))
                 .cloned()
                 .collect();
@@ -19,22 +22,14 @@ pub(super) fn catalog_songs(
     }
 }
 
-pub(super) fn entry_in_program(
-    entry: &PlanEntry,
-    wishlist: &[WishlistItem],
-    program: &[WishlistItem],
-) -> bool {
-    catalog_songs(entry.kind, wishlist, program)
+pub(super) fn entry_in_program(entry: &PlanEntry, catalog: &[WishlistItem]) -> bool {
+    catalog_songs(entry.kind, catalog)
         .first()
         .is_some_and(|item| item.program_position.is_some())
 }
 
-pub(super) fn entry_plan_only(
-    entry: &PlanEntry,
-    wishlist: &[WishlistItem],
-    program: &[WishlistItem],
-) -> bool {
-    catalog_songs(entry.kind, wishlist, program)
+pub(super) fn entry_plan_only(entry: &PlanEntry, catalog: &[WishlistItem]) -> bool {
+    catalog_songs(entry.kind, catalog)
         .first()
         .is_some_and(|item| item.plan_only)
 }

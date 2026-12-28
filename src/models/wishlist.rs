@@ -211,7 +211,10 @@ impl<'r> FromRow<'r, PgRow> for WishlistItem {
 }
 
 #[cfg(feature = "ssr")]
-const WISHLIST_SONGS_SQL: &str = "SELECT item.id, item.proposed_by, membership.medley_id, membership.position AS medley_position,
+macro_rules! songs_sql {
+    ($tail:literal) => {
+        concat!(
+            "SELECT item.id, item.proposed_by, membership.medley_id, membership.position AS medley_position,
                 NULLIF(count(membership.wishlist_item_id) OVER (PARTITION BY membership.medley_id), 0) AS medley_size,
                 medley.created_by AS medley_created_by, medley_creator.name AS medley_created_by_name,
                 medley.name AS medley_name,
@@ -227,54 +230,38 @@ const WISHLIST_SONGS_SQL: &str = "SELECT item.id, item.proposed_by, membership.m
             LEFT JOIN wishlist_medleys AS medley ON medley.id = membership.medley_id
             LEFT JOIN members AS medley_creator ON medley_creator.id = medley.created_by
             LEFT JOIN wishlist_categories AS item_category ON item_category.id = item.song_category_id
-            LEFT JOIN wishlist_categories AS medley_category ON medley_category.id = medley.song_category_id
-            WHERE item.program_position IS NULL AND medley.program_position IS NULL
+            LEFT JOIN wishlist_categories AS medley_category ON medley_category.id = medley.song_category_id",
+            $tail
+        )
+    };
+}
+
+#[cfg(feature = "ssr")]
+const WISHLIST_SONGS_SQL: &str = songs_sql!(
+    " WHERE item.program_position IS NULL AND medley.program_position IS NULL
               AND NOT item.plan_only
             ORDER BY COALESCE(lower(medley.name), lower(item.title)),
-                membership.position NULLS FIRST, lower(item.title), item.title";
+                membership.position NULLS FIRST, lower(item.title), item.title"
+);
 
 #[cfg(feature = "ssr")]
-const PROGRAM_SONGS_SQL: &str = "SELECT item.id, item.proposed_by, membership.medley_id, membership.position AS medley_position,
-                NULLIF(count(membership.wishlist_item_id) OVER (PARTITION BY membership.medley_id), 0) AS medley_size,
-                medley.created_by AS medley_created_by, medley_creator.name AS medley_created_by_name,
-                medley.name AS medley_name,
-                item_category.id AS song_category_id, item_category.name AS song_category_name,
-                medley_category.id AS medley_category_id, medley_category.name AS medley_category_name,
-                item.title, item.artist, item.link, item.tempo, item.musical_key,
-                item.link_title, item.targets, item.category, item.proposed_by_name, item.created_at,
-                COALESCE(medley.program_position, item.program_position) AS program_position,
-                COALESCE(medley.round_id, item.round_id) AS round_id,
-                item.plan_only
-            FROM wishlist_items AS item
-            LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
-            LEFT JOIN wishlist_medleys AS medley ON medley.id = membership.medley_id
-            LEFT JOIN members AS medley_creator ON medley_creator.id = medley.created_by
-            LEFT JOIN wishlist_categories AS item_category ON item_category.id = item.song_category_id
-            LEFT JOIN wishlist_categories AS medley_category ON medley_category.id = medley.song_category_id
-            WHERE item.program_position IS NOT NULL OR medley.program_position IS NOT NULL
+const PROGRAM_SONGS_SQL: &str = songs_sql!(
+    " WHERE item.program_position IS NOT NULL OR medley.program_position IS NOT NULL
             ORDER BY COALESCE(medley.program_position, item.program_position),
-                membership.position NULLS FIRST, lower(item.title)";
+                membership.position NULLS FIRST, lower(item.title)"
+);
 
 #[cfg(feature = "ssr")]
-const PLAN_ONLY_SONGS_SQL: &str = "SELECT item.id, item.proposed_by, membership.medley_id, membership.position AS medley_position,
-                NULLIF(count(membership.wishlist_item_id) OVER (PARTITION BY membership.medley_id), 0) AS medley_size,
-                medley.created_by AS medley_created_by, medley_creator.name AS medley_created_by_name,
-                medley.name AS medley_name,
-                item_category.id AS song_category_id, item_category.name AS song_category_name,
-                medley_category.id AS medley_category_id, medley_category.name AS medley_category_name,
-                item.title, item.artist, item.link, item.tempo, item.musical_key,
-                item.link_title, item.targets, item.category, item.proposed_by_name, item.created_at,
-                COALESCE(medley.program_position, item.program_position) AS program_position,
-                COALESCE(medley.round_id, item.round_id) AS round_id,
-                item.plan_only
-            FROM wishlist_items AS item
-            LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
-            LEFT JOIN wishlist_medleys AS medley ON medley.id = membership.medley_id
-            LEFT JOIN members AS medley_creator ON medley_creator.id = medley.created_by
-            LEFT JOIN wishlist_categories AS item_category ON item_category.id = item.song_category_id
-            LEFT JOIN wishlist_categories AS medley_category ON medley_category.id = medley.song_category_id
-            WHERE item.plan_only
-            ORDER BY lower(item.title), item.title";
+const PLAN_ONLY_SONGS_SQL: &str = songs_sql!(
+    " WHERE item.plan_only
+            ORDER BY lower(item.title), item.title"
+);
+
+#[cfg(feature = "ssr")]
+const ALL_SONGS_SQL: &str = songs_sql!(
+    " ORDER BY COALESCE(lower(medley.name), lower(item.title)),
+                membership.position NULLS FIRST, lower(item.title), item.title"
+);
 
 /// Rejects songs that exist only on the rehearsal plan.
 #[cfg(feature = "ssr")]
@@ -345,7 +332,33 @@ where
 impl WishlistItem {
     pub async fn list(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
         let mut items = Self::load_songs(pool, WISHLIST_SONGS_SQL).await?;
+        Self::attach_feedback(pool, &mut items).await?;
+        Ok(items)
+    }
 
+    /// Program songs with medley, category and label data. Feedback stays empty.
+    pub(crate) async fn list_program(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
+        Self::load_songs(pool, PROGRAM_SONGS_SQL).await
+    }
+
+    /// Songs that exist only on the rehearsal plan.
+    pub async fn list_plan_only(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
+        Self::load_songs(pool, PLAN_ONLY_SONGS_SQL).await
+    }
+
+    /// Wishlist, program and plan-only songs, without feedback.
+    pub async fn list_catalog(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
+        Self::load_songs(pool, ALL_SONGS_SQL).await
+    }
+
+    /// Wishlist, program and plan-only songs, for detail pages that open from any board.
+    pub async fn list_all(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
+        let mut items = Self::list_catalog(pool).await?;
+        Self::attach_feedback(pool, &mut items).await?;
+        Ok(items)
+    }
+
+    async fn attach_feedback(pool: &PgPool, items: &mut [Self]) -> Result<(), WishlistError> {
         let feedback = sqlx::query_as::<_, (Uuid, Uuid, String, String)>(
             r#"
             SELECT feedback.wishlist_item_id, feedback.member_id, members.name, feedback.category
@@ -373,25 +386,7 @@ impl WishlistItem {
                 });
             }
         }
-        Ok(items)
-    }
-
-    /// Program songs with medley, category and label data. Feedback stays empty.
-    pub async fn list_program(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
-        Self::load_songs(pool, PROGRAM_SONGS_SQL).await
-    }
-
-    /// Songs that exist only on the rehearsal plan.
-    pub async fn list_plan_only(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
-        Self::load_songs(pool, PLAN_ONLY_SONGS_SQL).await
-    }
-
-    /// Wishlist, program and plan-only songs, for detail pages that open from any board.
-    pub async fn list_all(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
-        let mut items = Self::list(pool).await?;
-        items.extend(Self::list_program(pool).await?);
-        items.extend(Self::list_plan_only(pool).await?);
-        Ok(items)
+        Ok(())
     }
 
     async fn load_songs(pool: &PgPool, sql: &'static str) -> Result<Vec<Self>, WishlistError> {
@@ -1783,7 +1778,7 @@ async fn ensure_unique_medley_name(
 }
 
 #[cfg(feature = "ssr")]
-fn validate_title(title: &str) -> Result<String, WishlistError> {
+pub(crate) fn validate_title(title: &str) -> Result<String, WishlistError> {
     let title = title.trim();
     if title.is_empty() || title.chars().count() > 120 || title.chars().any(char::is_control) {
         return Err(WishlistError::InvalidTitle);
@@ -1801,7 +1796,7 @@ fn validate_medley_name(name: &str) -> Result<String, WishlistError> {
 }
 
 #[cfg(feature = "ssr")]
-fn validate_artist(artist: Option<&str>) -> Result<Option<String>, WishlistError> {
+pub(crate) fn validate_artist(artist: Option<&str>) -> Result<Option<String>, WishlistError> {
     let Some(artist) = artist.map(str::trim).filter(|artist| !artist.is_empty()) else {
         return Ok(None);
     };
@@ -1812,7 +1807,7 @@ fn validate_artist(artist: Option<&str>) -> Result<Option<String>, WishlistError
 }
 
 #[cfg(feature = "ssr")]
-fn validate_link(link: Option<&str>) -> Result<Option<String>, WishlistError> {
+pub(crate) fn validate_link(link: Option<&str>) -> Result<Option<String>, WishlistError> {
     let Some(link) = link.map(str::trim).filter(|link| !link.is_empty()) else {
         return Ok(None);
     };

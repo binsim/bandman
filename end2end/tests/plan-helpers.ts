@@ -57,6 +57,50 @@ export async function addSpecialWish(
   ).toBeVisible();
 }
 
+export async function addPlanSong(
+  request: APIRequestContext,
+  songId: string,
+  section: PlanSectionName,
+): Promise<void> {
+  const response = await request.post("/api/plan_add_entry", {
+    form: { "entry[Song]": songId, section },
+  });
+  if (!response.ok()) {
+    throw new Error(`Could not add song to plan: ${await response.text()}`);
+  }
+}
+
+export async function addPlanMedley(
+  request: APIRequestContext,
+  medleyId: string,
+  section: PlanSectionName,
+): Promise<void> {
+  const response = await request.post("/api/plan_add_entry", {
+    form: { "entry[Medley]": medleyId, section },
+  });
+  if (!response.ok()) {
+    throw new Error(`Could not add medley to plan: ${await response.text()}`);
+  }
+}
+
+export async function addPlanSpecial(
+  request: APIRequestContext,
+  section: PlanSectionName,
+  wish: { title: string; artist?: string; link?: string },
+): Promise<void> {
+  const response = await request.post("/api/plan_add_special", {
+    form: {
+      title: wish.title,
+      artist: wish.artist ?? "",
+      link: wish.link ?? "",
+      section,
+    },
+  });
+  if (!response.ok()) {
+    throw new Error(`Could not add special wish: ${await response.text()}`);
+  }
+}
+
 export async function dragPlanEntry(
   page: Page,
   source: Locator,
@@ -103,12 +147,9 @@ export async function cleanupPlanEntries(
       `Could not list plan for cleanup: ${await response.text()}`,
     );
   }
-  const data = (await response.json()) as {
-    wishlist: PlanListSong[];
-    program: PlanListSong[];
-  };
+  const data = (await response.json()) as { catalog: PlanListSong[] };
   const titleSet = new Set(titles);
-  const songIds = [...data.wishlist, ...data.program]
+  const songIds = data.catalog
     .filter((song) => song.plan_only && titleSet.has(song.title))
     .map((song) => song.id);
   await deleteSongs(request, songIds);

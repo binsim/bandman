@@ -1,0 +1,165 @@
+use super::{
+    api::plan_move_entry,
+    drag::{ENTRY_ATTR, PlanDrag},
+};
+use crate::{
+    models::{PlanEntry, PlanSection, WishlistItem},
+    pages::list_reorder::{animate_reorder, item_tops},
+};
+use leptos::prelude::*;
+
+pub(super) fn persist_move(
+    entries: RwSignal<Vec<PlanEntry>>,
+    save_error: RwSignal<Option<String>>,
+    reload: Callback<()>,
+    apply_local_move: fn(&mut Vec<PlanEntry>, uuid::Uuid, PlanSection, usize),
+    entry_id: uuid::Uuid,
+    section: PlanSection,
+    index: usize,
+) {
+    let previous = item_tops(".plan-board", ENTRY_ATTR);
+    entries.update(|entries| apply_local_move(entries, entry_id, section, index));
+    animate_reorder(previous, None, ENTRY_ATTR);
+    save_error.set(None);
+    leptos::task::spawn_local(async move {
+        if let Err(error) = plan_move_entry(entry_id, section, index as i32).await {
+            save_error.set(Some(error.to_string()));
+            reload.run(());
+        }
+    });
+}
+
+#[cfg(feature = "hydrate")]
+pub(super) fn install_plan_drag(
+    drag: RwSignal<Option<PlanDrag>>,
+    entries: RwSignal<Vec<PlanEntry>>,
+    catalog: RwSignal<Vec<WishlistItem>>,
+    save_error: RwSignal<Option<String>>,
+    leaving: RwSignal<Option<uuid::Uuid>>,
+    reload: Callback<()>,
+    apply_local_move: fn(&mut Vec<PlanEntry>, uuid::Uuid, PlanSection, usize),
+) {
+    use super::{
+        api::plan_remove_entry,
+        catalog::entry_plan_only,
+        drag::{drop_target_at, over_remove_target, preview_dragged_item},
+    };
+    use crate::pages::drag_session::listen_pointer_drag;
+
+    let snapshot = StoredValue::new(None::<Vec<PlanEntry>>);
+    let remove_hot = RwSignal::new(false);
+    provide_context(remove_hot);
+    let persist_remove = move |entry_id: uuid::Uuid| {
+        let plan_only = entries
+            .get_untracked()
+            .into_iter()
+            .find(|entry| entry.id == entry_id)
+            .is_some_and(|entry| entry_plan_only(&entry, &catalog.get_untracked()));
+        if plan_only {
+            leaving.set(Some(entry_id));
+            return;
+        }
+        entries.update(|entries| entries.retain(|entry| entry.id != entry_id));
+        save_error.set(None);
+        leptos::task::spawn_local(async move {
+            if let Err(error) = plan_remove_entry(entry_id).await {
+                save_error.set(Some(error.to_string()));
+                reload.run(());
+            }
+        });
+    };
+    listen_pointer_drag(
+        drag,
+        true,
+        move |next| {
+            if snapshot.get_value().is_none() {
+                snapshot.set_value(Some(entries.get_untracked()));
+            }
+            if over_remove_target(next.x, next.y) {
+                remove_hot.set(true);
+                if snapshot
+                    .get_value()
+                    .is_some_and(|previous| entries.get_untracked() != previous)
+                {
+                    restore_drag_preview(entries, snapshot, Some(next.payload));
+                }
+            } else {
+                remove_hot.set(false);
+                if let Some((section, index)) = drop_target_at(next.x, next.y, next.payload) {
+                    let previous = item_tops(".plan-board", ENTRY_ATTR);
+                    let before = entries.get_untracked();
+                    entries
+                        .update(|entries| apply_local_move(entries, next.payload, section, index));
+                    if entries.get_untracked() != before {
+                        animate_reorder(previous, Some(&next.payload.to_string()), ENTRY_ATTR);
+                    }
+                } else if snapshot
+                    .get_value()
+                    .is_some_and(|previous| entries.get_untracked() != previous)
+                {
+                    restore_drag_preview(entries, snapshot, Some(next.payload));
+                }
+            }
+            preview_dragged_item(next);
+        },
+        move |current, x, y| {
+            if !current.dragging {
+                snapshot.set_value(None);
+                remove_hot.set(false);
+                return;
+            }
+            if remove_hot.get_untracked() || over_remove_target(x, y) {
+                restore_drag_preview(entries, snapshot, None);
+                persist_remove(current.payload);
+            } else if let Some((section, index)) = drop_target_at(x, y, current.payload) {
+                persist_move(
+                    entries,
+                    save_error,
+                    reload,
+                    apply_local_move,
+                    current.payload,
+                    section,
+                    index,
+                );
+            } else {
+                restore_drag_preview(entries, snapshot, None);
+            }
+            snapshot.set_value(None);
+            remove_hot.set(false);
+        },
+        move |_| {
+            restore_drag_preview(entries, snapshot, None);
+            snapshot.set_value(None);
+            remove_hot.set(false);
+        },
+    );
+}
+
+#[cfg(not(feature = "hydrate"))]
+pub(super) fn install_plan_drag(
+    _drag: RwSignal<Option<PlanDrag>>,
+    _entries: RwSignal<Vec<PlanEntry>>,
+    _catalog: RwSignal<Vec<WishlistItem>>,
+    _save_error: RwSignal<Option<String>>,
+    _leaving: RwSignal<Option<uuid::Uuid>>,
+    _reload: Callback<()>,
+    _apply_local_move: fn(&mut Vec<PlanEntry>, uuid::Uuid, PlanSection, usize),
+) {
+}
+
+#[cfg(feature = "hydrate")]
+fn restore_drag_preview(
+    entries: RwSignal<Vec<PlanEntry>>,
+    snapshot: StoredValue<Option<Vec<PlanEntry>>>,
+    dragging: Option<uuid::Uuid>,
+) {
+    let Some(previous_entries) = snapshot.get_value() else {
+        return;
+    };
+    let previous = item_tops(".plan-board", ENTRY_ATTR);
+    if entries.get_untracked() != previous_entries {
+        entries.set(previous_entries);
+    }
+    let dragging = dragging.map(|entry_id| entry_id.to_string());
+    animate_reorder(previous, dragging.as_deref(), ENTRY_ATTR);
+}

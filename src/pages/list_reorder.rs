@@ -114,6 +114,16 @@ pub(crate) fn insert_index_where(
     index
 }
 
+pub(crate) fn grab_offset(
+    item_attr: &str,
+    item_id: &str,
+    pointer_x: i32,
+    pointer_y: i32,
+) -> (i32, i32) {
+    let (origin_x, origin_y) = item_origin(item_attr, item_id).unwrap_or((pointer_x, pointer_y));
+    (pointer_x - origin_x, pointer_y - origin_y)
+}
+
 pub(crate) fn item_origin(item_attr: &str, item_id: &str) -> Option<(i32, i32)> {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {

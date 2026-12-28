@@ -145,7 +145,6 @@ body:has(.plan-page) > main {
 }
 
 .plan-entry-actions .plan-entry-order,
-.plan-entry-actions .plan-entry-move,
 .plan-entry-actions .plan-entry-remove {
   display: none;
 }
@@ -168,7 +167,6 @@ body:has(.plan-page) > main {
   }
 
   .plan-entry-actions .plan-entry-order,
-  .plan-entry-actions .plan-entry-move,
   .plan-entry-actions .plan-entry-remove {
     display: grid;
   }
@@ -216,49 +214,6 @@ body:has(.plan-page) > main {
   &.is-active {
     background: var(--color-danger);
     color: #fff;
-  }
-}
-
-.plan-special-badge {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  padding: 0.15rem 0.55rem;
-  border-radius: 999px;
-  background: var(--color-accent-soft);
-  color: var(--color-text-muted);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.plan-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: rgb(15 23 42 / 0.45);
-}
-
-.plan-dialog {
-  display: grid;
-  gap: var(--space-3);
-  width: min(28rem, calc(100vw - 2rem));
-}
-
-.plan-dialog-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-
-  h2 {
-    margin: 0;
-    font-size: 1.15rem;
   }
 }
 

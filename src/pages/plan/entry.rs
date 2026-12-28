@@ -1,11 +1,10 @@
 use super::{
     api::{plan_finish_entry, plan_remove_entry, plan_set_note},
     catalog::{catalog_songs, detail_href, entry_in_program, entry_plan_only},
-    dispose::{PlanSongLeaveDialog, dispose_song},
     drag::{PlanDrag, start_entry_drag},
 };
 use crate::{
-    components::icons::{ChevronDownIcon, ChevronUpIcon, MoveIcon, TrashIcon},
+    components::{icons::TrashIcon, order_buttons::OrderButtons},
     models::{PlanEntry, PlanSection, ProgramEntryRef, WishlistItem},
     pages::{
         pointer_drag::click_target_is_interactive,
@@ -20,14 +19,14 @@ use leptos_router::hooks::use_navigate;
 pub(super) struct PlanEntryActions {
     pub move_by: Callback<(uuid::Uuid, i32)>,
     pub open_place: Callback<uuid::Uuid>,
+    pub leave: Callback<uuid::Uuid>,
 }
 
 #[component]
 pub(super) fn PlanEntryCard(
     entry: PlanEntry,
     entries: RwSignal<Vec<PlanEntry>>,
-    wishlist: RwSignal<Vec<WishlistItem>>,
-    program: RwSignal<Vec<WishlistItem>>,
+    catalog: RwSignal<Vec<WishlistItem>>,
     save_error: RwSignal<Option<String>>,
     reload: Callback<()>,
 ) -> impl IntoView {
@@ -39,18 +38,16 @@ pub(super) fn PlanEntryCard(
     let navigate = use_navigate();
     let note = RwSignal::new(entry.note.clone().unwrap_or_default());
     let confirming = RwSignal::new(false);
-    let leaving = RwSignal::new(false);
     let pending = RwSignal::new(false);
-    let leave_error = RwSignal::new(Option::<String>::None);
 
-    let songs = { Memo::new(move |_| catalog_songs(kind, &wishlist.get(), &program.get())) };
+    let songs = { Memo::new(move |_| catalog_songs(kind, &catalog.get())) };
     let in_program = {
         let entry = entry.clone();
-        Memo::new(move |_| entry_in_program(&entry, &wishlist.get(), &program.get()))
+        Memo::new(move |_| entry_in_program(&entry, &catalog.get()))
     };
     let plan_only = {
         let entry = entry.clone();
-        Memo::new(move |_| entry_plan_only(&entry, &wishlist.get(), &program.get()))
+        Memo::new(move |_| entry_plan_only(&entry, &catalog.get()))
     };
     let can_move_up = Memo::new(move |_| {
         entries
@@ -162,44 +159,26 @@ pub(super) fn PlanEntryCard(
                 />
             </label>
             <div class="plan-entry-actions">
-                <button
-                    class="btn btn-ghost btn-sm plan-entry-order"
-                    type="button"
-                    aria-label=move || tr!("plan-entry-up")
-                    title=move || tr!("plan-entry-up")
-                    disabled=move || !can_move_up.get()
-                    on:click=move |event| {
+                <OrderButtons
+                    can_up=can_move_up.into()
+                    can_down=can_move_down.into()
+                    up_label=Signal::derive(move || tr!("plan-entry-up").to_string())
+                    down_label=Signal::derive(move || tr!("plan-entry-down").to_string())
+                    move_label=Signal::derive(move || tr!("plan-entry-move").to_string())
+                    up_test_id="plan-entry-up"
+                    down_test_id="plan-entry-down"
+                    move_test_id="plan-entry-move"
+                    button_class="plan-entry-order"
+                    on_up=Callback::new(move |event| {
                         actions.move_by.run((entry_id, -1));
                         blur_button(&event);
-                    }
-                    data-testid="plan-entry-up"
-                >
-                    <ChevronUpIcon />
-                </button>
-                <button
-                    class="btn btn-ghost btn-sm plan-entry-order"
-                    type="button"
-                    aria-label=move || tr!("plan-entry-down")
-                    title=move || tr!("plan-entry-down")
-                    disabled=move || !can_move_down.get()
-                    on:click=move |event| {
+                    })
+                    on_down=Callback::new(move |event| {
                         actions.move_by.run((entry_id, 1));
                         blur_button(&event);
-                    }
-                    data-testid="plan-entry-down"
-                >
-                    <ChevronDownIcon />
-                </button>
-                <button
-                    class="btn btn-ghost btn-sm plan-entry-move"
-                    type="button"
-                    aria-label=move || tr!("plan-entry-move")
-                    title=move || tr!("plan-entry-move")
-                    on:click=move |_| actions.open_place.run(entry_id)
-                    data-testid="plan-entry-move"
-                >
-                    <MoveIcon />
-                </button>
+                    })
+                    on_move=Callback::new(move |_| actions.open_place.run(entry_id))
+                />
                 <button
                     class="btn btn-ghost btn-sm plan-entry-remove"
                     type="button"
@@ -209,7 +188,7 @@ pub(super) fn PlanEntryCard(
                     disabled=move || pending.get()
                     on:click=move |_| {
                         if plan_only.get() {
-                            leaving.set(true);
+                            actions.leave.run(entry_id);
                         } else {
                             remove();
                         }
@@ -225,7 +204,7 @@ pub(super) fn PlanEntryCard(
                         disabled=move || pending.get()
                         on:click=move |_| {
                             if plan_only.get() {
-                                leaving.set(true);
+                                actions.leave.run(entry_id);
                             } else if in_program.get() {
                                 finish();
                             } else {
@@ -251,36 +230,6 @@ pub(super) fn PlanEntryCard(
                 error=Signal::derive(|| None)
                 on_confirm=Callback::new(move |_| finish())
                 on_cancel=Callback::new(move |_| confirming.set(false))
-            />
-        </Show>
-        <Show when=move || leaving.get()>
-            <PlanSongLeaveDialog
-                name=Signal::derive(move || {
-                    songs.get().first().map(|song| song.title.clone()).unwrap_or_default()
-                })
-                pending
-                error=leave_error
-                on_delete=Callback::new(move |_| {
-                    dispose_song(
-                        entry_id,
-                        true,
-                        pending,
-                        leave_error,
-                        reload,
-                        Callback::new(move |_| leaving.set(false)),
-                    );
-                })
-                on_program=Callback::new(move |_| {
-                    dispose_song(
-                        entry_id,
-                        false,
-                        pending,
-                        leave_error,
-                        reload,
-                        Callback::new(move |_| leaving.set(false)),
-                    );
-                })
-                on_cancel=Callback::new(move |_| leaving.set(false))
             />
         </Show>
     }

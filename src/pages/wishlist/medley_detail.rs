@@ -87,11 +87,7 @@ pub(super) fn WishlistMedleyDetail(
             move_pending.set(true);
             move_error.set(None);
             let navigate = navigate.clone();
-            let return_to = if super::detail::detail_query() == "?from=plan" {
-                "/plan".to_string()
-            } else {
-                "/".to_string()
-            };
+            let return_to = super::detail::program_return_path();
             leptos::task::spawn_local(async move {
                 match wishlist_move_medley_to_program(id).await {
                     Ok(()) => navigate(&return_to, Default::default()),
@@ -121,8 +117,9 @@ pub(super) fn WishlistMedleyDetail(
         }
     });
 
+    let (back_href, back_label) = super::detail::detail_return();
     view! {
-        <a class="wishlist-detail-back" href=super::detail::detail_return().0 data-testid="wishlist-detail-back">{super::detail::detail_return().1}</a>
+        <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
         <Show when=move || error.get().is_some()>
             <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>

@@ -160,31 +160,6 @@ async fn entry_notes_are_saved(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn adding_to_program_keeps_the_plan_entry(pool: PgPool) {
-    let item = song(&pool, "Program from plan").await;
-    let entry = add_entry(
-        &pool,
-        ProgramEntryRef::Song(item.id),
-        PlanSection::Preparing,
-    )
-    .await
-    .unwrap();
-
-    add_to_program(&pool, entry.id).await.unwrap();
-
-    let entries = list(&pool).await.unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].id, entry.id);
-    assert!(
-        WishlistItem::list_program(&pool)
-            .await
-            .unwrap()
-            .iter()
-            .any(|listed| listed.id == item.id)
-    );
-}
-
-#[sqlx::test(migrations = "./migrations")]
 async fn finishing_moves_wishlist_entries_into_the_program(pool: PgPool) {
     let member = admin(&pool).await;
     let song_item = song(&pool, "Finish song").await;

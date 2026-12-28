@@ -312,7 +312,6 @@ plan-section-empty = Hier ist noch nichts.
 plan-add = Hinzufügen
 plan-add-title = Zu diesem Bereich hinzufügen
 plan-add-search = Songs und Medleys suchen
-plan-special = Sonderwunsch
 plan-special-add = Sonderwunsch hinzufügen
 plan-song-leave-title = Sonderwunsch vom Plan nehmen?
 plan-song-leave-confirm = „{ $name }“ gibt es nur im Plan. Soll der Song gelöscht oder ins Programm verschoben werden?

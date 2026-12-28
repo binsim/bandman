@@ -5,5 +5,6 @@ pub mod label_picker;
 pub mod language;
 pub mod layout;
 pub mod option_picker;
+pub mod order_buttons;
 pub mod password_strength;
 pub mod theme;

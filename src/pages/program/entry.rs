@@ -6,10 +6,7 @@ use super::{
 };
 use crate::pages::pointer_drag::click_target_is_interactive;
 use crate::{
-    components::{
-        icons::{ChevronDownIcon, ChevronUpIcon, MoveIcon, PlusIcon},
-        layout::PopupModal,
-    },
+    components::{icons::PlusIcon, layout::PopupModal, order_buttons::OrderButtons},
     models::{ProgramEntryRef, ProgramRound, WishlistItem},
 };
 use leptos::prelude::*;
@@ -85,38 +82,19 @@ pub(super) fn ProgramEntryRow(
                         }
                     }
                 >
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        aria-label=move || tr!("program-entry-up")
-                        title=move || tr!("program-entry-up")
-                        disabled=move || !can_move(-1)
-                        on:click=move |_| actions.move_entry.run((entry, -1))
-                        data-testid="program-entry-up"
-                    >
-                        <ChevronUpIcon />
-                    </button>
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        aria-label=move || tr!("program-entry-down")
-                        title=move || tr!("program-entry-down")
-                        disabled=move || !can_move(1)
-                        on:click=move |_| actions.move_entry.run((entry, 1))
-                        data-testid="program-entry-down"
-                    >
-                        <ChevronDownIcon />
-                    </button>
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        aria-label=move || tr!("program-entry-move")
-                        title=move || tr!("program-entry-move")
-                        on:click=move |_| actions.open_place.run(entry)
-                        data-testid="program-entry-move"
-                    >
-                        <MoveIcon />
-                    </button>
+                    <OrderButtons
+                        can_up=Signal::derive(move || can_move(-1))
+                        can_down=Signal::derive(move || can_move(1))
+                        up_label=Signal::derive(move || tr!("program-entry-up").to_string())
+                        down_label=Signal::derive(move || tr!("program-entry-down").to_string())
+                        move_label=Signal::derive(move || tr!("program-entry-move").to_string())
+                        up_test_id="program-entry-up"
+                        down_test_id="program-entry-down"
+                        move_test_id="program-entry-move"
+                        on_up=Callback::new(move |_| actions.move_entry.run((entry, -1)))
+                        on_down=Callback::new(move |_| actions.move_entry.run((entry, 1)))
+                        on_move=Callback::new(move |_| actions.open_place.run(entry))
+                    />
                 </Show>
             </div>
         </div>
