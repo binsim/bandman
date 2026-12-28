@@ -200,10 +200,9 @@ fn WishlistDetailLoaded(
                 let query = detail_query();
                 leptos::task::spawn_local(async move {
                     match wishlist_create_medley(ids, name, category_id).await {
-                        Ok(medley_id) => navigate(
-                            &format!("/wishlist/medley/{medley_id}{query}"),
-                            Default::default(),
-                        ),
+                        Ok(medley_id) => {
+                            navigate(&format!("/medley/{medley_id}{query}"), Default::default())
+                        }
                         Err(message) => medley_error.set(Some(medley_error_message(message))),
                     }
                     medley_pending.set(false);

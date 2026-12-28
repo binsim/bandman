@@ -281,16 +281,12 @@ test("program cards open details and return to the program", async ({
     );
 
     await entry(page, songTitle).click({ position: { x: 12, y: 12 } });
-    await expect(page).toHaveURL(
-      new RegExp(`/wishlist/song/${song.id}\\?from=program`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/song/${song.id}\\?from=program`));
     await page.getByTestId("wishlist-detail-back").click();
     await expect(page).toHaveURL(/\/$/);
 
     await entry(page, songTitle).getByTestId("wishlist-open-details").click();
-    await expect(page).toHaveURL(
-      new RegExp(`/wishlist/song/${song.id}\\?from=program`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/song/${song.id}\\?from=program`));
     await expect(page.getByTestId("wishlist-detail-back")).toHaveText(
       "Back to program",
     );
@@ -310,7 +306,7 @@ test("program cards open details and return to the program", async ({
       .getByTestId("wishlist-open-medley-details")
       .click();
     await expect(page).toHaveURL(
-      new RegExp(`/wishlist/medley/${medleyId}\\?from=program`),
+      new RegExp(`/medley/${medleyId}\\?from=program`),
     );
     await expect(page.getByTestId("medley-edit-button")).toHaveCount(0);
     await expect(page.getByTestId("wishlist-move-to-program")).toHaveCount(0);
@@ -333,7 +329,7 @@ test("a song can be moved from the wishlist into the program", async ({
   const songTitle = `Program song ${testRunId}b`;
   const song = await createSong(request, { title: songTitle });
   try {
-    await gotoHydrated(page, `/wishlist/song/${song.id}`);
+    await gotoHydrated(page, `/song/${song.id}`);
     await page.getByTestId("wishlist-move-to-program").click();
     await page.getByTestId("wishlist-confirm-move-to-program").click();
     await page.waitForURL((url) => url.pathname === "/");

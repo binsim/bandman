@@ -15,7 +15,8 @@ use leptos_fluent::{I18n, leptos_fluent};
 use leptos_meta::{MetaTags, Title, provide_meta_context};
 use leptos_router::{
     ParamSegment, StaticSegment,
-    components::{Route, Router, Routes},
+    components::{Redirect, Route, Router, Routes},
+    hooks::{use_params_map, use_query_map},
 };
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -90,8 +91,10 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("setup"), ParamSegment("token")) view=SetupPage/>
                             <Route path=(StaticSegment("account"), StaticSegment("password")) view=ChangePasswordPage/>
                             <Route path=StaticSegment("wishlist") view=WishlistPage/>
-                            <Route path=(StaticSegment("wishlist"), StaticSegment("song"), ParamSegment("id")) view=WishlistSongDetailPage/>
-                            <Route path=(StaticSegment("wishlist"), StaticSegment("medley"), ParamSegment("id")) view=WishlistMedleyDetailPage/>
+                            <Route path=(StaticSegment("song"), ParamSegment("id")) view=WishlistSongDetailPage/>
+                            <Route path=(StaticSegment("medley"), ParamSegment("id")) view=WishlistMedleyDetailPage/>
+                            <Route path=(StaticSegment("wishlist"), StaticSegment("song"), ParamSegment("id")) view=LegacySongDetailRedirect/>
+                            <Route path=(StaticSegment("wishlist"), StaticSegment("medley"), ParamSegment("id")) view=LegacyMedleyDetailRedirect/>
                             <Route path=StaticSegment("plan") view=PlanPage/>
                             <Route path=StaticSegment("finance") view=FinancePage/>
                             <Route path=StaticSegment("admin") view=AdminPage/>
@@ -145,6 +148,22 @@ fn LanguagePreferenceSync() -> impl IntoView {
 
     let _ = i18n;
     ().into_view()
+}
+
+#[component]
+fn LegacySongDetailRedirect() -> impl IntoView {
+    view! { <Redirect path=legacy_detail_path("song")/> }
+}
+
+#[component]
+fn LegacyMedleyDetailRedirect() -> impl IntoView {
+    view! { <Redirect path=legacy_detail_path("medley")/> }
+}
+
+fn legacy_detail_path(kind: &str) -> String {
+    let id = use_params_map().with(|params| params.get("id").unwrap_or_default());
+    let query = use_query_map().with(|query| query.to_query_string());
+    format!("/{kind}/{id}{query}")
 }
 
 pub(crate) fn persist_language(language_id: &str) {

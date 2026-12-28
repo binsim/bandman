@@ -494,7 +494,7 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
             on:click=move |event: leptos::ev::MouseEvent| {
                 event.stop_propagation();
                 if !click_target_is_interactive(&event) {
-                    navigate(&format!("/wishlist/song/{item_id}"), Default::default());
+                    navigate(&format!("/song/{item_id}"), Default::default());
                 }
             }
             data-testid="wishlist-item"
@@ -504,7 +504,7 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
             <div class="wishlist-item-line">
                 <SongCardBody
                     item=item.get()
-                    href=format!("/wishlist/song/{item_id}")
+                    href=format!("/song/{item_id}")
                     extra=view! {
                         <Show when=move || {
                             item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)

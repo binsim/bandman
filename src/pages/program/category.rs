@@ -59,7 +59,7 @@ pub(super) fn ProgramCategory(
 
 pub(super) fn program_detail_href(entry: ProgramEntryRef) -> String {
     match entry {
-        ProgramEntryRef::Song(id) => format!("/wishlist/song/{id}?from=program"),
-        ProgramEntryRef::Medley(id) => format!("/wishlist/medley/{id}?from=program"),
+        ProgramEntryRef::Song(id) => format!("/song/{id}?from=program"),
+        ProgramEntryRef::Medley(id) => format!("/medley/{id}?from=program"),
     }
 }

@@ -113,7 +113,7 @@ export async function moveWishlistItemToCategory(
   const isMedley = (await item.getAttribute("data-medley-name")) !== null;
   if (isMedley) {
     await item.getByTestId("wishlist-open-medley-details").click();
-    await expect(page).toHaveURL(/\/wishlist\/medley\//);
+    await expect(page).toHaveURL(/\/medley\//);
   } else {
     await openSongDetails(page, item);
   }

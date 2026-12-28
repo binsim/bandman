@@ -66,7 +66,7 @@ pub(super) fn entry_title(entry: &PlanEntry, catalog: &[WishlistItem]) -> String
 
 pub(super) fn detail_href(reference: ProgramEntryRef) -> String {
     match reference {
-        ProgramEntryRef::Song(id) => format!("/wishlist/song/{id}?from=plan"),
-        ProgramEntryRef::Medley(id) => format!("/wishlist/medley/{id}?from=plan"),
+        ProgramEntryRef::Song(id) => format!("/song/{id}?from=plan"),
+        ProgramEntryRef::Medley(id) => format!("/medley/{id}?from=plan"),
     }
 }

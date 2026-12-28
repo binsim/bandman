@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn next_path_allows_only_local_app_paths() {
         assert_eq!(safe_next_path("/wishlist"), Some("/wishlist"));
-        assert_eq!(safe_next_path("/wishlist/song/1"), Some("/wishlist/song/1"));
+        assert_eq!(safe_next_path("/song/1"), Some("/song/1"));
         assert_eq!(safe_next_path("https://evil.example"), None);
         assert_eq!(safe_next_path("//evil.example"), None);
         assert_eq!(safe_next_path("/\\evil.example"), None);

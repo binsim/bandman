@@ -221,7 +221,7 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(line.getByTestId("wishlist-open-details")).toBeVisible();
     await expect(line.getByTestId("wishlist-open-details")).toHaveAttribute(
       "href",
-      /\/wishlist\/song\//,
+      /\/song\//,
     );
     await expect(line.getByTestId("wishliste-feedback-edit")).toHaveCount(0);
   });

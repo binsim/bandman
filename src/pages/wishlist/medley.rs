@@ -266,13 +266,13 @@ pub(super) fn WishlistMedley(
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
                 if !super::listing::click_target_is_interactive(&event) {
-                    navigate(&format!("/wishlist/medley/{id}"), Default::default());
+                    navigate(&format!("/medley/{id}"), Default::default());
                 }
             }
             data-testid="wishlist-medley"
             data-medley-name=move || medley_name
         >
-            <MedleyCardInner songs=songs.into() href=format!("/wishlist/medley/{id}")/>
+            <MedleyCardInner songs=songs.into() href=format!("/medley/{id}")/>
         </section>
     }
     .into_any()

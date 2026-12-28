@@ -58,7 +58,7 @@ test("songs and special wishes can be planned for rehearsal", async ({
     await planEntry(page, specialTitle)
       .getByTestId("wishlist-open-details")
       .click();
-    await expect(page).toHaveURL(/\/wishlist\/song\/.+\?from=plan/);
+    await expect(page).toHaveURL(/\/song\/.+\?from=plan/);
     await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
     await expect(
       page.getByRole("heading", { name: specialTitle, exact: true }),
@@ -719,7 +719,7 @@ test("plan cards open song details and return to the plan", async ({
       .getByTestId("wishlist-open-details")
       .click();
     await expect(page).toHaveURL(
-      new RegExp(`/wishlist/song/${wishlistSong.id}\\?from=plan`),
+      new RegExp(`/song/${wishlistSong.id}\\?from=plan`),
     );
     await expect(page.getByTestId("wishlist-detail-back")).toHaveText(
       "Back to plan",
@@ -729,7 +729,7 @@ test("plan cards open song details and return to the plan", async ({
 
     await planEntry(page, programTitle).click({ position: { x: 12, y: 12 } });
     await expect(page).toHaveURL(
-      new RegExp(`/wishlist/song/${programSong.id}\\?from=plan`),
+      new RegExp(`/song/${programSong.id}\\?from=plan`),
     );
     await expect(page.getByTestId("wishlist-reviews-panel")).toHaveCount(0);
     await expect(page.getByTestId("wishlist-move-to-program")).toHaveCount(0);
@@ -742,9 +742,7 @@ test("plan cards open song details and return to the plan", async ({
     await planEntry(page, medleyName)
       .getByTestId("wishlist-open-medley-details")
       .click();
-    await expect(page).toHaveURL(
-      new RegExp(`/wishlist/medley/${medleyId}\\?from=plan`),
-    );
+    await expect(page).toHaveURL(new RegExp(`/medley/${medleyId}\\?from=plan`));
     await page.getByTestId("wishlist-detail-back").click();
     await expect(page).toHaveURL(/\/plan$/);
   } finally {
@@ -811,7 +809,7 @@ test(
     try {
       await moveSongToProgram(request, song.id);
       await addPlanEntry(request, { song: song.id }, "next");
-      await gotoHydrated(page, `/wishlist/song/${song.id}?from=plan`);
+      await gotoHydrated(page, `/song/${song.id}?from=plan`);
       const heading = page.locator(".wishlist-issue-heading");
       const labels = page.getByTestId("wishlist-song-labels-panel");
       await expect(heading).toBeVisible();
@@ -854,7 +852,7 @@ test(
       link: "https://example.com/special-line",
     });
     try {
-      await gotoHydrated(page, `/wishlist/song/${special.songId}?from=plan`);
+      await gotoHydrated(page, `/song/${special.songId}?from=plan`);
       await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
       await expect(page.getByTestId("wishlist-move-to-program")).toHaveCount(0);
       await expect(

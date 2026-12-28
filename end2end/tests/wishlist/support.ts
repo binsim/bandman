@@ -316,7 +316,7 @@ export function testWishlistRoles(
           createSong: createTrackedSong,
           openCreatedSongDetail: async (page, title) => {
             const song = await createTrackedSong(page.request, { title });
-            await gotoHydrated(page, `/wishlist/song/${song.id}`);
+            await gotoHydrated(page, `/song/${song.id}`);
             await expect(
               page.getByTestId("wishlist-song-detail"),
             ).toBeVisible();

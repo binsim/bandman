@@ -45,7 +45,7 @@ testWishlistRoles("medley", { heavyCross: true }, (tools) => {
     await expect(
       medley.locator(".wishlist-medley-songs [data-song-name]"),
     ).toHaveCount(2);
-    await expect(medley.locator('a[href^="/wishlist/song/"]')).toHaveCount(0);
+    await expect(medley.locator('a[href^="/song/"]')).toHaveCount(0);
     await expect(
       page.getByTestId("wishlist-song-information-panel"),
     ).toHaveCount(0);
@@ -144,7 +144,7 @@ testWishlistRoles("medley", { heavyCross: true }, (tools) => {
       page.getByTestId("wishlist-category-group").filter({ has: boardMedley }),
     ).toHaveAttribute("data-category-id", "");
     await boardMedley.getByTestId("wishlist-open-medley-details").click();
-    await expect(page).toHaveURL(/\/wishlist\/medley\//);
+    await expect(page).toHaveURL(/\/medley\//);
   });
 
   test("adding songs to medley is possible", async ({ page }) => {
@@ -286,9 +286,7 @@ testWishlistRoles("medley", { heavyCross: true }, (tools) => {
     await expect(
       page.getByTestId("wishlist-song-information-panel"),
     ).toHaveCount(0);
-    await expect(medleyLine.locator('a[href^="/wishlist/song/"]')).toHaveCount(
-      0,
-    );
+    await expect(medleyLine.locator('a[href^="/song/"]')).toHaveCount(0);
 
     const renamedMedley = `${editMedleyName} renamed`;
     await page.getByTestId("wishlist-detail-edit").click();
