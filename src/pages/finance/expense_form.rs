@@ -2,11 +2,11 @@ use super::api::{
     finance_expense_form, finance_private_expense, finance_save_expense,
     finance_save_private_expense,
 };
-use super::detail::{FinanceField, PRIVATE_HOME, localize_finance_error, strip_server_error};
+use super::detail::{FinanceField, PRIVATE_HOME};
 use super::form::{
     ExpenseErrorAt, FinanceFormActions, FinanceFormLoad, FinanceIdPage, FormStatus,
     client_expense_errors, expense_error_at, field_error_is, field_error_signal,
-    form_error_callbacks, invalid_attr, use_form_alive,
+    form_error_callbacks, invalid_attr, spawn_finance_save, use_form_alive,
 };
 use super::money::{input_amount, parse_money, today};
 use super::receipt::{ExpenseReceiptPanel, upload_pending_receipt};
@@ -40,6 +40,36 @@ pub fn FinanceExpenseEditPage() -> impl IntoView {
                 test_id="finance-expense-edit"
                 title_key=None
                 back_href=format!("/finance/expense/{id}")
+                back_label_key="finance-back"
+            />
+        }.into_any())/>
+    }
+}
+
+#[component]
+pub fn FinancePrivateNewPage() -> impl IntoView {
+    view! {
+        <super::FinanceGate>
+            <PrivateExpenseForm
+                expense_id=None
+                test_id="finance-private-new"
+                title_key=Some("finance-add-expense")
+                back_href=PRIVATE_HOME.to_string()
+                back_label_key="finance-back-to-private"
+            />
+        </super::FinanceGate>
+    }
+}
+
+#[component]
+pub fn FinancePrivateEditPage() -> impl IntoView {
+    view! {
+        <FinanceIdPage view=Callback::new(|id| view! {
+            <PrivateExpenseForm
+                expense_id=Some(id)
+                test_id="finance-private-edit"
+                title_key=None
+                back_href=format!("/finance/private/{id}")
                 back_label_key="finance-back"
             />
         }.into_any())/>
@@ -106,7 +136,7 @@ fn ExpenseForm(data: ExpenseFormData) -> impl IntoView {
 }
 
 #[component]
-pub(super) fn PrivateExpenseForm(
+fn PrivateExpenseForm(
     expense_id: Option<Uuid>,
     test_id: &'static str,
     title_key: Option<&'static str>,
@@ -169,26 +199,6 @@ fn SharedExpenseForm(
     let navigate = use_navigate();
     let alive = use_form_alive();
     let receipt_input = NodeRef::<leptos::html::Input>::new();
-    let description_id = if private {
-        "finance-private-description"
-    } else {
-        "finance-expense-description"
-    };
-    let date_id = if private {
-        "finance-private-date"
-    } else {
-        "finance-expense-date"
-    };
-    let amount_id = if private {
-        "finance-private-amount"
-    } else {
-        "finance-expense-amount"
-    };
-    let save_id = if private {
-        "finance-save-private"
-    } else {
-        "finance-save-expense"
-    };
 
     let (_, mark) = form_error_callbacks(status, alive, move || {
         client_expense_errors(
@@ -211,53 +221,48 @@ fn SharedExpenseForm(
         let Some(amount_cents) = parse_money(&amount.get()) else {
             return;
         };
-        let Ok(spent_on) = spent_on.get().parse() else {
+        let Ok(spent_on_value) = spent_on.get().parse() else {
             return;
         };
-        pending.set(true);
-        status.errors.set(Vec::new());
-        status.server_errors.set(Vec::new());
-        let navigate = navigate.clone();
-        leptos::task::spawn_local(async move {
-            let saved = if private {
-                finance_save_private_expense(PrivateExpenseDraft {
-                    id: expense_id,
-                    description: description.get_untracked(),
-                    amount_cents,
-                    spent_on,
-                })
-                .await
-            } else {
-                finance_save_expense(ExpenseDraft {
-                    id: expense_id,
-                    description: description.get_untracked(),
-                    amount_cents,
-                    spent_on,
-                    paid_by: paid_by.get_untracked(),
-                })
-                .await
-            };
-            match saved {
-                Ok(id) => {
-                    if expense_id.is_none() {
-                        let _ = upload_pending_receipt(id, private, receipt_input).await;
-                    }
-                    let href = if private {
-                        format!("/finance/private/{id}")
-                    } else {
-                        format!("/finance/expense/{id}")
-                    };
-                    navigate(&href, Default::default());
+        let description_value = description.get();
+        let paid_by_value = paid_by.get();
+        spawn_finance_save(
+            status,
+            pending,
+            navigate.clone(),
+            move |id| {
+                if private {
+                    format!("/finance/private/{id}")
+                } else {
+                    format!("/finance/expense/{id}")
                 }
-                Err(message) => {
-                    let raw = strip_server_error(&message.to_string()).to_string();
-                    status
-                        .server_errors
-                        .set(vec![(expense_error_at(&raw), localize_finance_error(&raw))]);
-                    pending.set(false);
+            },
+            expense_error_at,
+            move || async move {
+                let saved = if private {
+                    finance_save_private_expense(PrivateExpenseDraft {
+                        id: expense_id,
+                        description: description_value,
+                        amount_cents,
+                        spent_on: spent_on_value,
+                    })
+                    .await
+                } else {
+                    finance_save_expense(ExpenseDraft {
+                        id: expense_id,
+                        description: description_value,
+                        amount_cents,
+                        spent_on: spent_on_value,
+                        paid_by: paid_by_value,
+                    })
+                    .await
+                }?;
+                if expense_id.is_none() {
+                    let _ = upload_pending_receipt(saved, private, receipt_input).await;
                 }
-            }
-        });
+                Ok(saved)
+            },
+        );
     };
 
     view! {
@@ -267,7 +272,7 @@ fn SharedExpenseForm(
                 <FinanceField error=field_error_signal(status, ExpenseErrorAt::Description)>
                     <label class="field">
                         <span class="field-label">{move || tr!("finance-description")}</span>
-                        <input class="input finance-edit-title" data-testid=description_id maxlength="80"
+                        <input class="input finance-edit-title" data-testid="finance-expense-description" maxlength="80"
                             aria-invalid=move || invalid_attr(field_error_is(status, ExpenseErrorAt::Description))
                             prop:value=move || description.get()
                             on:input=move |event| {
@@ -280,7 +285,7 @@ fn SharedExpenseForm(
                 <FinanceField error=field_error_signal(status, ExpenseErrorAt::Date)>
                     <label class="field">
                         <span class="field-label">{move || tr!("finance-date")}</span>
-                        <input class="input finance-edit-date" data-testid=date_id type="date"
+                        <input class="input finance-edit-date" data-testid="finance-expense-date" type="date"
                             aria-invalid=move || invalid_attr(field_error_is(status, ExpenseErrorAt::Date))
                             prop:value=move || spent_on.get()
                             on:input=move |event| {
@@ -299,7 +304,7 @@ fn SharedExpenseForm(
                 <FinanceField error=field_error_signal(status, ExpenseErrorAt::Amount)>
                     <label class="field finance-edit-amount">
                         <span class="field-label">{move || tr!("finance-amount")}</span>
-                        <input class="input" data-testid=amount_id inputmode="decimal"
+                        <input class="input" data-testid="finance-expense-amount" inputmode="decimal"
                             aria-invalid=move || invalid_attr(field_error_is(status, ExpenseErrorAt::Amount))
                             prop:value=move || amount.get()
                             on:input=move |event| {
@@ -337,7 +342,7 @@ fn SharedExpenseForm(
             <FinanceFormActions
                 pending
                 cancel_href
-                save_test_id=save_id
+                save_test_id="finance-save-expense"
                 error=field_error_signal(status, ExpenseErrorAt::Form)
             />
             </div>

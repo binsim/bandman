@@ -15,11 +15,10 @@ pub fn ExpenseReceiptPanel(
     let pending = RwSignal::new(false);
     let confirming = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
-    let draft = expense_id.is_none();
 
     let upload = move |_| {
         error.set(None);
-        if draft {
+        if expense_id.is_none() {
             match selected_receipt_file(receipt_input) {
                 Some(file) if receipt_too_large(&file) => {
                     clear_receipt_input(receipt_input);
@@ -52,7 +51,7 @@ pub fn ExpenseReceiptPanel(
     };
 
     let remove = Callback::new(move |_| {
-        if draft {
+        if expense_id.is_none() {
             clear_receipt_input(receipt_input);
             receipt_name.set(None);
             confirming.set(false);
@@ -113,7 +112,7 @@ pub fn ExpenseReceiptPanel(
                     disabled=move || pending.get()
                     on:click=move |_| {
                         error.set(None);
-                        if draft {
+                        if expense_id.is_none() {
                             remove.run(());
                         } else {
                             confirming.set(true);
@@ -157,6 +156,57 @@ fn receipt_href(expense_id: Uuid, private: bool) -> String {
     }
 }
 
+fn selected_receipt_name(input: NodeRef<leptos::html::Input>) -> Option<String> {
+    selected_receipt_file(input).map(|file| file_name(&file))
+}
+
+fn clear_receipt_input(input: NodeRef<leptos::html::Input>) {
+    if let Some(input) = input.get() {
+        input.set_value("");
+    }
+}
+
+#[cfg(feature = "hydrate")]
+type ReceiptFile = web_sys::File;
+#[cfg(not(feature = "hydrate"))]
+type ReceiptFile = ();
+
+#[cfg(feature = "hydrate")]
+fn selected_receipt_file(input: NodeRef<leptos::html::Input>) -> Option<ReceiptFile> {
+    input
+        .get()
+        .and_then(|input| input.files())
+        .and_then(|files| files.get(0))
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn selected_receipt_file(input: NodeRef<leptos::html::Input>) -> Option<ReceiptFile> {
+    let _ = input;
+    None
+}
+
+#[cfg(feature = "hydrate")]
+fn file_name(file: &ReceiptFile) -> String {
+    file.name()
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn file_name(file: &ReceiptFile) -> String {
+    let _ = file;
+    String::new()
+}
+
+#[cfg(feature = "hydrate")]
+fn receipt_too_large(file: &ReceiptFile) -> bool {
+    file.size() as usize > crate::models::MAX_RECEIPT_BYTES
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn receipt_too_large(file: &ReceiptFile) -> bool {
+    let _ = file;
+    false
+}
+
 async fn upload_receipt(
     expense_id: Uuid,
     private: bool,
@@ -185,72 +235,13 @@ async fn delete_receipt(expense_id: Uuid, private: bool) -> Result<(), String> {
     }
 }
 
-fn selected_receipt_name(input: NodeRef<leptos::html::Input>) -> Option<String> {
-    selected_receipt_file(input).map(|file| file_name(&file))
-}
-
-fn selected_receipt_file(input: NodeRef<leptos::html::Input>) -> Option<ReceiptFile> {
-    #[cfg(feature = "hydrate")]
-    {
-        selected_file(input)
-    }
-    #[cfg(not(feature = "hydrate"))]
-    {
-        let _ = input;
-        None
-    }
-}
-
-fn clear_receipt_input(input: NodeRef<leptos::html::Input>) {
-    if let Some(input) = input.get() {
-        input.set_value("");
-    }
-}
-
-#[cfg(feature = "hydrate")]
-type ReceiptFile = web_sys::File;
-#[cfg(not(feature = "hydrate"))]
-type ReceiptFile = ();
-
-fn file_name(file: &ReceiptFile) -> String {
-    #[cfg(feature = "hydrate")]
-    {
-        file.name()
-    }
-    #[cfg(not(feature = "hydrate"))]
-    {
-        let _ = file;
-        String::new()
-    }
-}
-
-fn receipt_too_large(file: &ReceiptFile) -> bool {
-    #[cfg(feature = "hydrate")]
-    {
-        file.size() as usize > crate::models::MAX_RECEIPT_BYTES
-    }
-    #[cfg(not(feature = "hydrate"))]
-    {
-        let _ = file;
-        false
-    }
-}
-
-#[cfg(feature = "hydrate")]
-fn selected_file(input: NodeRef<leptos::html::Input>) -> Option<web_sys::File> {
-    input
-        .get()
-        .and_then(|input| input.files())
-        .and_then(|files| files.get(0))
-}
-
 #[cfg(feature = "hydrate")]
 async fn hydrate_upload(
     expense_id: Uuid,
     private: bool,
     input: NodeRef<leptos::html::Input>,
 ) -> Result<(), String> {
-    let Some(file) = selected_file(input) else {
+    let Some(file) = selected_receipt_file(input) else {
         return Ok(());
     };
     if receipt_too_large(&file) {

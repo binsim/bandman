@@ -1,16 +1,16 @@
 use super::finance_expense::FinanceExpenseError;
 use sqlx::PgPool;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 pub use super::finance_expense::MAX_RECEIPT_BYTES;
 
 pub fn receipt_path(expense_id: Uuid) -> PathBuf {
-    PathBuf::from("uploads/finance").join(format!("{expense_id}.pdf"))
+    receipt_path_for(expense_id, false)
 }
 
 pub fn private_receipt_path(expense_id: Uuid) -> PathBuf {
-    PathBuf::from("uploads/finance/private").join(format!("{expense_id}.pdf"))
+    receipt_path_for(expense_id, true)
 }
 
 pub fn validate_receipt(filename: &str, bytes: &[u8]) -> Result<String, FinanceExpenseError> {
@@ -50,14 +50,7 @@ pub async fn save_receipt(
     bytes: &[u8],
 ) -> Result<String, FinanceExpenseError> {
     let receipt_name = validate_receipt(filename, bytes)?;
-    let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM finance_expenses WHERE id = $1")
-        .bind(expense_id)
-        .fetch_optional(pool)
-        .await?;
-    if exists.is_none() {
-        return Err(FinanceExpenseError::NotFound);
-    }
-
+    ensure_band_expense(pool, expense_id).await?;
     write_receipt(&receipt_path(expense_id), bytes).await?;
     sqlx::query("UPDATE finance_expenses SET receipt_name = $1 WHERE id = $2")
         .bind(&receipt_name)
@@ -77,13 +70,7 @@ pub async fn load_receipt(
             .fetch_optional(pool)
             .await?
             .flatten();
-    let Some(receipt_name) = receipt_name else {
-        return Err(FinanceExpenseError::NotFound);
-    };
-    let bytes = tokio::fs::read(receipt_path(expense_id))
-        .await
-        .map_err(|_| FinanceExpenseError::NotFound)?;
-    Ok((receipt_name, bytes))
+    read_receipt(&receipt_path(expense_id), receipt_name).await
 }
 
 pub async fn delete_receipt(pool: &PgPool, expense_id: Uuid) -> Result<(), FinanceExpenseError> {
@@ -94,21 +81,14 @@ pub async fn delete_receipt(pool: &PgPool, expense_id: Uuid) -> Result<(), Finan
     .execute(pool)
     .await?;
     if updated.rows_affected() == 0 {
-        let exists: Option<Uuid> =
-            sqlx::query_scalar("SELECT id FROM finance_expenses WHERE id = $1")
-                .bind(expense_id)
-                .fetch_optional(pool)
-                .await?;
-        if exists.is_none() {
-            return Err(FinanceExpenseError::NotFound);
-        }
+        ensure_band_expense(pool, expense_id).await?;
     }
     remove_receipt_file(expense_id).await;
     Ok(())
 }
 
 pub async fn remove_receipt_file(expense_id: Uuid) {
-    let _ = tokio::fs::remove_file(receipt_path(expense_id)).await;
+    remove_receipt_at(&receipt_path(expense_id)).await;
 }
 
 pub async fn save_private_receipt(
@@ -145,13 +125,7 @@ pub async fn load_private_receipt(
     .fetch_optional(pool)
     .await?
     .flatten();
-    let Some(receipt_name) = receipt_name else {
-        return Err(FinanceExpenseError::NotFound);
-    };
-    let bytes = tokio::fs::read(private_receipt_path(expense_id))
-        .await
-        .map_err(|_| FinanceExpenseError::NotFound)?;
-    Ok((receipt_name, bytes))
+    read_receipt(&private_receipt_path(expense_id), receipt_name).await
 }
 
 pub async fn delete_private_receipt(
@@ -172,7 +146,37 @@ pub async fn delete_private_receipt(
 }
 
 pub async fn remove_private_receipt_file(expense_id: Uuid) {
-    let _ = tokio::fs::remove_file(private_receipt_path(expense_id)).await;
+    remove_receipt_at(&private_receipt_path(expense_id)).await;
+}
+
+fn receipt_path_for(expense_id: Uuid, private: bool) -> PathBuf {
+    let dir = if private {
+        "uploads/finance/private"
+    } else {
+        "uploads/finance"
+    };
+    PathBuf::from(dir).join(format!("{expense_id}.pdf"))
+}
+
+async fn read_receipt(
+    path: &Path,
+    receipt_name: Option<String>,
+) -> Result<(String, Vec<u8>), FinanceExpenseError> {
+    let Some(receipt_name) = receipt_name else {
+        return Err(FinanceExpenseError::NotFound);
+    };
+    let bytes = tokio::fs::read(path)
+        .await
+        .map_err(|_| FinanceExpenseError::NotFound)?;
+    Ok((receipt_name, bytes))
+}
+
+async fn ensure_band_expense(pool: &PgPool, expense_id: Uuid) -> Result<(), FinanceExpenseError> {
+    let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM finance_expenses WHERE id = $1")
+        .bind(expense_id)
+        .fetch_optional(pool)
+        .await?;
+    exists.map(|_| ()).ok_or(FinanceExpenseError::NotFound)
 }
 
 async fn ensure_private_expense(
@@ -190,7 +194,7 @@ async fn ensure_private_expense(
     exists.map(|_| ()).ok_or(FinanceExpenseError::NotFound)
 }
 
-async fn write_receipt(path: &std::path::Path, bytes: &[u8]) -> Result<(), FinanceExpenseError> {
+async fn write_receipt(path: &Path, bytes: &[u8]) -> Result<(), FinanceExpenseError> {
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent)
             .await
@@ -199,6 +203,10 @@ async fn write_receipt(path: &std::path::Path, bytes: &[u8]) -> Result<(), Finan
     tokio::fs::write(path, bytes)
         .await
         .map_err(|error| FinanceExpenseError::Io(error.to_string()))
+}
+
+async fn remove_receipt_at(path: &Path) {
+    let _ = tokio::fs::remove_file(path).await;
 }
 
 #[cfg(test)]

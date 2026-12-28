@@ -5,14 +5,9 @@ mod expense_form;
 mod form;
 mod gig_detail;
 mod gig_form;
-mod gig_form_errors;
-mod gig_form_fields;
 mod gig_settlement;
 mod money;
 mod overview;
-mod private_detail;
-mod private_form;
-mod private_overview;
 mod receipt;
 
 use crate::models::Member;
@@ -20,15 +15,17 @@ use chrono::Datelike;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::{use_navigate, use_query_map};
-use overview::{FinanceOverviewPanel, FinanceYearSelect, finance_overview_resource};
-use private_overview::{FinancePrivatePanel, finance_private_overview_resource};
+use overview::{
+    FinanceOverviewPanel, FinancePrivatePanel, FinanceYearSelect, finance_overview_resource,
+    finance_private_overview_resource,
+};
 
-pub use expense_detail::FinanceExpenseDetailPage;
-pub use expense_form::{FinanceExpenseEditPage, FinanceExpenseNewPage};
+pub use expense_detail::{FinanceExpenseDetailPage, FinancePrivateDetailPage};
+pub use expense_form::{
+    FinanceExpenseEditPage, FinanceExpenseNewPage, FinancePrivateEditPage, FinancePrivateNewPage,
+};
 pub use gig_detail::FinanceGigDetailPage;
 pub use gig_form::{FinanceGigEditPage, FinanceGigNewPage};
-pub use private_detail::FinancePrivateDetailPage;
-pub use private_form::{FinancePrivateEditPage, FinancePrivateNewPage};
 
 #[component]
 pub fn FinancePage() -> impl IntoView {

@@ -1,7 +1,11 @@
-use super::api::finance_overview;
+use super::api::{finance_overview, finance_private_overview};
+use super::form::finance_resource_view;
 use super::money::{format_date, money, signed_money};
 use crate::components::icons::PlusIcon;
-use crate::models::{FinanceExpenseRow, FinanceGigRow, FinanceOverview};
+use crate::models::{
+    FinanceExpenseRow, FinanceGigRow, FinanceOverview, PrivateExpenseRow, PrivateOverview,
+};
+use chrono::NaiveDate;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::components::A;
@@ -36,17 +40,43 @@ pub fn finance_overview_resource(
     )
 }
 
+pub fn finance_private_overview_resource(
+    year: RwSignal<i32>,
+    private_tab: RwSignal<bool>,
+) -> Resource<Result<Option<PrivateOverview>, ServerFnError>> {
+    Resource::new(
+        move || (year.get(), private_tab.get()),
+        |(year, private_tab)| async move {
+            if private_tab {
+                finance_private_overview(year).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        },
+    )
+}
+
 #[component]
 pub fn FinanceOverviewPanel(
     overview: Resource<Result<FinanceOverview, ServerFnError>>,
 ) -> impl IntoView {
     view! {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
-            {move || match overview.get() {
-                Some(Ok(data)) => view! { <OverviewLoaded data/> }.into_any(),
-                Some(Err(error)) => super::detail::finance_fetch_view(error),
+            {move || finance_resource_view(overview.get(), |data| view! { <OverviewLoaded data/> }.into_any())}
+        </Suspense>
+    }
+}
+
+#[component]
+pub fn FinancePrivatePanel(
+    overview: Resource<Result<Option<PrivateOverview>, ServerFnError>>,
+) -> impl IntoView {
+    view! {
+        <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
+            {move || finance_resource_view(overview.get(), |data| match data {
+                Some(data) => view! { <PrivateLoaded data/> }.into_any(),
                 None => ().into_any(),
-            }}
+            })}
         </Suspense>
     }
 }
@@ -86,7 +116,35 @@ fn OverviewLoaded(data: FinanceOverview) -> impl IntoView {
 }
 
 #[component]
-pub(super) fn FinanceListCard(
+fn PrivateLoaded(data: PrivateOverview) -> impl IntoView {
+    let expenses = data.expenses;
+    view! {
+        <section class="card finance-summary" data-testid="finance-private-summary">
+            <div class="finance-summary-main">
+                <div>
+                    <p class="muted">{move || tr!("finance-tab-private")}</p>
+                    <p class="finance-result" data-testid="finance-private-total">
+                        {move || money(data.total_cents)}
+                    </p>
+                </div>
+            </div>
+        </section>
+        <FinanceListCard
+            title_key="finance-expenses"
+            add_href="/finance/private/new"
+            add_test_id="finance-add-private"
+            add_label_key="finance-add-expense"
+            empty_key="finance-empty-expenses"
+            list_test_id="finance-private-list"
+            empty=expenses.is_empty()
+        >
+            {expenses.into_iter().map(|expense| view! { <PrivateRow expense/> }).collect_view()}
+        </FinanceListCard>
+    }
+}
+
+#[component]
+fn FinanceListCard(
     title_key: &'static str,
     add_href: &'static str,
     add_test_id: &'static str,
@@ -187,20 +245,53 @@ fn GigRow(gig: FinanceGigRow) -> impl IntoView {
 
 #[component]
 fn ExpenseRow(expense: FinanceExpenseRow) -> impl IntoView {
-    let href = format!("/finance/expense/{}", expense.id);
     view! {
-        <A href=href attr:class="finance-row" attr:data-testid="finance-expense-row">
+        <FinanceExpenseListRow
+            href=format!("/finance/expense/{}", expense.id)
+            test_id="finance-expense-row"
+            description=expense.description
+            date=expense.date
+            amount_cents=expense.amount_cents
+            open_cents=expense.open_cents
+        />
+    }
+}
+
+#[component]
+fn PrivateRow(expense: PrivateExpenseRow) -> impl IntoView {
+    view! {
+        <FinanceExpenseListRow
+            href=format!("/finance/private/{}", expense.id)
+            test_id="finance-private-row"
+            description=expense.description
+            date=expense.date
+            amount_cents=expense.amount_cents
+        />
+    }
+}
+
+#[component]
+fn FinanceExpenseListRow(
+    href: String,
+    test_id: &'static str,
+    description: String,
+    date: NaiveDate,
+    amount_cents: i64,
+    #[prop(optional)] open_cents: Option<i64>,
+) -> impl IntoView {
+    view! {
+        <A href=href attr:class="finance-row" attr:data-testid=test_id>
             <span>
-                <strong>{expense.description}</strong>
-                <span class="muted">{move || format_date(expense.date)}</span>
+                <strong>{description}</strong>
+                <span class="muted">{move || format_date(date)}</span>
             </span>
             <span class="finance-amounts">
-                <span>{move || signed_money(-expense.amount_cents)}</span>
-                {if expense.open_cents > 0 {
+                <span>{move || signed_money(-amount_cents)}</span>
+                {open_cents.map(|open_cents| if open_cents > 0 {
                     view! {
                         <span class="finance-hint finance-row-note" data-testid="finance-open-hint">
                             <span>{move || tr!("finance-open")}</span>
-                            {move || money(expense.open_cents)}
+                            {move || money(open_cents)}
                         </span>
                     }.into_any()
                 } else {
@@ -209,7 +300,7 @@ fn ExpenseRow(expense: FinanceExpenseRow) -> impl IntoView {
                             {move || tr!("finance-repaid")}
                         </span>
                     }.into_any()
-                }}
+                })}
             </span>
         </A>
     }
