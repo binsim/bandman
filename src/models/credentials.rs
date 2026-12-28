@@ -85,6 +85,14 @@ impl Member {
             .await
             .map_err(|_| BootstrapError::PasswordHash)?;
 
+        Self::bootstrap_admin_once(pool, &name, &password_hash).await
+    }
+
+    async fn bootstrap_admin_once(
+        pool: &PgPool,
+        name: &str,
+        password_hash: &str,
+    ) -> Result<BootstrapStatus, BootstrapError> {
         let mut transaction = Self::begin_member_mutation(pool).await?;
         if Self::active_admin_has_password_in(&mut transaction).await? {
             transaction.commit().await?;
@@ -94,7 +102,7 @@ impl Member {
         let name_taken: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM members WHERE lower(name) = lower($1) AND id <> $2)",
         )
-        .bind(&name)
+        .bind(name)
         .bind(SEEDED_ADMIN_ID)
         .fetch_one(&mut *transaction)
         .await?;
@@ -114,7 +122,7 @@ impl Member {
             WHERE id = $3
             "#,
         )
-        .bind(&name)
+        .bind(name)
         .bind(password_hash)
         .bind(SEEDED_ADMIN_ID)
         .execute(&mut *transaction)

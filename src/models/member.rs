@@ -90,8 +90,6 @@ impl<'r> FromRow<'r, PgRow> for Member {
 
 #[cfg(feature = "ssr")]
 impl Member {
-    const ADMIN_MUTATION_LOCK: i64 = 6_204_119_021;
-
     pub async fn list_active(pool: &PgPool) -> Result<Vec<Self>, MemberError> {
         Ok(sqlx::query_as::<_, Member>(
             r#"
@@ -162,6 +160,10 @@ impl Member {
 
     pub async fn create(pool: &PgPool, name: &str, role: MemberRole) -> Result<Self, MemberError> {
         let name = validate_member_name(name)?;
+        retry_member_write(|| Self::create_once(pool, &name, role)).await
+    }
+
+    async fn create_once(pool: &PgPool, name: &str, role: MemberRole) -> Result<Self, MemberError> {
         let mut transaction = Self::begin_member_mutation(pool).await?;
 
         let member = sqlx::query_as::<_, Member>(
@@ -175,7 +177,7 @@ impl Member {
             "#,
         )
         .bind(Uuid::new_v4())
-        .bind(&name)
+        .bind(name)
         .bind(role.to_string())
         .fetch_optional(&mut *transaction)
         .await?;
@@ -195,6 +197,28 @@ impl Member {
         active: bool,
     ) -> Result<(), MemberError> {
         let name = validate_member_name(name)?;
+        for attempt in 0..24 {
+            match self.update_details_once(pool, &name, role, active).await {
+                Err(MemberError::Database(error)) if crate::models::is_write_conflict(&error) => {
+                    for _ in 0..attempt {
+                        tokio::task::yield_now().await;
+                    }
+                }
+                result => return result,
+            }
+        }
+        Err(MemberError::Database(sqlx::Error::Protocol(
+            "member write stayed busy".into(),
+        )))
+    }
+
+    async fn update_details_once(
+        &mut self,
+        pool: &PgPool,
+        name: &str,
+        role: MemberRole,
+        active: bool,
+    ) -> Result<(), MemberError> {
         let mut transaction = Self::begin_member_mutation(pool).await?;
 
         let member = sqlx::query_as::<_, Member>(
@@ -216,7 +240,7 @@ impl Member {
             RETURNING id, name, role, active, created_at, last_login
             "#,
         )
-        .bind(&name)
+        .bind(name)
         .bind(role.to_string())
         .bind(active)
         .bind(self.id)
@@ -254,6 +278,10 @@ impl Member {
     }
 
     pub async fn delete(pool: &PgPool, member_id: Uuid) -> Result<(), MemberError> {
+        retry_member_write(|| Self::delete_once(pool, member_id)).await
+    }
+
+    async fn delete_once(pool: &PgPool, member_id: Uuid) -> Result<(), MemberError> {
         let mut transaction = Self::begin_member_mutation(pool).await?;
 
         let deleted = sqlx::query(
@@ -286,14 +314,31 @@ impl Member {
     pub(crate) async fn begin_member_mutation(
         pool: &PgPool,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, MemberError> {
-        let mut transaction = pool.begin().await?;
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(Self::ADMIN_MUTATION_LOCK)
-            .execute(&mut *transaction)
-            .await?;
-        Ok(transaction)
+        Ok(crate::models::begin_serializable(pool).await?)
     }
+}
 
+#[cfg(feature = "ssr")]
+async fn retry_member_write<T, F, Fut>(operation: F) -> Result<T, MemberError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, MemberError>>,
+{
+    crate::models::retry_on_conflict(
+        operation,
+        |error| {
+            matches!(
+                error,
+                MemberError::Database(database) if crate::models::is_write_conflict(database)
+            )
+        },
+        || MemberError::Database(sqlx::Error::Protocol("member write stayed busy".into())),
+    )
+    .await
+}
+
+#[cfg(feature = "ssr")]
+impl Member {
     async fn member_exists(
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         member_id: Uuid,

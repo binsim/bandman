@@ -21,20 +21,23 @@ pub async fn create_round(
             return Err(ProgramError::NotFound);
         }
     }
-    let round = sqlx::query_as::<_, ProgramRound>(
-        "INSERT INTO program_rounds (id, song_category_id, name, position)
-         VALUES ($1, $2, $3, (
-            SELECT COALESCE(MAX(position), -1) + 1 FROM program_rounds
-            WHERE song_category_id IS NOT DISTINCT FROM $2
-         ))
-         RETURNING id, song_category_id, name, position",
-    )
-    .bind(Uuid::new_v4())
-    .bind(category_id)
-    .bind(name)
-    .fetch_one(pool)
-    .await?;
-    Ok(round)
+    super::retry_program_write(|| async {
+        sqlx::query_as::<_, ProgramRound>(
+            "INSERT INTO program_rounds (id, song_category_id, name, position)
+             VALUES ($1, $2, $3, (
+                SELECT COALESCE(MAX(position), -1) + 1 FROM program_rounds
+                WHERE song_category_id IS NOT DISTINCT FROM $2
+             ))
+             RETURNING id, song_category_id, name, position",
+        )
+        .bind(Uuid::new_v4())
+        .bind(category_id)
+        .bind(name.clone())
+        .fetch_one(pool)
+        .await
+        .map_err(ProgramError::from)
+    })
+    .await
 }
 
 pub async fn rename_round(
@@ -57,9 +60,13 @@ pub async fn rename_round(
 
 /// Deletes a round. Its entries fall back to "no round" behind the existing ones.
 pub async fn delete_round(pool: &PgPool, round_id: Uuid) -> Result<(), ProgramError> {
-    let mut transaction = pool.begin().await?;
+    super::retry_program_write(|| delete_round_once(pool, round_id)).await
+}
+
+async fn delete_round_once(pool: &PgPool, round_id: Uuid) -> Result<(), ProgramError> {
+    let mut transaction = crate::models::begin_serializable(pool).await?;
     let category_id = sqlx::query_scalar::<_, Option<Uuid>>(
-        "SELECT song_category_id FROM program_rounds WHERE id = $1 FOR UPDATE",
+        "SELECT song_category_id FROM program_rounds WHERE id = $1",
     )
     .bind(round_id)
     .fetch_optional(&mut *transaction)
@@ -93,9 +100,17 @@ pub async fn save_layout(
     category_id: Option<Uuid>,
     rounds: &[ProgramRoundLayout],
 ) -> Result<(), ProgramError> {
-    let mut transaction = pool.begin().await?;
+    super::retry_program_write(|| save_layout_once(pool, category_id, rounds)).await
+}
+
+async fn save_layout_once(
+    pool: &PgPool,
+    category_id: Option<Uuid>,
+    rounds: &[ProgramRoundLayout],
+) -> Result<(), ProgramError> {
+    let mut transaction = crate::models::begin_serializable(pool).await?;
     let current_rounds: HashSet<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM program_rounds WHERE song_category_id IS NOT DISTINCT FROM $1 FOR UPDATE",
+        "SELECT id FROM program_rounds WHERE song_category_id IS NOT DISTINCT FROM $1",
     )
     .bind(category_id)
     .fetch_all(&mut *transaction)

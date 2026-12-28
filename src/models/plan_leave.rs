@@ -1,5 +1,5 @@
 use super::plan::{
-    PlanEntry, PlanError, compact_section, compact_sections, lock_plan_board,
+    PlanEntry, PlanError, compact_section, compact_sections, is_retryable_write,
     sections_for_catalog_delete,
 };
 use super::program::{self, ProgramEntryRef, ProgramError};
@@ -13,7 +13,7 @@ pub async fn remove_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError
     if song_is_plan_only(pool, entry.kind).await? {
         return Err(PlanError::PlanOnlySong);
     }
-    delete_plan_entry(pool, entry.id).await
+    retry_plan_write(|| delete_plan_entry(pool, entry.id)).await
 }
 
 /// Deletes a plan-only song or moves it into the program, then removes it from the plan.
@@ -22,13 +22,20 @@ pub async fn dispose_plan_item(
     song_id: Uuid,
     delete_song: bool,
 ) -> Result<(), PlanError> {
-    let mut transaction = pool.begin().await?;
-    let flags: Option<(bool, Option<i32>)> = sqlx::query_as(
-        "SELECT plan_only, program_position FROM wishlist_items WHERE id = $1 FOR UPDATE",
-    )
-    .bind(song_id)
-    .fetch_optional(&mut *transaction)
-    .await?;
+    retry_plan_write(|| dispose_plan_item_once(pool, song_id, delete_song)).await
+}
+
+async fn dispose_plan_item_once(
+    pool: &PgPool,
+    song_id: Uuid,
+    delete_song: bool,
+) -> Result<(), PlanError> {
+    let mut transaction = crate::models::begin_serializable(pool).await?;
+    let flags: Option<(bool, Option<i32>)> =
+        sqlx::query_as("SELECT plan_only, program_position FROM wishlist_items WHERE id = $1")
+            .bind(song_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
     let Some((plan_only, program_position)) = flags else {
         return if delete_song {
             Ok(())
@@ -86,7 +93,11 @@ pub async fn finish_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError
     if entry.section != super::plan::PlanSection::Repeat {
         return Err(PlanError::NotFound);
     }
-    let mut transaction = pool.begin().await?;
+    retry_plan_write(|| finish_entry_once(pool, &entry)).await
+}
+
+async fn finish_entry_once(pool: &PgPool, entry: &PlanEntry) -> Result<(), PlanError> {
+    let mut transaction = crate::models::begin_serializable(pool).await?;
     match entry.kind {
         ProgramEntryRef::Song(id) => match program::move_song_on(&mut transaction, id).await {
             Ok(()) | Err(ProgramError::AlreadyInProgram) => {}
@@ -103,7 +114,7 @@ pub async fn finish_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError
 }
 
 async fn delete_plan_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction = crate::models::begin_serializable(pool).await?;
     delete_plan_entry_on(&mut transaction, entry_id).await?;
     transaction.commit().await?;
     Ok(())
@@ -113,9 +124,8 @@ async fn delete_plan_entry_on(
     connection: &mut PgConnection,
     entry_id: Uuid,
 ) -> Result<(), PlanError> {
-    lock_plan_board(connection).await?;
     let section: Option<String> =
-        sqlx::query_scalar("SELECT section FROM rehearsal_plan_entries WHERE id = $1 FOR UPDATE")
+        sqlx::query_scalar("SELECT section FROM rehearsal_plan_entries WHERE id = $1")
             .bind(entry_id)
             .fetch_optional(&mut *connection)
             .await?;
@@ -128,6 +138,17 @@ async fn delete_plan_entry_on(
         .await?;
     compact_section(connection, &section).await?;
     Ok(())
+}
+
+async fn retry_plan_write<T, F, Fut>(operation: F) -> Result<T, PlanError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, PlanError>>,
+{
+    crate::models::retry_on_conflict(operation, is_retryable_write, || {
+        PlanError::Database(sqlx::Error::Protocol("plan write stayed busy".into()))
+    })
+    .await
 }
 
 async fn load_entry_optional(

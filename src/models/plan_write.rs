@@ -1,5 +1,5 @@
 use super::plan::{
-    PlanEntry, PlanError, PlanSection, compact_section, lock_plan_board, rewrite_positions,
+    PlanEntry, PlanError, PlanSection, compact_section, is_retryable_write, rewrite_positions,
     section_ids, validate_note,
 };
 use super::program::ProgramEntryRef;
@@ -13,13 +13,21 @@ pub async fn add_entry(
     entry: ProgramEntryRef,
     section: PlanSection,
 ) -> Result<PlanEntry, PlanError> {
-    let mut transaction = pool.begin().await?;
+    retry_position_conflict(|| add_entry_once(pool, entry, section)).await
+}
+
+async fn add_entry_once(
+    pool: &PgPool,
+    entry: ProgramEntryRef,
+    section: PlanSection,
+) -> Result<PlanEntry, PlanError> {
+    let mut transaction = crate::models::begin_serializable(pool).await?;
     let (wishlist_item_id, medley_id) = match entry {
         ProgramEntryRef::Song(id) => {
             let row: Option<(Uuid, bool)> = sqlx::query_as(
                 "SELECT id, EXISTS (
                     SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = wishlist_items.id
-                 ) FROM wishlist_items WHERE id = $1 FOR UPDATE",
+                 ) FROM wishlist_items WHERE id = $1",
             )
             .bind(id)
             .fetch_optional(&mut *transaction)
@@ -34,7 +42,7 @@ pub async fn add_entry(
         }
         ProgramEntryRef::Medley(id) => {
             let exists: Option<Uuid> =
-                sqlx::query_scalar("SELECT id FROM wishlist_medleys WHERE id = $1 FOR UPDATE")
+                sqlx::query_scalar("SELECT id FROM wishlist_medleys WHERE id = $1")
                     .bind(id)
                     .fetch_optional(&mut *transaction)
                     .await?;
@@ -69,7 +77,30 @@ pub async fn add_special(
     let title = wishlist::validate_title(title)?;
     let artist = wishlist::validate_artist(artist)?;
     let link = wishlist::validate_link(link)?;
-    let mut transaction = pool.begin().await?;
+    retry_position_conflict(|| {
+        add_special_once(
+            pool,
+            &title,
+            artist.as_deref(),
+            link.as_deref(),
+            section,
+            member_id,
+            member_name,
+        )
+    })
+    .await
+}
+
+async fn add_special_once(
+    pool: &PgPool,
+    title: &str,
+    artist: Option<&str>,
+    link: Option<&str>,
+    section: PlanSection,
+    member_id: Uuid,
+    member_name: &str,
+) -> Result<PlanEntry, PlanError> {
+    let mut transaction = crate::models::begin_serializable(pool).await?;
     let song_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO wishlist_items
@@ -77,9 +108,9 @@ pub async fn add_special(
          VALUES ($1, $2, $3, $4, 'song', $5, $6, TRUE)",
     )
     .bind(song_id)
-    .bind(&title)
-    .bind(&artist)
-    .bind(&link)
+    .bind(title)
+    .bind(artist)
+    .bind(link)
     .bind(member_id)
     .bind(member_name)
     .execute(&mut *transaction)
@@ -98,15 +129,22 @@ pub async fn move_entry(
     section: PlanSection,
     index: i32,
 ) -> Result<(), PlanError> {
-    let mut transaction = pool.begin().await?;
-    lock_plan_board(&mut transaction).await?;
-    let current = sqlx::query_as::<_, (String,)>(
-        "SELECT section FROM rehearsal_plan_entries WHERE id = $1 FOR UPDATE",
-    )
-    .bind(entry_id)
-    .fetch_optional(&mut *transaction)
-    .await?
-    .ok_or(PlanError::NotFound)?;
+    retry_position_conflict(|| move_entry_once(pool, entry_id, section, index)).await
+}
+
+async fn move_entry_once(
+    pool: &PgPool,
+    entry_id: Uuid,
+    section: PlanSection,
+    index: i32,
+) -> Result<(), PlanError> {
+    let mut transaction = crate::models::begin_serializable(pool).await?;
+    let current =
+        sqlx::query_as::<_, (String,)>("SELECT section FROM rehearsal_plan_entries WHERE id = $1")
+            .bind(entry_id)
+            .fetch_optional(&mut *transaction)
+            .await?
+            .ok_or(PlanError::NotFound)?;
     let from = current
         .0
         .parse::<PlanSection>()
@@ -176,7 +214,6 @@ async fn next_position(
     connection: &mut PgConnection,
     section: PlanSection,
 ) -> Result<i32, PlanError> {
-    lock_plan_board(connection).await?;
     Ok(sqlx::query_scalar(
         "SELECT COALESCE(MAX(position), -1) + 1 FROM rehearsal_plan_entries WHERE section = $1",
     )
@@ -185,11 +222,21 @@ async fn next_position(
     .await?)
 }
 
+async fn retry_position_conflict<T, F, Fut>(operation: F) -> Result<T, PlanError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, PlanError>>,
+{
+    crate::models::retry_on_conflict(operation, is_retryable_write, || {
+        PlanError::Database(sqlx::Error::Protocol("plan position stayed busy".into()))
+    })
+    .await
+}
+
 fn map_unique_violation(error: sqlx::Error) -> PlanError {
-    if error
-        .as_database_error()
-        .is_some_and(|database| database.is_unique_violation())
-    {
+    if error.as_database_error().is_some_and(|database| {
+        database.is_unique_violation() && !crate::models::is_write_conflict(&error)
+    }) {
         PlanError::AlreadyOnPlan
     } else {
         PlanError::Database(error)

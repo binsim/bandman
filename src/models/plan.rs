@@ -127,18 +127,6 @@ pub async fn list(pool: &PgPool) -> Result<Vec<PlanEntry>, PlanError> {
     .await?)
 }
 
-/// Serializes plan writes so empty sections cannot get duplicate positions.
-#[cfg(feature = "ssr")]
-pub(crate) async fn lock_plan_board(connection: &mut PgConnection) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('plan-board'))")
-        .execute(&mut *connection)
-        .await?;
-    sqlx::query("SELECT id FROM rehearsal_plan_entries ORDER BY id FOR UPDATE")
-        .execute(connection)
-        .await?;
-    Ok(())
-}
-
 /// Removes plan entries for songs that just joined a medley.
 #[cfg(feature = "ssr")]
 pub(crate) async fn remove_songs(
@@ -148,7 +136,6 @@ pub(crate) async fn remove_songs(
     if item_ids.is_empty() {
         return Ok(());
     }
-    lock_plan_board(connection).await?;
     let sections: Vec<String> = sqlx::query_scalar(
         "DELETE FROM rehearsal_plan_entries WHERE wishlist_item_id = ANY($1) RETURNING section",
     )
@@ -158,19 +145,6 @@ pub(crate) async fn remove_songs(
     compact_sections(connection, sections).await
 }
 
-/// Locks a medley row before the plan board so catalog deletes share one lock order.
-#[cfg(feature = "ssr")]
-pub(crate) async fn lock_medley_row(
-    connection: &mut PgConnection,
-    medley_id: Uuid,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT id FROM wishlist_medleys WHERE id = $1 FOR UPDATE")
-        .bind(medley_id)
-        .execute(&mut *connection)
-        .await?;
-    Ok(())
-}
-
 /// Records plan sections that will disappear with a song or medley delete.
 #[cfg(feature = "ssr")]
 pub(crate) async fn sections_for_catalog_delete(
@@ -178,10 +152,6 @@ pub(crate) async fn sections_for_catalog_delete(
     song_id: Option<Uuid>,
     medley_id: Option<Uuid>,
 ) -> Result<Vec<String>, sqlx::Error> {
-    if let Some(medley_id) = medley_id {
-        lock_medley_row(connection, medley_id).await?;
-    }
-    lock_plan_board(connection).await?;
     sqlx::query_scalar(
         "SELECT DISTINCT section FROM rehearsal_plan_entries
          WHERE ($1::uuid IS NOT NULL AND wishlist_item_id = $1)
@@ -191,6 +161,17 @@ pub(crate) async fn sections_for_catalog_delete(
     .bind(medley_id)
     .fetch_all(connection)
     .await
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) fn is_retryable_write(error: &PlanError) -> bool {
+    match error {
+        PlanError::Database(database) => crate::models::is_write_conflict(database),
+        PlanError::Program(super::program::ProgramError::Database(database)) => {
+            crate::models::is_write_conflict(database)
+        }
+        _ => false,
+    }
 }
 
 #[cfg(feature = "ssr")]
@@ -223,7 +204,7 @@ pub(crate) async fn section_ids(
     section: &str,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT id FROM rehearsal_plan_entries WHERE section = $1 ORDER BY position, id FOR UPDATE",
+        "SELECT id FROM rehearsal_plan_entries WHERE section = $1 ORDER BY position, id",
     )
     .bind(section)
     .fetch_all(connection)
