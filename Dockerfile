@@ -1,5 +1,5 @@
 # Must match the runner OS in release.yml: the binary is built there and needs its glibc.
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/*
