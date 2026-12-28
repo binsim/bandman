@@ -292,18 +292,20 @@ pub fn DeleteConfirmationForm(
         error.set(None);
         leptos::task::spawn_local(async move {
             match wishlist_delete(item_id).await {
-                Ok(()) => on_deleted.run(item_id),
+                Ok(()) => {
+                    on_deleted.run(item_id);
+                    confirm_delete.set(false);
+                }
                 Err(message) => error.set(Some(message.to_string())),
             }
-            confirm_delete.set(false);
             pending.set(false);
         });
     };
 
     view! {
-        <super::detail_chrome::ConfirmDeleteDialog
-            popup_test_id="edit-song-form"
-            dialog_test_id="delete-confirmation-popup"
+        <crate::components::confirm_dialog::ConfirmDeleteDialog
+            open=confirm_delete
+            pending
             title=Signal::derive(move || tr!("wishlist-delete-title").to_string())
             message=Signal::derive({
                 let item_name = item_name.clone();
@@ -316,12 +318,12 @@ pub fn DeleteConfirmationForm(
                     tr!("wishlist-delete").to_string()
                 }
             })
+            error=Signal::derive(move || error.get())
+            on_confirm=Callback::new(move |_| delete_item(()))
+            popup_test_id="edit-song-form"
+            dialog_test_id="delete-confirmation-popup"
             confirm_test_id="wishlist-confirm-delete"
             cancel_test_id="wishlist-cancel-delete"
-            pending=pending.into()
-            error=error.into()
-            on_confirm=Callback::new(move |_| delete_item(()))
-            on_cancel=Callback::new(move |_| confirm_delete.set(false))
         />
     }
 }

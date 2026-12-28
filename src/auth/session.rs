@@ -160,6 +160,17 @@ pub async fn require_admin() -> Result<crate::models::Member, leptos::prelude::S
     Ok(member)
 }
 
+pub async fn require_finance_member()
+-> Result<crate::models::Member, leptos::prelude::ServerFnError> {
+    let member = require_member().await?;
+    if !member.role.can_access_finance() {
+        return Err(leptos::prelude::ServerFnError::new(
+            "Finance access required",
+        ));
+    }
+    Ok(member)
+}
+
 pub async fn require_member() -> Result<crate::models::Member, leptos::prelude::ServerFnError> {
     use axum_extra::extract::CookieJar;
     use leptos::prelude::*;

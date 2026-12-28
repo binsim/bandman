@@ -16,7 +16,7 @@ serde = { version = "1", features = ["derive"] }
 uuid = { version = "1", features = ["serde", "v4", "js"] }
 chrono = { version = "0.4", features = ["serde", "clock"] }
 thiserror = "2"
-axum = { version = "0.8", optional = true, features = ["macros"] }
+axum = { version = "0.8", optional = true, features = ["macros", "multipart"] }
 axum-extra = { version = "0.12", optional = true, features = ["cookie"] }
 tower-http = { version = "0.7", optional = true, features = ["fs", "set-header"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"], optional = true }
@@ -50,6 +50,7 @@ hydrate = [
     "dep:wasm-bindgen",
     "dep:web-sys",
     "dep:js-sys",
+    "dep:wasm-bindgen-futures",
 ]
 ssr = [
     "dep:axum",
@@ -78,10 +79,12 @@ ssr = [
 console_error_panic_hook = { version = "0.1", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
 js-sys = { version = "0.3", optional = true }
+wasm-bindgen-futures = { version = "0.4", optional = true }
 web-sys = { version = "0.3", optional = true, features = [
     "Document",
     "Element",
     "HtmlElement",
+    "HtmlInputElement",
     "Window",
     "Storage",
     "MediaQueryList",
@@ -91,6 +94,14 @@ web-sys = { version = "0.3", optional = true, features = [
     "Clipboard",
     "PointerEvent",
     "DomRect",
+    "FormData",
+    "File",
+    "FileList",
+    "Blob",
+    "Request",
+    "RequestInit",
+    "RequestCredentials",
+    "Response",
 ] }
 
 [profile.wasm-release]

@@ -14,6 +14,13 @@ pub enum MemberRole {
     Participant,
 }
 
+impl MemberRole {
+    /// Admins and participants share GbR finances. Members do not.
+    pub fn can_access_finance(self) -> bool {
+        matches!(self, Self::Admin | Self::Participant)
+    }
+}
+
 impl FromStr for MemberRole {
     type Err = std::io::Error;
 
@@ -62,6 +69,8 @@ pub enum MemberError {
     NotFound,
     #[error("At least one active admin must remain")]
     LastActiveAdmin,
+    #[error("This member has finance records and can only be deactivated")]
+    HasFinanceRecords,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
 }
@@ -270,7 +279,8 @@ impl Member {
         )
         .bind(member_id)
         .fetch_optional(&mut *transaction)
-        .await?;
+        .await
+        .map_err(map_member_delete_error)?;
         if deleted.is_none() {
             return Err(if Self::member_exists(&mut transaction, member_id).await? {
                 MemberError::LastActiveAdmin
@@ -308,12 +318,36 @@ impl Member {
 }
 
 #[cfg(feature = "ssr")]
-pub(crate) fn validate_member_name(name: &str) -> Result<String, MemberError> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
-        return Err(MemberError::InvalidName);
+fn map_member_delete_error(error: sqlx::Error) -> MemberError {
+    if matches!(
+        error
+            .as_database_error()
+            .and_then(|database_error| database_error.code())
+            .as_deref(),
+        Some("23503" | "23001")
+    ) {
+        MemberError::HasFinanceRecords
+    } else {
+        MemberError::Database(error)
     }
-    Ok(name.to_string())
+}
+
+pub fn short_text_ok(value: &str) -> bool {
+    trimmed_short_text(value).is_some()
+}
+
+pub(crate) fn trimmed_short_text(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() || value.chars().count() > 80 || value.chars().any(char::is_control) {
+        None
+    } else {
+        Some(value.to_string())
+    }
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) fn validate_member_name(name: &str) -> Result<String, MemberError> {
+    trimmed_short_text(name).ok_or(MemberError::InvalidName)
 }
 
 #[cfg(all(test, feature = "ssr"))]
@@ -348,6 +382,13 @@ mod tests {
                 MemberRole::Participant => assert_role_persists(&pool, role).await,
             }
         }
+    }
+
+    #[test]
+    fn finance_access_is_limited_to_admins_and_participants() {
+        assert!(MemberRole::Admin.can_access_finance());
+        assert!(MemberRole::Participant.can_access_finance());
+        assert!(!MemberRole::Member.can_access_finance());
     }
 
     #[test]
