@@ -243,6 +243,63 @@ async fn deleting_a_song_removes_it_from_the_plan(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
+async fn deleting_a_planned_song_reindexes_the_section(pool: PgPool) {
+    let member = admin(&pool).await;
+    let first = song(&pool, "Cascade one").await;
+    let second = song(&pool, "Cascade two").await;
+    add_entry(
+        &pool,
+        ProgramEntryRef::Song(first.id),
+        PlanSection::Preparing,
+    )
+    .await
+    .unwrap();
+    add_entry(
+        &pool,
+        ProgramEntryRef::Song(second.id),
+        PlanSection::Preparing,
+    )
+    .await
+    .unwrap();
+
+    WishlistItem::delete(&pool, first.id, member.id, true)
+        .await
+        .unwrap();
+
+    let entries = list(&pool).await.unwrap();
+    assert_eq!(
+        catalog_ids(&entries),
+        vec![ProgramEntryRef::Song(second.id)]
+    );
+    assert_eq!(entries[0].position, 0);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn wishlist_delete_rejects_plan_only_songs(pool: PgPool) {
+    let member = admin(&pool).await;
+    let special = add_special(
+        &pool,
+        "Keep plan only",
+        None,
+        None,
+        PlanSection::Preparing,
+        member.id,
+        &member.name,
+    )
+    .await
+    .unwrap();
+    let ProgramEntryRef::Song(song_id) = special.kind else {
+        panic!("special wish should be a song");
+    };
+
+    assert!(matches!(
+        WishlistItem::delete(&pool, song_id, member.id, true).await,
+        Err(crate::models::wishlist::WishlistError::DeleteForbidden)
+    ));
+    assert_eq!(list(&pool).await.unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = "./migrations")]
 async fn songs_leave_the_plan_when_they_join_a_medley(pool: PgPool) {
     let member = admin(&pool).await;
     let first = song(&pool, "Join one").await;
@@ -390,7 +447,8 @@ async fn special_wishes_are_plan_only_songs(pool: PgPool) {
         finish_entry(&pool, entry.id).await,
         Err(PlanError::PlanOnlySong)
     ));
-    dispose_plan_song(&pool, entry.id, true).await.unwrap();
+    dispose_plan_item(&pool, song_id, true).await.unwrap();
+    dispose_plan_item(&pool, song_id, true).await.unwrap();
     assert!(list(&pool).await.unwrap().is_empty());
     assert!(WishlistItem::list(&pool).await.unwrap().is_empty());
     assert!(WishlistItem::list_program(&pool).await.unwrap().is_empty());
@@ -474,6 +532,19 @@ async fn adding_a_plan_only_title_to_the_wishlist_promotes_the_song(pool: PgPool
         panic!("special wish should be a song");
     };
 
+    WishlistItem::update_details(
+        &pool,
+        song_id,
+        member.id,
+        true,
+        "Shared title",
+        Some("Same artist"),
+        Some("https://example.com/keep"),
+        None,
+    )
+    .await
+    .unwrap();
+
     let promoted = WishlistItem::create(
         &pool,
         "Shared title",
@@ -490,6 +561,7 @@ async fn adding_a_plan_only_title_to_the_wishlist_promotes_the_song(pool: PgPool
 
     assert_eq!(promoted.id, song_id);
     assert!(!promoted.plan_only);
+    assert_eq!(promoted.link.as_deref(), Some("https://example.com/keep"));
     assert!(
         WishlistItem::list(&pool)
             .await
@@ -518,7 +590,8 @@ async fn disposing_a_plan_only_song_can_move_it_into_the_program(pool: PgPool) {
         panic!("special wish should be a song");
     };
 
-    dispose_plan_song(&pool, entry.id, false).await.unwrap();
+    dispose_plan_item(&pool, song_id, false).await.unwrap();
+    dispose_plan_item(&pool, song_id, false).await.unwrap();
 
     assert!(list(&pool).await.unwrap().is_empty());
     assert!(plan_only_songs(&pool).await.is_empty());

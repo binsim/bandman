@@ -1,9 +1,5 @@
 @use "../shared/tokens";
 
-body:has(.wishlist-page) > main {
-  width: min(100% - 1.5rem, 96rem);
-}
-
 body:has(.wishlist-detail-page) > main {
   width: min(100% - 2rem, 96rem);
 }

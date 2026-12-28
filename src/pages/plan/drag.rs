@@ -1,6 +1,4 @@
-use crate::pages::{
-    drag_session::PointerDrag, list_reorder::grab_offset, pointer_drag::can_start_drag,
-};
+use crate::pages::{drag_session::PointerDrag, pointer_drag::start_item_drag};
 use leptos::prelude::*;
 
 pub(super) const ENTRY_ATTR: &str = "data-plan-entry";
@@ -12,20 +10,7 @@ pub(super) fn start_entry_drag(
     entry_id: uuid::Uuid,
     event: &leptos::ev::PointerEvent,
 ) {
-    if !can_start_drag(event) {
-        return;
-    }
-    drag.set(Some(PointerDrag::begin(
-        entry_id,
-        event,
-        grab_offset(
-            ENTRY_ATTR,
-            &entry_id.to_string(),
-            event.client_x(),
-            event.client_y(),
-        ),
-        false,
-    )));
+    start_item_drag(drag, entry_id, ENTRY_ATTR, &entry_id.to_string(), event);
 }
 
 /// Whether the pointer is over the remove drop zone.
@@ -61,7 +46,6 @@ pub(super) fn over_remove_target(x: i32, y: i32) -> bool {
     }
 }
 
-/// Section and insert index under the pointer.
 #[cfg(feature = "hydrate")]
 pub(super) fn drop_target_at(
     x: i32,

@@ -2,7 +2,11 @@
 use crate::pages::list_reorder::update_dragged_preview;
 use crate::{
     models::ProgramEntryRef,
-    pages::{drag_session::PointerDrag, list_reorder::grab_offset, pointer_drag::can_start_drag},
+    pages::{
+        drag_session::PointerDrag,
+        list_reorder::grab_offset,
+        pointer_drag::{can_start_drag, start_item_drag},
+    },
 };
 use leptos::prelude::*;
 
@@ -101,20 +105,13 @@ pub(super) fn start_entry_drag(
     category_id: Option<uuid::Uuid>,
     event: &leptos::ev::PointerEvent,
 ) {
-    if !can_start_drag(event) {
-        return;
-    }
-    drag.set(Some(PointerDrag::begin(
+    start_item_drag(
+        drag,
         ProgramDragKind::Entry { entry, category_id },
+        ENTRY_ATTR,
+        &entry_key(entry),
         event,
-        grab_offset(
-            ENTRY_ATTR,
-            &entry_key(entry),
-            event.client_x(),
-            event.client_y(),
-        ),
-        false,
-    )));
+    );
 }
 
 pub(super) fn start_round_drag(

@@ -1,7 +1,7 @@
-use super::api::{plan_dispose_item, plan_dispose_song};
+use super::api::plan_dispose_item;
 use super::catalog::entry_title;
 use crate::{
-    models::{PlanEntry, WishlistItem},
+    models::{PlanEntry, ProgramEntryRef, WishlistItem},
     pages::wishlist::detail_chrome::ConfirmDeleteDialog,
 };
 use leptos::prelude::*;
@@ -62,28 +62,10 @@ pub(super) fn PlanLeaveHost(
                 pending
                 error
                 on_delete=Callback::new(move |_| {
-                    if let Some(entry_id) = leaving.get_untracked() {
-                        dispose_song(
-                            entry_id,
-                            true,
-                            pending,
-                            error,
-                            reload,
-                            Callback::new(move |_| leaving.set(None)),
-                        );
-                    }
+                    dispose_leaving(leaving, entries, true, pending, error, reload);
                 })
                 on_program=Callback::new(move |_| {
-                    if let Some(entry_id) = leaving.get_untracked() {
-                        dispose_song(
-                            entry_id,
-                            false,
-                            pending,
-                            error,
-                            reload,
-                            Callback::new(move |_| leaving.set(None)),
-                        );
-                    }
+                    dispose_leaving(leaving, entries, false, pending, error, reload);
                 })
                 on_cancel=Callback::new(move |_| leaving.set(None))
             />
@@ -108,10 +90,16 @@ pub(crate) fn PlanOnlySongDelete(
                 pending
                 error
                 on_delete=Callback::new(move |_| {
-                    dispose_item(item_id, true, pending, error, on_done, open);
+                    dispose_item(item_id, true, pending, error, move || {
+                        open.set(false);
+                        on_done.run(());
+                    });
                 })
                 on_program=Callback::new(move |_| {
-                    dispose_item(item_id, false, pending, error, on_done, open);
+                    dispose_item(item_id, false, pending, error, move || {
+                        open.set(false);
+                        on_done.run(());
+                    });
                 })
                 on_cancel=Callback::new(move |_| open.set(false))
             />
@@ -119,28 +107,28 @@ pub(crate) fn PlanOnlySongDelete(
     }
 }
 
-pub(super) fn dispose_song(
-    entry_id: uuid::Uuid,
+fn dispose_leaving(
+    leaving: RwSignal<Option<uuid::Uuid>>,
+    entries: RwSignal<Vec<PlanEntry>>,
     delete_song: bool,
     pending: RwSignal<bool>,
     error: RwSignal<Option<String>>,
     reload: Callback<()>,
-    on_done: Callback<()>,
 ) {
-    if pending.get_untracked() {
+    let Some(entry_id) = leaving.get_untracked() else {
         return;
-    }
-    pending.set(true);
-    error.set(None);
-    leptos::task::spawn_local(async move {
-        match plan_dispose_song(entry_id, delete_song).await {
-            Ok(()) => {
-                on_done.run(());
-                reload.run(());
-            }
-            Err(message) => error.set(Some(message.to_string())),
-        }
-        pending.set(false);
+    };
+    let Some(ProgramEntryRef::Song(song_id)) = entries
+        .get_untracked()
+        .into_iter()
+        .find(|entry| entry.id == entry_id)
+        .map(|entry| entry.kind)
+    else {
+        return;
+    };
+    dispose_item(song_id, delete_song, pending, error, move || {
+        leaving.set(None);
+        reload.run(());
     });
 }
 
@@ -149,8 +137,7 @@ fn dispose_item(
     delete_song: bool,
     pending: RwSignal<bool>,
     error: RwSignal<Option<String>>,
-    on_done: Callback<()>,
-    open: RwSignal<bool>,
+    on_done: impl Fn() + 'static,
 ) {
     if pending.get_untracked() {
         return;
@@ -159,10 +146,7 @@ fn dispose_item(
     error.set(None);
     leptos::task::spawn_local(async move {
         match plan_dispose_item(item_id, delete_song).await {
-            Ok(()) => {
-                open.set(false);
-                on_done.run(());
-            }
+            Ok(()) => on_done(),
             Err(message) => error.set(Some(message.to_string())),
         }
         pending.set(false);

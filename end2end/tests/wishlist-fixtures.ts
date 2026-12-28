@@ -225,6 +225,7 @@ type CleanupSong = {
   title: string;
   medley_id: string | null;
   medley_name: string | null;
+  plan_only?: boolean;
 };
 
 async function listCleanupData(request: APIRequestContext): Promise<{
@@ -326,15 +327,26 @@ export async function cleanupWishlistTestData(
       }),
   );
 
-  for (const { id, title } of items.filter(({ title }) =>
+  for (const item of items.filter(({ title }) =>
     testSongTitlePattern.test(title),
   )) {
+    if ("plan_only" in item && item.plan_only) {
+      const disposed = await request.post("/api/plan_dispose_item", {
+        form: { item_id: item.id, delete_song: true },
+      });
+      if (!disposed.ok()) {
+        throw new Error(
+          `Could not dispose leftover plan song "${item.title}": ${await disposed.text()}`,
+        );
+      }
+      continue;
+    }
     const deleted = await request.post("/api/wishlist_delete", {
-      form: { item_id: id },
+      form: { item_id: item.id },
     });
     if (!deleted.ok()) {
       throw new Error(
-        `Could not delete leftover test song "${title}": ${await deleted.text()}`,
+        `Could not delete leftover test song "${item.title}": ${await deleted.text()}`,
       );
     }
   }

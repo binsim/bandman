@@ -105,7 +105,7 @@ pub(super) fn PlanAddDialog(
                             on:input=move |event| query.set(event_target_value(&event))
                         />
                     </label>
-                    <div class="plan-add-options">
+                    <div class="plan-add-options board-place-options">
                         <For
                             each=move || candidates.get()
                             key=|(reference, _)| *reference

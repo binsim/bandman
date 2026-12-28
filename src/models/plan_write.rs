@@ -1,4 +1,7 @@
-use super::plan::{PlanEntry, PlanError, PlanSection, validate_note};
+use super::plan::{
+    PlanEntry, PlanError, PlanSection, lock_plan_board, rewrite_positions, section_ids,
+    validate_note,
+};
 use super::program::ProgramEntryRef;
 use super::wishlist::{self, WishlistError};
 use sqlx::{PgConnection, PgPool};
@@ -13,20 +16,17 @@ pub async fn add_entry(
     let mut transaction = pool.begin().await?;
     let (wishlist_item_id, medley_id) = match entry {
         ProgramEntryRef::Song(id) => {
-            let exists: Option<Uuid> =
-                sqlx::query_scalar("SELECT id FROM wishlist_items WHERE id = $1 FOR UPDATE")
-                    .bind(id)
-                    .fetch_optional(&mut *transaction)
-                    .await?;
-            if exists.is_none() {
-                return Err(PlanError::NotFound);
-            }
-            let in_medley: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = $1)",
+            let row: Option<(Uuid, bool)> = sqlx::query_as(
+                "SELECT id, EXISTS (
+                    SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = wishlist_items.id
+                 ) FROM wishlist_items WHERE id = $1 FOR UPDATE",
             )
             .bind(id)
-            .fetch_one(&mut *transaction)
+            .fetch_optional(&mut *transaction)
             .await?;
+            let Some((_, in_medley)) = row else {
+                return Err(PlanError::NotFound);
+            };
             if in_medley {
                 return Err(PlanError::SongInMedley);
             }
@@ -125,6 +125,7 @@ pub async fn move_entry(
     index: i32,
 ) -> Result<(), PlanError> {
     let mut transaction = pool.begin().await?;
+    lock_plan_board(&mut transaction).await?;
     let current = sqlx::query_as::<_, (String,)>(
         "SELECT section FROM rehearsal_plan_entries WHERE id = $1 FOR UPDATE",
     )
@@ -137,7 +138,7 @@ pub async fn move_entry(
         .parse::<PlanSection>()
         .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
 
-    let mut target_ids = section_ids(&mut transaction, section).await?;
+    let mut target_ids = section_ids(&mut transaction, section.as_str()).await?;
     target_ids.retain(|id| *id != entry_id);
     let index = index.max(0) as usize;
     let index = index.min(target_ids.len());
@@ -148,10 +149,10 @@ pub async fn move_entry(
         .bind(entry_id)
         .execute(&mut *transaction)
         .await?;
-    write_positions(&mut transaction, &target_ids).await?;
+    rewrite_positions(&mut transaction, &target_ids).await?;
     if from != section {
-        let source_ids = section_ids(&mut transaction, from).await?;
-        write_positions(&mut transaction, &source_ids).await?;
+        let source_ids = section_ids(&mut transaction, from.as_str()).await?;
+        rewrite_positions(&mut transaction, &source_ids).await?;
     }
     transaction.commit().await?;
     Ok(())
@@ -189,47 +190,13 @@ async fn next_position(
     connection: &mut PgConnection,
     section: PlanSection,
 ) -> Result<i32, PlanError> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
-        .bind(format!("plan-section-{}", section.as_str()))
-        .execute(&mut *connection)
-        .await?;
-    sqlx::query(
-        "SELECT id FROM rehearsal_plan_entries WHERE section = $1 ORDER BY position, id FOR UPDATE",
-    )
-    .bind(section.as_str())
-    .execute(&mut *connection)
-    .await?;
+    lock_plan_board(connection).await?;
     Ok(sqlx::query_scalar(
         "SELECT COALESCE(MAX(position), -1) + 1 FROM rehearsal_plan_entries WHERE section = $1",
     )
     .bind(section.as_str())
     .fetch_one(connection)
     .await?)
-}
-
-async fn section_ids(
-    connection: &mut PgConnection,
-    section: PlanSection,
-) -> Result<Vec<Uuid>, PlanError> {
-    Ok(sqlx::query_scalar(
-        "SELECT id FROM rehearsal_plan_entries WHERE section = $1 ORDER BY position, id FOR UPDATE",
-    )
-    .bind(section.as_str())
-    .fetch_all(connection)
-    .await?)
-}
-
-async fn write_positions(connection: &mut PgConnection, ids: &[Uuid]) -> Result<(), PlanError> {
-    for (position, id) in ids.iter().enumerate() {
-        sqlx::query(
-            "UPDATE rehearsal_plan_entries SET position = $1 WHERE id = $2 AND position <> $1",
-        )
-        .bind(position as i32)
-        .bind(id)
-        .execute(&mut *connection)
-        .await?;
-    }
-    Ok(())
 }
 
 fn map_unique_violation(error: sqlx::Error) -> PlanError {

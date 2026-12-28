@@ -138,7 +138,7 @@ pub(super) fn ProgramPlaceDialog(
             close_test_id="program-place-close"
             panel_class="program-place-dialog"
         >
-                    <div class="program-place-options">
+                    <div class="board-place-options">
                         <Show when=move || current_round().flatten().is_some()>
                             <button
                                 class="btn btn-ghost"

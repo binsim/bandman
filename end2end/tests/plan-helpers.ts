@@ -4,6 +4,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
+import { deleteSong } from "./wishlist-fixtures";
 
 export type PlanSectionName = "preparing" | "next" | "repeat";
 
@@ -87,7 +88,7 @@ export async function addPlanSpecial(
   request: APIRequestContext,
   section: PlanSectionName,
   wish: { title: string; artist?: string; link?: string },
-): Promise<void> {
+): Promise<{ id: string; songId: string }> {
   const response = await request.post("/api/plan_add_special", {
     form: {
       title: wish.title,
@@ -98,6 +99,26 @@ export async function addPlanSpecial(
   });
   if (!response.ok()) {
     throw new Error(`Could not add special wish: ${await response.text()}`);
+  }
+  const entry = (await response.json()) as {
+    id: string;
+    kind: { Song: string };
+  };
+  return { id: entry.id, songId: entry.kind.Song };
+}
+
+export async function disposePlanSong(
+  request: APIRequestContext,
+  songId: string,
+  deleteSong: boolean,
+): Promise<void> {
+  const response = await request.post("/api/plan_dispose_item", {
+    form: { item_id: songId, delete_song: deleteSong },
+  });
+  if (!response.ok()) {
+    throw new Error(
+      `Could not dispose plan song ${songId}: ${await response.text()}`,
+    );
   }
 }
 
@@ -152,7 +173,9 @@ export async function cleanupPlanEntries(
   const songIds = data.catalog
     .filter((song) => song.plan_only && titleSet.has(song.title))
     .map((song) => song.id);
-  await deleteSongs(request, songIds);
+  for (const id of songIds) {
+    await disposePlanSong(request, id, true);
+  }
 }
 
 export async function deleteSongs(
@@ -160,11 +183,6 @@ export async function deleteSongs(
   songIds: string[],
 ): Promise<void> {
   for (const id of songIds) {
-    const deleted = await request.post("/api/wishlist_delete", {
-      form: { item_id: id },
-    });
-    if (!deleted.ok()) {
-      throw new Error(`Could not delete song ${id}: ${await deleted.text()}`);
-    }
+    await deleteSong(request, id);
   }
 }

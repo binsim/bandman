@@ -1,4 +1,25 @@
-//! Shared pointer-drag helpers for the wishlist and program boards.
+//! Shared pointer-drag helpers for the wishlist, program, and plan boards.
+
+use crate::pages::{drag_session::PointerDrag, list_reorder::grab_offset};
+use leptos::prelude::*;
+
+pub(crate) fn start_item_drag<T: Clone + Copy + PartialEq + Send + Sync + 'static>(
+    drag: RwSignal<Option<PointerDrag<T>>>,
+    payload: T,
+    item_attr: &str,
+    item_id: &str,
+    event: &leptos::ev::PointerEvent,
+) {
+    if !can_start_drag(event) {
+        return;
+    }
+    drag.set(Some(PointerDrag::begin(
+        payload,
+        event,
+        grab_offset(item_attr, item_id, event.client_x(), event.client_y()),
+        false,
+    )));
+}
 
 pub(crate) fn passed_threshold(delta_x: i32, delta_y: i32) -> bool {
     delta_x * delta_x + delta_y * delta_y > 64

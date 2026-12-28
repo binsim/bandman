@@ -1,6 +1,6 @@
 use super::{
     add_dialog::PlanAddDialog,
-    board_drag::{install_plan_drag, persist_move},
+    board_drag::{create_move_queue, install_plan_drag, persist_move},
     dispose::PlanLeaveHost,
     drag::PlanDrag,
     entry::{PlanEntryActions, PlanEntryCard},
@@ -84,6 +84,7 @@ pub(super) fn PlanBoard(
     let placing = RwSignal::new(Option::<uuid::Uuid>::None);
     let leaving = RwSignal::new(Option::<uuid::Uuid>::None);
 
+    let move_queue = create_move_queue(entries, save_error, reload);
     provide_context(PlanEntryActions {
         move_by: Callback::new(move |(entry_id, delta): (uuid::Uuid, i32)| {
             let current = entries.get_untracked();
@@ -99,28 +100,14 @@ pub(super) fn PlanBoard(
             if target < 0 || target as usize >= ordered.len() {
                 return;
             }
-            persist_move(
-                entries,
-                save_error,
-                reload,
-                apply_local_move,
-                entry_id,
-                section,
-                target as usize,
-            );
+            persist_move(move_queue, entry_id, section, target as usize);
         }),
         open_place: Callback::new(move |entry_id| placing.set(Some(entry_id))),
         leave: Callback::new(move |entry_id| leaving.set(Some(entry_id))),
     });
 
     install_plan_drag(
-        drag,
-        entries,
-        catalog,
-        save_error,
-        leaving,
-        reload,
-        apply_local_move,
+        drag, entries, catalog, save_error, leaving, reload, move_queue,
     );
 
     view! {
@@ -149,15 +136,7 @@ pub(super) fn PlanBoard(
         <PlanLeaveHost leaving entries catalog reload/>
         <PlanPlaceDialog placing entries persist=Callback::new(move |(entry_id, section)| {
             let index = section_entries(&entries.get_untracked(), section).len();
-            persist_move(
-                entries,
-                save_error,
-                reload,
-                apply_local_move,
-                entry_id,
-                section,
-                index,
-            );
+            persist_move(move_queue, entry_id, section, index);
             placing.set(None);
         })/>
     }

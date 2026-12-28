@@ -59,11 +59,11 @@ pub(super) fn PlanEntryCard(
         let Some(item) = current.iter().find(|item| item.id == entry_id) else {
             return false;
         };
-        index + 1
-            < current
-                .iter()
-                .filter(|other| other.section == item.section)
-                .count()
+        let section_len = current
+            .iter()
+            .filter(|other| other.section == item.section)
+            .count();
+        index + 1 < section_len
     });
 
     let save_note = move || {

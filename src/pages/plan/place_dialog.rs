@@ -20,7 +20,7 @@ pub(super) fn PlanPlaceDialog(
             test_id="plan-place-dialog"
             close_test_id="plan-place-close"
         >
-            <div class="plan-add-options">
+            <div class="board-place-options">
                 {move || {
                     let current_section = placing.get().and_then(|entry_id| {
                         entries

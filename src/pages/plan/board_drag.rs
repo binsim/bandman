@@ -1,5 +1,6 @@
 use super::{
     api::plan_move_entry,
+    board::apply_local_move,
     drag::{ENTRY_ATTR, PlanDrag},
 };
 use crate::{
@@ -7,25 +8,69 @@ use crate::{
     pages::list_reorder::{animate_reorder, item_tops},
 };
 use leptos::prelude::*;
+use std::collections::VecDeque;
 
-pub(super) fn persist_move(
+#[derive(Clone, Copy)]
+pub(super) struct PlanMoveQueue {
     entries: RwSignal<Vec<PlanEntry>>,
     save_error: RwSignal<Option<String>>,
     reload: Callback<()>,
-    apply_local_move: fn(&mut Vec<PlanEntry>, uuid::Uuid, PlanSection, usize),
+    pending: StoredValue<VecDeque<(uuid::Uuid, PlanSection, usize)>>,
+    saving: RwSignal<bool>,
+}
+
+pub(super) fn create_move_queue(
+    entries: RwSignal<Vec<PlanEntry>>,
+    save_error: RwSignal<Option<String>>,
+    reload: Callback<()>,
+) -> PlanMoveQueue {
+    PlanMoveQueue {
+        entries,
+        save_error,
+        reload,
+        pending: StoredValue::new(VecDeque::new()),
+        saving: RwSignal::new(false),
+    }
+}
+
+pub(super) fn persist_move(
+    queue: PlanMoveQueue,
     entry_id: uuid::Uuid,
     section: PlanSection,
     index: usize,
 ) {
     let previous = item_tops(".plan-board", ENTRY_ATTR);
-    entries.update(|entries| apply_local_move(entries, entry_id, section, index));
+    queue
+        .entries
+        .update(|entries| apply_local_move(entries, entry_id, section, index));
     animate_reorder(previous, None, ENTRY_ATTR);
-    save_error.set(None);
+    queue.save_error.set(None);
+    queue
+        .pending
+        .update_value(|pending| pending.push_back((entry_id, section, index)));
+    flush_moves(queue);
+}
+
+fn flush_moves(queue: PlanMoveQueue) {
+    if queue.saving.get_untracked() {
+        return;
+    }
+    let Some((entry_id, section, index)) = queue
+        .pending
+        .try_update_value(|pending| pending.pop_front())
+        .flatten()
+    else {
+        return;
+    };
+    queue.saving.set(true);
     leptos::task::spawn_local(async move {
         if let Err(error) = plan_move_entry(entry_id, section, index as i32).await {
-            save_error.set(Some(error.to_string()));
-            reload.run(());
+            queue.save_error.set(Some(error.to_string()));
+            queue.reload.run(());
+            queue.pending.update_value(|pending| pending.clear());
         }
+        queue.saving.set(false);
+        flush_moves(queue);
     });
 }
 
@@ -37,7 +82,7 @@ pub(super) fn install_plan_drag(
     save_error: RwSignal<Option<String>>,
     leaving: RwSignal<Option<uuid::Uuid>>,
     reload: Callback<()>,
-    apply_local_move: fn(&mut Vec<PlanEntry>, uuid::Uuid, PlanSection, usize),
+    queue: PlanMoveQueue,
 ) {
     use super::{
         api::plan_remove_entry,
@@ -121,15 +166,7 @@ pub(super) fn install_plan_drag(
                 restore_drag_preview(entries, snapshot, None);
                 persist_remove(current.payload);
             } else if let Some((section, index)) = drop_target_at(x, y, current.payload) {
-                persist_move(
-                    entries,
-                    save_error,
-                    reload,
-                    apply_local_move,
-                    current.payload,
-                    section,
-                    index,
-                );
+                persist_move(queue, current.payload, section, index);
             } else {
                 restore_drag_preview(entries, snapshot, None);
             }
@@ -152,7 +189,7 @@ pub(super) fn install_plan_drag(
     _save_error: RwSignal<Option<String>>,
     _leaving: RwSignal<Option<uuid::Uuid>>,
     _reload: Callback<()>,
-    _apply_local_move: fn(&mut Vec<PlanEntry>, uuid::Uuid, PlanSection, usize),
+    _queue: PlanMoveQueue,
 ) {
 }
 

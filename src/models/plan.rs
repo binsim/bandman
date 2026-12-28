@@ -135,6 +135,18 @@ pub async fn list(pool: &PgPool) -> Result<Vec<PlanEntry>, PlanError> {
     .await?)
 }
 
+/// Serializes plan writes so empty sections cannot get duplicate positions.
+#[cfg(feature = "ssr")]
+pub(crate) async fn lock_plan_board(connection: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('plan-board'))")
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("SELECT id FROM rehearsal_plan_entries ORDER BY id FOR UPDATE")
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
 /// Removes plan entries for songs that just joined a medley.
 #[cfg(feature = "ssr")]
 pub(crate) async fn remove_songs(
@@ -144,17 +156,44 @@ pub(crate) async fn remove_songs(
     if item_ids.is_empty() {
         return Ok(());
     }
+    lock_plan_board(connection).await?;
     let sections: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT section FROM rehearsal_plan_entries WHERE wishlist_item_id = ANY($1)",
+        "DELETE FROM rehearsal_plan_entries WHERE wishlist_item_id = ANY($1) RETURNING section",
     )
     .bind(item_ids)
     .fetch_all(&mut *connection)
     .await?;
-    sqlx::query("DELETE FROM rehearsal_plan_entries WHERE wishlist_item_id = ANY($1)")
-        .bind(item_ids)
-        .execute(&mut *connection)
-        .await?;
-    for section in sections {
+    compact_sections(connection, sections).await
+}
+
+/// Records plan sections that will disappear with a song or medley delete.
+#[cfg(feature = "ssr")]
+pub(crate) async fn sections_for_catalog_delete(
+    connection: &mut PgConnection,
+    song_id: Option<Uuid>,
+    medley_id: Option<Uuid>,
+) -> Result<Vec<String>, sqlx::Error> {
+    lock_plan_board(connection).await?;
+    sqlx::query_scalar(
+        "SELECT DISTINCT section FROM rehearsal_plan_entries
+         WHERE ($1::uuid IS NOT NULL AND wishlist_item_id = $1)
+            OR ($2::uuid IS NOT NULL AND medley_id = $2)",
+    )
+    .bind(song_id)
+    .bind(medley_id)
+    .fetch_all(connection)
+    .await
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) async fn compact_sections(
+    connection: &mut PgConnection,
+    sections: Vec<String>,
+) -> Result<(), sqlx::Error> {
+    let mut unique = sections;
+    unique.sort();
+    unique.dedup();
+    for section in unique {
         compact_section(connection, &section).await?;
     }
     Ok(())
@@ -166,17 +205,29 @@ pub(crate) async fn compact_section(
     connection: &mut PgConnection,
     section: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
-        .bind(format!("plan-section-{section}"))
-        .execute(&mut *connection)
-        .await?;
-    let ids: Vec<Uuid> = sqlx::query_scalar(
+    let ids = section_ids(connection, section).await?;
+    rewrite_positions(connection, &ids).await
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) async fn section_ids(
+    connection: &mut PgConnection,
+    section: &str,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
         "SELECT id FROM rehearsal_plan_entries WHERE section = $1 ORDER BY position, id FOR UPDATE",
     )
     .bind(section)
-    .fetch_all(&mut *connection)
-    .await?;
-    for (position, id) in ids.into_iter().enumerate() {
+    .fetch_all(connection)
+    .await
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) async fn rewrite_positions(
+    connection: &mut PgConnection,
+    ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    for (position, id) in ids.iter().enumerate() {
         sqlx::query(
             "UPDATE rehearsal_plan_entries SET position = $1 WHERE id = $2 AND position <> $1",
         )
@@ -200,7 +251,7 @@ pub(crate) fn validate_note(note: Option<&str>, max: usize) -> Result<Option<Str
 }
 
 #[cfg(feature = "ssr")]
-pub use super::plan_leave::{dispose_plan_item, dispose_plan_song, finish_entry, remove_entry};
+pub use super::plan_leave::{dispose_plan_item, finish_entry, remove_entry};
 #[cfg(feature = "ssr")]
 pub use super::plan_write::{add_entry, add_special, move_entry, set_entry_note};
 

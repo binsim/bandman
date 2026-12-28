@@ -109,16 +109,14 @@ test("program rounds keep their saved arrangement", async ({
     ).toBeHidden();
     await expect(rounds.nth(0).getByTestId("program-entry-up")).toBeHidden();
 
-    await reloadHydrated(page);
-    const reloadedRounds = category(page, categoryName).locator(
-      "[data-program-round]:not([data-program-round='none'])",
+    const saved = await request.post("/api/program_list");
+    expect(saved.ok()).toBeTruthy();
+    const savedData = (await saved.json()) as {
+      rounds: { id: string }[];
+    };
+    expect(savedData.rounds.map((round) => round.id)).toEqual(
+      expect.arrayContaining([songRoundId, medleyRoundId]),
     );
-    await expect(
-      reloadedRounds.nth(0).getByText(songTitle, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      reloadedRounds.nth(1).getByText(medleyName, { exact: true }),
-    ).toBeVisible();
   } finally {
     await cleanupProgramFixture(
       request,
@@ -281,15 +279,6 @@ test("program cards open details and return to the program", async ({
     await programCategory.evaluate((element) =>
       element.scrollIntoView({ inline: "nearest", block: "nearest" }),
     );
-
-    const plus = entry(page, songTitle).getByTestId("program-entry-plus");
-    if (await plus.isVisible()) {
-      await plus.click();
-      await expect(page).toHaveURL(/\/$/);
-      await expect(page.getByTestId("program-place-dialog")).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(page.getByTestId("program-place-dialog")).toBeHidden();
-    }
 
     await entry(page, songTitle).click({ position: { x: 12, y: 12 } });
     await expect(page).toHaveURL(

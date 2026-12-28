@@ -160,7 +160,6 @@ fn WishlistDetailLoaded(
         let label_save_pending = RwSignal::new(false);
         let label_save_error = RwSignal::new(Option::<String>::None);
         let confirm_delete = RwSignal::new(false);
-        let plan_only_song = item.get_untracked().plan_only;
         let start_medley = RwSignal::new(false);
         let medley_name = RwSignal::new(String::new());
         let selected_ids = RwSignal::new(vec![id]);
@@ -407,7 +406,7 @@ fn WishlistDetailLoaded(
                     </Show>
                 </aside>
             </div>
-            <Show when=move || confirm_delete.get() && !plan_only_song>
+            <Show when=move || confirm_delete.get() && !item.get().plan_only>
                 <DeleteConfirmationForm
                     item_id=id
                     item_name=item.get().title
@@ -415,16 +414,14 @@ fn WishlistDetailLoaded(
                     on_deleted
                 />
             </Show>
-            {plan_only_song.then(|| {
-                view! {
-                    <crate::pages::plan::PlanOnlySongDelete
-                        item_id=id
-                        name=Signal::derive(move || item.get().title)
-                        open=confirm_delete
-                        on_done=Callback::new(move |_| on_deleted.run(id))
-                    />
-                }
-            })}
+            <Show when=move || confirm_delete.get() && item.get().plan_only>
+                <crate::pages::plan::PlanOnlySongDelete
+                    item_id=id
+                    name=Signal::derive(move || item.get().title)
+                    open=confirm_delete
+                    on_done=Callback::new(move |_| on_deleted.run(id))
+                />
+            </Show>
         }
         .into_any()
     };
