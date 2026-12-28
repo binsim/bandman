@@ -24,6 +24,16 @@ pub(super) fn PlanAddDialog(
     let link = RwSignal::new(String::new());
     let pending = RwSignal::new(false);
     let form_error = RwSignal::new(Option::<String>::None);
+    let search_ref = NodeRef::<leptos::html::Input>::new();
+
+    Effect::new(move |_| {
+        if section.get().is_some()
+            && !creating_special.get()
+            && let Some(input) = search_ref.get()
+        {
+            focus_input(&input);
+        }
+    });
 
     let close = Callback::new(move |_: ()| {
         section.set(None);
@@ -38,6 +48,9 @@ pub(super) fn PlanAddDialog(
     let candidates = Memo::new(move |_| {
         let planned: Vec<_> = entries.get().into_iter().map(|entry| entry.kind).collect();
         let needle = query.get().trim().to_lowercase();
+        if needle.is_empty() {
+            return Vec::new();
+        }
         let mut seen_medleys = Vec::new();
         let mut options = Vec::new();
         for item in catalog.get() {
@@ -56,14 +69,11 @@ pub(super) fn PlanAddDialog(
             if planned.contains(&reference) {
                 continue;
             }
-            let label = match reference {
-                ProgramEntryRef::Song(_) => item.title.clone(),
-                ProgramEntryRef::Medley(_) => item.medley_name.clone().unwrap_or_default(),
-            };
-            if !needle.is_empty() && !label.to_lowercase().contains(&needle) {
+            let candidate = PlanAddCandidate::from_item(reference, &item);
+            if !candidate.matches(&needle) {
                 continue;
             }
-            options.push((reference, label));
+            options.push(candidate);
         }
         options
     });
@@ -92,6 +102,7 @@ pub(super) fn PlanAddDialog(
             title=tr!("plan-add-title")
             test_id="plan-add-dialog"
             close_test_id="plan-add-close"
+            panel_class="plan-add-dialog"
         >
             <Show
                 when=move || creating_special.get()
@@ -100,38 +111,70 @@ pub(super) fn PlanAddDialog(
                         <span class="field-label">{move || tr!("plan-add-search")}</span>
                         <input
                             class="input"
+                            type="search"
+                            autocomplete="off"
                             data-testid="plan-add-search"
+                            node_ref=search_ref
                             prop:value=move || query.get()
                             on:input=move |event| query.set(event_target_value(&event))
                         />
                     </label>
-                    <div class="plan-add-options board-place-options">
+                    <div class="plan-add-options">
+                        <Show when=move || query.get().trim().is_empty()>
+                            <p class="muted" data-testid="plan-add-hint">
+                                {move || tr!("plan-add-search-hint")}
+                            </p>
+                        </Show>
+                        <Show when=move || {
+                            !query.get().trim().is_empty() && candidates.get().is_empty()
+                        }>
+                            <p class="muted" data-testid="plan-add-empty">
+                                {move || tr!("plan-add-empty")}
+                            </p>
+                        </Show>
                         <For
                             each=move || candidates.get()
-                            key=|(reference, _)| *reference
-                            children=move |(reference, label)| {
+                            key=|candidate| candidate.reference
+                            children=move |candidate| {
+                                let reference = candidate.reference;
+                                let detail = candidate.detail.clone();
+                                let show_detail = detail.clone();
                                 view! {
                                     <button
-                                        class="btn btn-ghost"
+                                        class="plan-add-candidate"
                                         type="button"
                                         disabled=move || pending.get()
                                         data-testid="plan-add-candidate"
                                         on:click=move |_| add_catalog(reference)
                                     >
-                                        {label}
+                                        <span class="plan-add-candidate-title">{candidate.title.clone()}</span>
+                                        <Show when=move || show_detail.is_some()>
+                                            <span class="plan-add-candidate-detail">{detail.clone()}</span>
+                                        </Show>
                                     </button>
                                 }
                             }
                         />
                     </div>
-                    <button
-                        class="btn btn-ghost"
-                        type="button"
-                        data-testid="plan-add-special"
-                        on:click=move |_| creating_special.set(true)
-                    >
-                        {move || tr!("plan-special-add")}
-                    </button>
+                    <Show when=move || !query.get().trim().is_empty()>
+                        <div class="plan-add-special">
+                            <button
+                                class="plan-add-candidate"
+                                type="button"
+                                data-testid="plan-add-special"
+                                on:click=move |_| {
+                                    title.set(query.get_untracked().trim().to_string());
+                                    creating_special.set(true);
+                                }
+                            >
+                                <span class="plan-add-candidate-title">
+                                    {move || {
+                                        tr!("plan-special-add-query", { "name" => query.get() })
+                                    }}
+                                </span>
+                            </button>
+                        </div>
+                    </Show>
                 }
             >
                 <SpecialWishForm
@@ -172,3 +215,59 @@ pub(super) fn PlanAddDialog(
         </WishlistAddDialog>
     }
 }
+
+#[derive(Clone, PartialEq)]
+struct PlanAddCandidate {
+    reference: ProgramEntryRef,
+    title: String,
+    detail: Option<String>,
+    search_text: String,
+}
+
+impl PlanAddCandidate {
+    fn from_item(reference: ProgramEntryRef, item: &WishlistItem) -> Self {
+        match reference {
+            ProgramEntryRef::Song(_) => {
+                let detail = item
+                    .artist
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|artist| !artist.is_empty())
+                    .map(str::to_string);
+                let search_text =
+                    format!("{} {}", item.title, detail.as_deref().unwrap_or_default())
+                        .to_lowercase();
+                Self {
+                    reference,
+                    title: item.title.clone(),
+                    detail,
+                    search_text,
+                }
+            }
+            ProgramEntryRef::Medley(_) => {
+                let title = item.medley_name.clone().unwrap_or_default();
+                let count = item.medley_size.unwrap_or(0);
+                Self {
+                    reference,
+                    search_text: title.to_lowercase(),
+                    title,
+                    detail: Some(
+                        tr!("wishlist-medley-song-count", { "count" => count }).to_string(),
+                    ),
+                }
+            }
+        }
+    }
+
+    fn matches(&self, needle: &str) -> bool {
+        self.search_text.contains(needle)
+    }
+}
+
+#[cfg(feature = "hydrate")]
+fn focus_input(input: &web_sys::HtmlInputElement) {
+    let _ = input.focus();
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn focus_input<T>(_input: &T) {}

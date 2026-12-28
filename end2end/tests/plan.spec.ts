@@ -108,6 +108,44 @@ test("songs and special wishes can be planned for rehearsal", async ({
   }
 });
 
+test("the add dialog distinguishes songs with the same title", async ({
+  page,
+  request,
+}) => {
+  const songTitle = `Plan song same title ${testRunId}`;
+  const [first, second] = await Promise.all([
+    createSong(request, { title: songTitle, artist: "First Band" }),
+    createSong(request, { title: songTitle, artist: "Second Band" }),
+  ]);
+  try {
+    await gotoHydrated(page, "/plan");
+    await planSection(page, "preparing").getByTestId("plan-add").click();
+    await expect(page.getByTestId("plan-add-search")).toBeFocused();
+    await expect(page.getByTestId("plan-add-hint")).toBeVisible();
+    await expect(page.getByTestId("plan-add-special")).toHaveCount(0);
+    await expect(page.getByTestId("plan-add-candidate")).toHaveCount(0);
+    await page.getByTestId("plan-add-search").fill(songTitle);
+    const candidates = page.getByTestId("plan-add-candidate").filter({
+      has: page.locator(".plan-add-candidate-title", { hasText: songTitle }),
+    });
+    await expect(candidates).toHaveCount(2);
+    await expect(candidates.filter({ hasText: "First Band" })).toBeVisible();
+    await expect(candidates.filter({ hasText: "Second Band" })).toBeVisible();
+    await page.getByTestId("plan-add-search").fill("Second Band");
+    await expect(candidates).toHaveCount(1);
+    await expect(candidates.getByText("Second Band")).toBeVisible();
+    await candidates.click();
+    await expect(
+      planSection(page, "preparing").getByText("Second Band"),
+    ).toBeVisible();
+    await expect(
+      planSection(page, "preparing").getByText("First Band"),
+    ).toHaveCount(0);
+  } finally {
+    await deleteSongs(request, [first.id, second.id]);
+  }
+});
+
 test("plan entries can be dragged between sections", async ({
   page,
   request,

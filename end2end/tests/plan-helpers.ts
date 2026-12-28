@@ -27,8 +27,10 @@ export async function addCatalogEntry(
   await expect(page.getByTestId("plan-add-dialog")).toBeVisible();
   await page.getByTestId("plan-add-search").fill(title);
   await page
-    .getByTestId("plan-add-dialog")
-    .getByRole("button", { name: title, exact: true })
+    .getByTestId("plan-add-candidate")
+    .filter({
+      has: page.locator(".plan-add-candidate-title", { hasText: title }),
+    })
     .click();
   await expect(page.getByTestId("plan-add-dialog")).toBeHidden();
   await expect(
@@ -43,8 +45,10 @@ export async function addSpecialWish(
 ): Promise<void> {
   await planSection(page, section).getByTestId("plan-add").click();
   await expect(page.getByTestId("plan-add-dialog")).toBeVisible();
+  await expect(page.getByTestId("plan-add-search")).toBeFocused();
+  await page.getByTestId("plan-add-search").fill(wish.title);
   await page.getByTestId("plan-add-special").click();
-  await page.getByTestId("plan-special-title").fill(wish.title);
+  await expect(page.getByTestId("plan-special-title")).toHaveValue(wish.title);
   if (wish.artist) {
     await page.getByTestId("plan-special-artist").fill(wish.artist);
   }

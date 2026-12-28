@@ -12,10 +12,18 @@ pub(super) fn SpecialWishForm(
     on_submit: Callback<()>,
     on_cancel: Callback<()>,
 ) -> impl IntoView {
+    let form_ref = NodeRef::<leptos::html::Form>::new();
+    Effect::new(move |_| {
+        if let Some(form) = form_ref.get() {
+            crate::components::inline_edit::focus_first_field(&form);
+        }
+    });
+
     view! {
         <form
             class="plan-special-form"
             data-testid="plan-special-form"
+            node_ref=form_ref
             on:submit=move |event| {
                 event.prevent_default();
                 on_submit.run(());

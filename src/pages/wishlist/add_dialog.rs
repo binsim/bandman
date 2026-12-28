@@ -1,5 +1,5 @@
-use crate::components::layout::PopupModal;
-use leptos::{ev, prelude::*};
+use crate::components::{dismissible::DismissibleLayer, layout::PopupModal};
+use leptos::prelude::*;
 use leptos_fluent::tr;
 
 #[component]
@@ -20,21 +20,15 @@ pub(crate) fn WishlistAddDialog(
             .map(|class| format!("wishlist-add-dialog popup-modal-panel {class}"))
             .unwrap_or_else(|| "wishlist-add-dialog popup-modal-panel".to_string()),
     );
-    let escape_listener = window_event_listener(ev::keydown, move |event: ev::KeyboardEvent| {
-        if event.key() == "Escape" && open.get() {
-            on_close.run(());
-        }
-    });
-    on_cleanup(move || escape_listener.remove());
+    let panel_ref = NodeRef::<leptos::html::Section>::new();
 
     view! {
-        <Show when=move || open.get()>
-            <button
-                class="wishlist-add-dialog-backdrop"
-                type="button"
-                aria-label=move || tr!("wishlist-close-dialog")
-                on:click=move |_| on_close.run(())
-            ></button>
+        <DismissibleLayer
+            open
+            on_close
+            panel_ref
+            trigger_selector="[role='dialog'], .wishlist-metadata-backdrop"
+        >
             <PopupModal data_testid=test_id>
                 <section
                     class=move || panel_class.get_value()
@@ -42,6 +36,7 @@ pub(crate) fn WishlistAddDialog(
                     aria-modal="true"
                     aria-label=move || title.get_value()
                     data-testid=format!("{test_id}-panel")
+                    node_ref=panel_ref
                 >
                     <header class="wishlist-add-dialog-header">
                         <h2>{move || title.get_value()}</h2>
@@ -58,6 +53,6 @@ pub(crate) fn WishlistAddDialog(
                     {children.with_value(|children| children())}
                 </section>
             </PopupModal>
-        </Show>
+        </DismissibleLayer>
     }
 }

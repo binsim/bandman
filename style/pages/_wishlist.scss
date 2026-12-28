@@ -499,17 +499,6 @@ body > main .wishlist-issue-sidebar-section header {
   }
 }
 
-.wishlist-add-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: rgb(15 23 42 / 0.45);
-}
-
 .wishlist-add-dialog {
   display: grid;
   gap: var(--space-3);
