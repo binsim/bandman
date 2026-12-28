@@ -199,7 +199,7 @@ export async function createGig(
     costs?: {
       description: string;
       amount_cents: number;
-      paid_by: string | null;
+      paid_by: string;
     }[];
     repayments?: { expense_id: string; amount_cents: number }[];
   },
@@ -264,18 +264,6 @@ export function repaymentAmount(page: Page, expenseName: string) {
     .locator("label")
     .filter({ hasText: expenseName })
     .getByTestId("finance-repayment-amount");
-}
-
-export async function attachReceipt(
-  page: Page,
-  filename: string,
-): Promise<void> {
-  await page.getByTestId("finance-expense-receipt").setInputFiles({
-    name: filename,
-    mimeType: "application/pdf",
-    buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
-  });
-  await page.getByTestId("finance-expense-receipt-link").waitFor();
 }
 
 export async function deleteGig(

@@ -77,6 +77,13 @@ pub(super) fn client_gig_errors(
                 costs_valid = false;
             }
         }
+        if Uuid::parse_str(&cost.paid_by).is_err() {
+            errors.push((
+                super::gig_form::GigErrorAt::Costs,
+                tr!("finance-error-cost-payer"),
+            ));
+            costs_valid = false;
+        }
     }
     let mut repayment_total = 0_i64;
     let mut filled_repayments = Vec::new();
@@ -170,7 +177,7 @@ fn form_partner_pot_cents(
             .iter()
             .map(|cost| SplitCost {
                 amount_cents: parse_money(&cost.amount).unwrap_or(0),
-                paid_by: Uuid::parse_str(&cost.paid_by).ok(),
+                paid_by: Uuid::parse_str(&cost.paid_by).unwrap_or(Uuid::nil()),
             })
             .collect::<Vec<_>>(),
     )

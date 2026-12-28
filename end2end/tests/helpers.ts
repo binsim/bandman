@@ -154,7 +154,7 @@ function detachTestMemberFinanceRecords(memberIds: string[]): void {
   runSql(
     `DELETE FROM finance_gig_payouts WHERE member_id IN (${ids});
      DELETE FROM finance_gig_participants WHERE member_id IN (${ids});
-     UPDATE finance_gig_costs SET paid_by = NULL WHERE paid_by IN (${ids});`,
+     DELETE FROM finance_gig_costs WHERE paid_by IN (${ids});`,
   );
 }
 

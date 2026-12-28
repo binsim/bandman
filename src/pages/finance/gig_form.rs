@@ -7,7 +7,7 @@ use super::form::{
 use super::gig_form_errors::{GigShareCheck, client_gig_errors, gig_error_at};
 use super::gig_form_fields::{CostRow, GigCostFields, GigMemberShare, GigRepaymentFields};
 use super::money::{input_amount, parse_money, today};
-use crate::models::{GigCostDraft, GigDraft, GigFormData, GigRepaymentDraft, MemberRole};
+use crate::models::{GigCostDraft, GigDraft, GigFormData, GigRepaymentDraft, Member, MemberRole};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
@@ -36,7 +36,7 @@ pub fn FinanceGigNewPage() -> impl IntoView {
             <GigFormLoader
                 gig_id=None
                 test_id="finance-gig-new"
-                title_key="finance-add-gig"
+                title_key=Some("finance-add-gig")
                 back_href="/finance".to_string()
                 back_label_key="finance-back-to-overview"
             />
@@ -51,7 +51,7 @@ pub fn FinanceGigEditPage() -> impl IntoView {
             <GigFormLoader
                 gig_id=Some(id)
                 test_id="finance-gig-edit"
-                title_key="finance-edit-gig"
+                title_key=None
                 back_href=format!("/finance/gig/{id}")
                 back_label_key="finance-back"
             />
@@ -63,7 +63,7 @@ pub fn FinanceGigEditPage() -> impl IntoView {
 pub(super) fn GigFormLoader(
     gig_id: Option<Uuid>,
     test_id: &'static str,
-    title_key: &'static str,
+    title_key: Option<&'static str>,
     back_href: String,
     #[prop(optional)] back_label_key: Option<&'static str>,
 ) -> impl IntoView {
@@ -117,7 +117,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                         key: index,
                         description: cost.description.clone(),
                         amount: input_amount(cost.amount_cents),
-                        paid_by: cost.paid_by.map(|id| id.to_string()).unwrap_or_default(),
+                        paid_by: cost.paid_by.to_string(),
                     })
                     .collect::<Vec<_>>()
             })
@@ -163,6 +163,12 @@ fn GigForm(data: GigFormData) -> impl IntoView {
     let pending = RwSignal::new(false);
     let status = GigFormStatus::new();
     let cost_people = data.people.clone();
+    let default_paid_by = expect_context::<Resource<Option<Member>>>()
+        .get_untracked()
+        .flatten()
+        .map(|member| member.id.to_string())
+        .or_else(|| data.people.first().map(|person| person.id.to_string()))
+        .unwrap_or_default();
     let people = StoredValue::new(data.people);
     let partner_ids = StoredValue::new(data.partner_ids);
     let open_expenses = data.open_expenses;
@@ -263,7 +269,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                             on:blur=move |_| mark.run(GigErrorAt::Fee)/>
                     </label>
                 </FinanceField>
-                <GigCostFields costs next_key people=cost_people status mark refresh_client_errors/>
+                <GigCostFields costs next_key people=cost_people default_paid_by status mark refresh_client_errors/>
                 <FinanceField error=field_error_signal(status, GigErrorAt::Costs)/>
             </section>
             <div
@@ -352,7 +358,7 @@ fn gig_draft(inputs: GigFormInputs) -> Option<GigDraft> {
         cost_drafts.push(GigCostDraft {
             description: cost.description,
             amount_cents: parse_money(&cost.amount)?,
-            paid_by: Uuid::parse_str(&cost.paid_by).ok(),
+            paid_by: Uuid::parse_str(&cost.paid_by).ok()?,
         });
     }
     let mut repayment_drafts = Vec::new();

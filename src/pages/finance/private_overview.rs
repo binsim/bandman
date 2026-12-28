@@ -55,7 +55,7 @@ fn PrivateLoaded(data: PrivateOverview) -> impl IntoView {
             title_key="finance-expenses"
             add_href="/finance/private/new"
             add_test_id="finance-add-private"
-            add_label_key="finance-add-private"
+            add_label_key="finance-add-expense"
             empty_key="finance-empty-expenses"
             list_test_id="finance-private-list"
             empty=expenses.is_empty()

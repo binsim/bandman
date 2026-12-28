@@ -203,19 +203,28 @@ pub fn spawn_finance_save<T, N, F, Fut>(
 #[component]
 pub fn FinanceFormChrome(
     test_id: &'static str,
-    title_key: &'static str,
+    title_key: Option<&'static str>,
     back_href: String,
     #[prop(optional)] back_label_key: Option<&'static str>,
     #[prop(optional)] gig: bool,
+    #[prop(optional)] expense: bool,
     children: Children,
 ) -> impl IntoView {
     view! {
         <section
-            class=if gig { "finance-detail finance-gig-detail" } else { "finance-detail" }
+            class=if gig {
+                "finance-detail finance-gig-detail"
+            } else if expense {
+                "finance-detail finance-expense-detail"
+            } else {
+                "finance-detail"
+            }
             data-testid=test_id
         >
             <FinanceBackLink href=back_href label_key=back_label_key.unwrap_or("finance-back")/>
-            <h1>{move || finance_label(title_key)}</h1>
+            {title_key.map(|title_key| view! {
+                <h1>{move || finance_label(title_key)}</h1>
+            })}
             {children()}
         </section>
     }
@@ -225,10 +234,11 @@ pub fn FinanceFormChrome(
 pub fn FinanceFormLoad<T>(
     data: Resource<Result<T, ServerFnError>>,
     test_id: &'static str,
-    title_key: &'static str,
+    title_key: Option<&'static str>,
     back_href: String,
     #[prop(optional)] back_label_key: Option<&'static str>,
     #[prop(optional)] gig: bool,
+    #[prop(optional)] expense: bool,
     view: Callback<T, AnyView>,
 ) -> impl IntoView
 where
@@ -238,13 +248,13 @@ where
     let back_label_key = back_label_key.unwrap_or("finance-back");
     view! {
         <Suspense fallback=move || view! {
-            <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key gig=gig>
+            <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key gig=gig expense=expense>
                 <p class="muted">{move || tr!("finance-loading")}</p>
             </FinanceFormChrome>
         }>
             {move || match data.get() {
                 Some(Ok(value)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key gig=gig>
+                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key gig=gig expense=expense>
                         {view.run(value)}
                     </FinanceFormChrome>
                 }.into_any(),
@@ -252,7 +262,7 @@ where
                     view! { <super::FinanceNotFound/> }.into_any()
                 }
                 Some(Err(error)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key gig=gig>
+                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key gig=gig expense=expense>
                         <p class="form-error" role="alert">{finance_error_message(error)}</p>
                     </FinanceFormChrome>
                 }.into_any(),

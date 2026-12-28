@@ -9,7 +9,7 @@ pub fn FinancePrivateNewPage() -> impl IntoView {
             <PrivateExpenseForm
                 expense_id=None
                 test_id="finance-private-new"
-                title_key="finance-add-private"
+                title_key=Some("finance-add-expense")
                 back_href=PRIVATE_HOME.to_string()
                 back_label_key="finance-back-to-private"
             />
@@ -24,7 +24,7 @@ pub fn FinancePrivateEditPage() -> impl IntoView {
             <PrivateExpenseForm
                 expense_id=Some(id)
                 test_id="finance-private-edit"
-                title_key="finance-edit-private"
+                title_key=None
                 back_href=format!("/finance/private/{id}")
                 back_label_key="finance-back"
             />

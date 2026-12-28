@@ -151,7 +151,7 @@ pub(super) fn FinanceExpenseDetailLayout(
                 </div>
                 <aside class="wishlist-issue-sidebar finance-expense-sidebar">
                     <super::receipt::ExpenseReceiptPanel
-                        expense_id
+                        expense_id=Some(expense_id)
                         initial_name=receipt_name
                         private
                     />

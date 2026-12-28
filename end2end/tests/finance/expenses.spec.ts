@@ -5,7 +5,6 @@ import {
   gotoHydrated,
 } from "../helpers";
 import {
-  attachReceipt,
   cleanupFinanceBag,
   createBandExpense,
   createExpense,
@@ -40,6 +39,17 @@ test.describe("Finance expenses", () => {
     await page
       .getByTestId("finance-expense-paid-by")
       .selectOption({ label: PARTICIPANT_USERNAME });
+    await expect(
+      page.getByTestId("finance-expense-receipt-panel"),
+    ).toBeVisible();
+    await page.getByTestId("finance-expense-receipt").setInputFiles({
+      name: "rechnung.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
+    });
+    await expect(page.getByTestId("finance-expense-receipt-name")).toHaveText(
+      "rechnung.pdf",
+    );
     await page.getByTestId("finance-save-expense").click();
 
     await page.waitForURL(/\/finance\/expense\/[0-9a-f-]{36}$/);
@@ -51,10 +61,6 @@ test.describe("Finance expenses", () => {
     await expect(page.getByTestId("finance-open-hint")).toContainText(
       /80[.,]00 €/,
     );
-    await expect(
-      page.getByTestId("finance-expense-receipt-panel"),
-    ).toBeVisible();
-    await attachReceipt(page, "rechnung.pdf");
     await expect(page.getByTestId("finance-expense-receipt-link")).toHaveText(
       "rechnung.pdf",
     );
@@ -78,6 +84,14 @@ test.describe("Finance expenses", () => {
     await page.getByTestId("finance-private-description").fill(expenseName);
     await page.getByTestId("finance-private-amount").fill("25.00");
     await page.getByTestId("finance-private-date").fill(financeToday());
+    await page.getByTestId("finance-expense-receipt").setInputFiles({
+      name: "privat.pdf",
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"),
+    });
+    await expect(page.getByTestId("finance-expense-receipt-name")).toHaveText(
+      "privat.pdf",
+    );
     await page.getByTestId("finance-save-private").click();
 
     await page.waitForURL(/\/finance\/private\/[0-9a-f-]{36}$/);
@@ -89,7 +103,6 @@ test.describe("Finance expenses", () => {
     await expect(
       page.getByTestId("finance-private-summary-detail"),
     ).toContainText(/25[.,]00 €/);
-    await attachReceipt(page, "privat.pdf");
     await expect(page.getByTestId("finance-expense-receipt-link")).toHaveText(
       "privat.pdf",
     );

@@ -485,7 +485,7 @@ async fn overview_counts_gig_deductions_and_band_expenses(pool: PgPool) {
     draft.costs = vec![GigCostDraft {
         description: "PA".into(),
         amount_cents: 2_000,
-        paid_by: None,
+        paid_by: anna.id,
     }];
     FinanceGig::save(&pool, &draft).await.unwrap();
 
@@ -593,7 +593,7 @@ async fn gig_save_rejects_invalid_drafts(pool: PgPool) {
     loss.costs = vec![GigCostDraft {
         description: "PA".into(),
         amount_cents: 5_000,
-        paid_by: None,
+        paid_by: anna.id,
     }];
     FinanceGig::save(&pool, &loss).await.unwrap();
 
@@ -624,10 +624,25 @@ async fn gig_save_rejects_invalid_drafts(pool: PgPool) {
     inactive_payer.costs = vec![GigCostDraft {
         description: "PA".into(),
         amount_cents: 1_000,
-        paid_by: Some(inactive.id),
+        paid_by: inactive.id,
     }];
     assert!(matches!(
         FinanceGig::save(&pool, &inactive_payer).await,
+        Err(FinanceGigError::Invalid(_))
+    ));
+
+    let mut missing_payer = gig_draft(
+        "Stadtfest",
+        NaiveDate::from_ymd_opt(2026, 12, 12).unwrap(),
+        Some(10_000),
+    );
+    missing_payer.costs = vec![GigCostDraft {
+        description: "PA".into(),
+        amount_cents: 1_000,
+        paid_by: Uuid::nil(),
+    }];
+    assert!(matches!(
+        FinanceGig::save(&pool, &missing_payer).await,
         Err(FinanceGigError::Invalid(_))
     ));
 }

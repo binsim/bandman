@@ -1,6 +1,7 @@
 use super::detail::FinanceField;
 use super::form::{field_error_is, field_error_signal, field_visible, invalid_attr};
 use super::gig_form::{GigErrorAt, GigFormStatus};
+use crate::components::icons::TrashIcon;
 use crate::models::{FinancePerson, OpenExpense};
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -118,6 +119,7 @@ pub(super) fn GigCostFields(
     costs: RwSignal<Vec<CostRow>>,
     next_key: RwSignal<usize>,
     people: Vec<FinancePerson>,
+    default_paid_by: String,
     status: GigFormStatus,
     mark: Callback<GigErrorAt>,
     refresh_client_errors: Callback<()>,
@@ -127,20 +129,32 @@ pub(super) fn GigCostFields(
             <div class="finance-section-head">
                 <h2>{move || tr!("finance-costs")}</h2>
                 <button class="btn btn-ghost btn-sm" type="button" data-testid="finance-add-cost"
-                    on:click=move |_| {
-                        let key = next_key.get();
-                        next_key.set(key + 1);
-                        costs.update(|rows| rows.push(CostRow {
-                            key,
-                            description: String::new(),
-                            amount: String::new(),
-                            paid_by: String::new(),
-                        }));
-                        refresh_client_errors.run(());
+                    on:click={
+                        let default_paid_by = default_paid_by.clone();
+                        move |_| {
+                            let key = next_key.get();
+                            next_key.set(key + 1);
+                            costs.update(|rows| {
+                                rows.push(CostRow {
+                                    key,
+                                    description: String::new(),
+                                    amount: String::new(),
+                                    paid_by: default_paid_by.clone(),
+                                })
+                            });
+                            refresh_client_errors.run(());
+                        }
                     }>
                     {move || tr!("finance-add-cost")}
                 </button>
             </div>
+            {move || (!costs.get().is_empty()).then(|| view! {
+                <div class="finance-cost-head" aria-hidden="true">
+                    <span>{move || tr!("finance-description")}</span>
+                    <span>{move || tr!("finance-amount")}</span>
+                    <span>{move || tr!("finance-paid-by")}</span>
+                </div>
+            })}
             <For each=move || costs.get() key=|cost| cost.key children=move |cost| {
                 let key = cost.key;
                 let people = people.clone();
@@ -182,21 +196,21 @@ pub(super) fn GigCostFields(
                                         update_cost(costs, key, |row| row.paid_by = event_target_value(&event));
                                         refresh_client_errors.run(());
                                     }>
-                                    <option value="">{move || tr!("finance-gbr-cash")}</option>
                                     {people.into_iter().map(|person| view! {
                                         <option value=person.id.to_string()>{person.name}</option>
                                     }).collect_view()}
                                 </select>
                             </label>
                         </FinanceField>
-                        <button class="btn btn-ghost btn-sm finance-cost-remove" type="button"
+                        <button class="wishlist-icon-button is-danger finance-cost-remove" type="button"
                             data-testid="finance-cost-remove"
                             aria-label=move || tr!("finance-remove-cost")
+                            title=move || tr!("finance-remove-cost")
                             on:click=move |_| {
                                 costs.update(|rows| rows.retain(|row| row.key != key));
                                 refresh_client_errors.run(());
                             }>
-                            "×"
+                            <TrashIcon/>
                         </button>
                     </div>
                 }

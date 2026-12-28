@@ -79,7 +79,7 @@ pub(super) async fn replace_costs(
     costs: &[GigCostDraft],
 ) -> Result<(), FinanceGigError> {
     let previous_payers = sqlx::query_scalar::<_, Uuid>(
-        "SELECT DISTINCT paid_by FROM finance_gig_costs WHERE gig_id = $1 AND paid_by IS NOT NULL",
+        "SELECT DISTINCT paid_by FROM finance_gig_costs WHERE gig_id = $1",
     )
     .bind(gig_id)
     .fetch_all(&mut **transaction)
@@ -89,9 +89,7 @@ pub(super) async fn replace_costs(
         .execute(&mut **transaction)
         .await?;
     for cost in costs {
-        if let Some(paid_by) = cost.paid_by {
-            ensure_cost_payer(transaction, paid_by, &previous_payers).await?;
-        }
+        ensure_cost_payer(transaction, cost.paid_by, &previous_payers).await?;
         sqlx::query(
             r#"
             INSERT INTO finance_gig_costs (id, gig_id, description, amount_cents, paid_by)
@@ -258,7 +256,7 @@ pub(super) async fn ensure_settlement_unchanged_after_payouts(
     member_ids.sort();
     let mut draft_members = draft.member_ids.clone();
     draft_members.sort();
-    let mut costs = sqlx::query_as::<_, (String, i64, Option<Uuid>)>(
+    let mut costs = sqlx::query_as::<_, (String, i64, Uuid)>(
         "SELECT description, amount_cents, paid_by FROM finance_gig_costs WHERE gig_id = $1",
     )
     .bind(gig_id)

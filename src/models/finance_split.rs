@@ -10,7 +10,7 @@ pub struct SplitPerson {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SplitCost {
     pub amount_cents: i64,
-    pub paid_by: Option<Uuid>,
+    pub paid_by: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,10 +76,8 @@ pub fn split_gig(
         .map(|claim| claim.member_id)
         .collect::<Vec<_>>();
     for cost in costs {
-        if let Some(paid_by) = cost.paid_by
-            && !participant_ids.contains(&paid_by)
-        {
-            add_missing_reimbursement(&mut claims, paid_by, cost.amount_cents);
+        if !participant_ids.contains(&cost.paid_by) {
+            add_missing_reimbursement(&mut claims, cost.paid_by, cost.amount_cents);
         }
     }
     for repayment in repayments {
@@ -163,7 +161,7 @@ fn claim_for(
 ) -> PersonClaim {
     let reimbursement_cents = costs
         .iter()
-        .filter(|cost| cost.paid_by == Some(person.id))
+        .filter(|cost| cost.paid_by == person.id)
         .map(|cost| cost.amount_cents)
         .sum::<i64>()
         + repayments
@@ -232,11 +230,11 @@ mod tests {
             &[
                 SplitCost {
                     amount_cents: 10_000,
-                    paid_by: Some(anna.id),
+                    paid_by: anna.id,
                 },
                 SplitCost {
                     amount_cents: 5_000,
-                    paid_by: Some(ben.id),
+                    paid_by: ben.id,
                 },
             ],
             &[SplitRepayment {
@@ -271,7 +269,7 @@ mod tests {
             std::slice::from_ref(&emil),
             &[SplitCost {
                 amount_cents: 2_000,
-                paid_by: Some(anna.id),
+                paid_by: anna.id,
             }],
             &[],
         )
@@ -293,11 +291,11 @@ mod tests {
             &[
                 SplitCost {
                     amount_cents: 1_000,
-                    paid_by: Some(outsider.id),
+                    paid_by: outsider.id,
                 },
                 SplitCost {
                     amount_cents: 500,
-                    paid_by: Some(outsider.id),
+                    paid_by: outsider.id,
                 },
             ],
             &[],
@@ -326,7 +324,7 @@ mod tests {
     }
 
     #[test]
-    fn splits_without_members_and_keeps_cash_costs() {
+    fn splits_without_members_and_reimburses_the_payer() {
         let anna = person("Anna");
         let ben = person("Ben");
         let claims = split_gig(
@@ -335,16 +333,16 @@ mod tests {
             &[],
             &[SplitCost {
                 amount_cents: 1_000,
-                paid_by: None,
+                paid_by: anna.id,
             }],
             &[],
         )
         .unwrap();
 
-        assert_eq!(claim(&claims, anna.id), 4_500);
+        assert_eq!(claim(&claims, anna.id), 5_500);
         assert_eq!(claim(&claims, ben.id), 4_500);
         assert_eq!(
-            claims.iter().map(|item| item.claim_cents).sum::<i64>() + 1_000,
+            claims.iter().map(|item| item.claim_cents).sum::<i64>(),
             10_000
         );
     }
@@ -362,7 +360,7 @@ mod tests {
             &[],
             &[SplitCost {
                 amount_cents: 300,
-                paid_by: Some(anna.id),
+                paid_by: anna.id,
             }],
             &[],
         )
@@ -382,7 +380,7 @@ mod tests {
             std::slice::from_ref(&emil),
             &[SplitCost {
                 amount_cents: 2_000,
-                paid_by: Some(anna.id),
+                paid_by: anna.id,
             }],
             &[SplitRepayment {
                 amount_cents: 500,

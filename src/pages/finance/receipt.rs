@@ -5,19 +5,38 @@ use uuid::Uuid;
 
 #[component]
 pub fn ExpenseReceiptPanel(
-    expense_id: Uuid,
+    expense_id: Option<Uuid>,
     initial_name: Option<String>,
     #[prop(optional)] private: bool,
+    #[prop(optional)] input_ref: Option<NodeRef<leptos::html::Input>>,
 ) -> impl IntoView {
     let receipt_name = RwSignal::new(initial_name);
-    let receipt_input = NodeRef::<leptos::html::Input>::new();
+    let receipt_input = input_ref.unwrap_or_else(NodeRef::new);
     let pending = RwSignal::new(false);
     let confirming = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
+    let draft = expense_id.is_none();
 
     let upload = move |_| {
-        pending.set(true);
         error.set(None);
+        if draft {
+            match selected_receipt_file(receipt_input) {
+                Some(file) if receipt_too_large(&file) => {
+                    clear_receipt_input(receipt_input);
+                    receipt_name.set(None);
+                    error.set(Some(localize_finance_error(
+                        "The PDF file must be 10 MB or smaller",
+                    )));
+                }
+                Some(file) => receipt_name.set(Some(file_name(&file))),
+                None => receipt_name.set(None),
+            }
+            return;
+        }
+        let Some(expense_id) = expense_id else {
+            return;
+        };
+        pending.set(true);
         leptos::task::spawn_local(async move {
             match upload_receipt(expense_id, private, receipt_input).await {
                 Ok(()) => {
@@ -27,14 +46,21 @@ pub fn ExpenseReceiptPanel(
                 }
                 Err(message) => error.set(Some(localize_finance_error(&message))),
             }
-            if let Some(input) = receipt_input.get() {
-                input.set_value("");
-            }
+            clear_receipt_input(receipt_input);
             pending.set(false);
         });
     };
 
     let remove = Callback::new(move |_| {
+        if draft {
+            clear_receipt_input(receipt_input);
+            receipt_name.set(None);
+            confirming.set(false);
+            return;
+        }
+        let Some(expense_id) = expense_id else {
+            return;
+        };
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
@@ -66,12 +92,15 @@ pub fn ExpenseReceiptPanel(
                         on:change=upload/>
                 </label>
             </header>
-            {move || match receipt_name.get() {
-                Some(name) => view! {
+            {move || match (receipt_name.get(), expense_id) {
+                (Some(name), Some(expense_id)) => view! {
                     <a href=receipt_href(expense_id, private) target="_blank" rel="noreferrer"
                         data-testid="finance-expense-receipt-link">{name}</a>
                 }.into_any(),
-                None => view! {
+                (Some(name), None) => view! {
+                    <p data-testid="finance-expense-receipt-name">{name}</p>
+                }.into_any(),
+                (None, _) => view! {
                     <p class="muted">{move || tr!("finance-receipt-empty")}</p>
                 }.into_any(),
             }}
@@ -84,7 +113,11 @@ pub fn ExpenseReceiptPanel(
                     disabled=move || pending.get()
                     on:click=move |_| {
                         error.set(None);
-                        confirming.set(true);
+                        if draft {
+                            remove.run(());
+                        } else {
+                            confirming.set(true);
+                        }
                     }>
                     {move || tr!("finance-receipt-remove")}
                 </button>
@@ -103,6 +136,17 @@ pub fn ExpenseReceiptPanel(
             cancel_test_id="finance-cancel-receipt-delete"
         />
     }
+}
+
+pub(super) async fn upload_pending_receipt(
+    expense_id: Uuid,
+    private: bool,
+    input: NodeRef<leptos::html::Input>,
+) -> Result<(), String> {
+    if selected_receipt_file(input).is_none() {
+        return Ok(());
+    }
+    upload_receipt(expense_id, private, input).await
 }
 
 fn receipt_href(expense_id: Uuid, private: bool) -> String {
@@ -142,14 +186,53 @@ async fn delete_receipt(expense_id: Uuid, private: bool) -> Result<(), String> {
 }
 
 fn selected_receipt_name(input: NodeRef<leptos::html::Input>) -> Option<String> {
+    selected_receipt_file(input).map(|file| file_name(&file))
+}
+
+fn selected_receipt_file(input: NodeRef<leptos::html::Input>) -> Option<ReceiptFile> {
     #[cfg(feature = "hydrate")]
     {
-        selected_file(input).map(|file| file.name())
+        selected_file(input)
     }
     #[cfg(not(feature = "hydrate"))]
     {
         let _ = input;
         None
+    }
+}
+
+fn clear_receipt_input(input: NodeRef<leptos::html::Input>) {
+    if let Some(input) = input.get() {
+        input.set_value("");
+    }
+}
+
+#[cfg(feature = "hydrate")]
+type ReceiptFile = web_sys::File;
+#[cfg(not(feature = "hydrate"))]
+type ReceiptFile = ();
+
+fn file_name(file: &ReceiptFile) -> String {
+    #[cfg(feature = "hydrate")]
+    {
+        file.name()
+    }
+    #[cfg(not(feature = "hydrate"))]
+    {
+        let _ = file;
+        String::new()
+    }
+}
+
+fn receipt_too_large(file: &ReceiptFile) -> bool {
+    #[cfg(feature = "hydrate")]
+    {
+        file.size() as usize > crate::models::MAX_RECEIPT_BYTES
+    }
+    #[cfg(not(feature = "hydrate"))]
+    {
+        let _ = file;
+        false
     }
 }
 
@@ -170,7 +253,7 @@ async fn hydrate_upload(
     let Some(file) = selected_file(input) else {
         return Ok(());
     };
-    if file.size() as usize > crate::models::MAX_RECEIPT_BYTES {
+    if receipt_too_large(&file) {
         return Err("The PDF file must be 10 MB or smaller".into());
     }
     let form = web_sys::FormData::new().map_err(|_| "Choose a PDF file".to_string())?;

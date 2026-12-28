@@ -243,16 +243,21 @@ fn GigFeeSummary(fee_cents: i64, costs: Vec<GigCost>, sum_cents: i64) -> impl In
 
 #[component]
 fn GigCostRows(costs: Vec<GigCost>) -> impl IntoView {
-    costs.into_iter().map(|cost| view! {
-        <tr>
-            <td>
-                <span class="finance-statement-party">
-                    <strong>{cost.description}</strong>
-                    {" "}
-                    <span class="muted">{cost.paid_by_name.unwrap_or_else(|| tr!("finance-gbr-cash"))}</span>
-                </span>
-            </td>
-            <td class="finance-amount">{move || signed_money(-cost.amount_cents)}</td>
-        </tr>
-    }).collect_view()
+    costs
+        .into_iter()
+        .map(|cost| {
+            view! {
+                <tr>
+                    <td>
+                        <span class="finance-statement-party">
+                            <strong>{cost.description}</strong>
+                            {" "}
+                            <span class="muted">{cost.paid_by_name}</span>
+                        </span>
+                    </td>
+                    <td class="finance-amount">{move || signed_money(-cost.amount_cents)}</td>
+                </tr>
+            }
+        })
+        .collect_view()
 }

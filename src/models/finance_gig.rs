@@ -32,8 +32,8 @@ pub struct OpenExpense {
 pub struct GigCost {
     pub description: String,
     pub amount_cents: i64,
-    pub paid_by: Option<Uuid>,
-    pub paid_by_name: Option<String>,
+    pub paid_by: Uuid,
+    pub paid_by_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,7 +84,7 @@ pub struct GigFormGig {
 pub struct GigCostDraft {
     pub description: String,
     pub amount_cents: i64,
-    pub paid_by: Option<Uuid>,
+    pub paid_by: Uuid,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

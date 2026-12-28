@@ -71,7 +71,7 @@ pub(super) async fn load_form_gig(
         .iter()
         .map(|(member_id, _)| *member_id)
         .collect::<Vec<_>>();
-    extra_ids.extend(costs.iter().filter_map(|cost| cost.paid_by));
+    extra_ids.extend(costs.iter().map(|cost| cost.paid_by));
     Ok((
         GigFormGig {
             id: row.id,
@@ -342,7 +342,7 @@ where
         r#"
         SELECT c.gig_id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
         FROM finance_gig_costs c
-        LEFT JOIN members m ON m.id = c.paid_by
+        JOIN members m ON m.id = c.paid_by
         WHERE c.gig_id = $1
         ORDER BY c.description, c.id
         "#
@@ -350,7 +350,7 @@ where
         r#"
         SELECT c.gig_id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
         FROM finance_gig_costs c
-        LEFT JOIN members m ON m.id = c.paid_by
+        JOIN members m ON m.id = c.paid_by
         ORDER BY c.description, c.id
         "#
     };
@@ -407,8 +407,8 @@ struct CostRow {
     gig_id: Uuid,
     description: String,
     amount_cents: i64,
-    paid_by: Option<Uuid>,
-    paid_by_name: Option<String>,
+    paid_by: Uuid,
+    paid_by_name: String,
 }
 
 #[derive(sqlx::FromRow)]

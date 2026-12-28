@@ -19,7 +19,7 @@ CREATE TABLE finance_gig_costs (
     gig_id UUID NOT NULL REFERENCES finance_gigs (id) ON DELETE CASCADE,
     description TEXT NOT NULL CHECK (char_length(btrim(description)) BETWEEN 1 AND 80),
     amount_cents BIGINT NOT NULL CHECK (amount_cents > 0),
-    paid_by UUID REFERENCES members (id) ON DELETE RESTRICT
+    paid_by UUID NOT NULL REFERENCES members (id) ON DELETE RESTRICT
 );
 
 CREATE TABLE finance_expenses (
