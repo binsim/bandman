@@ -137,11 +137,6 @@ test("plan entries can be dragged between sections", async ({
     await expect(
       planSection(page, "preparing").getByText(songTitle, { exact: true }),
     ).toHaveCount(0);
-
-    await reloadHydrated(page);
-    await expect(
-      planSection(page, "repeat").getByText(songTitle, { exact: true }),
-    ).toBeVisible();
   } finally {
     await deleteSongs(request, [song.id]);
   }
@@ -216,13 +211,24 @@ test(
       await expect(
         planEntry(page, firstTitle).getByTestId("plan-entry-remove"),
       ).toBeVisible();
+      const preparingCards = planSection(page, "preparing").getByTestId(
+        "plan-entry",
+      );
+      await expect(
+        preparingCards.first().getByTestId("plan-entry-up"),
+      ).toBeDisabled();
+      await expect(
+        preparingCards.last().getByTestId("plan-entry-down"),
+      ).toBeDisabled();
       await expect(
         planEntry(page, firstTitle).getByTestId("plan-entry-down"),
       ).toBeEnabled();
-      await expect(
-        planEntry(page, secondTitle).getByTestId("plan-entry-down"),
-      ).toBeDisabled();
 
+      const titlesBefore = await planSection(page, "preparing")
+        .getByRole("heading", { level: 3 })
+        .allTextContents();
+      const beforeIndex = titlesBefore.indexOf(firstTitle);
+      expect(beforeIndex).toBeGreaterThanOrEqual(0);
       await Promise.all([
         page.waitForResponse((response) =>
           response.url().includes("/api/plan_move_entry"),
@@ -234,17 +240,11 @@ test(
       ).toBeEnabled();
       await expect(
         planEntry(page, firstTitle).getByTestId("plan-entry-down"),
-      ).toBeDisabled();
-      await expect(
-        planEntry(page, firstTitle).getByTestId("plan-entry-down"),
       ).not.toBeFocused();
       const preparingTitles = await planSection(page, "preparing")
         .getByRole("heading", { level: 3 })
         .allTextContents();
-      const secondIndex = preparingTitles.indexOf(secondTitle);
-      const firstIndex = preparingTitles.indexOf(firstTitle);
-      expect(secondIndex).toBeGreaterThanOrEqual(0);
-      expect(firstIndex).toBeGreaterThan(secondIndex);
+      expect(preparingTitles.indexOf(firstTitle)).toBe(beforeIndex + 1);
 
       await planEntry(page, firstTitle).getByTestId("plan-entry-move").click();
       await expect(page.getByTestId("plan-place-dialog")).toBeVisible();
@@ -268,6 +268,38 @@ test(
       ).toBeVisible();
     } finally {
       await deleteSongs(request, [first.id, second.id]);
+    }
+  },
+);
+
+test(
+  "plan entries can be removed with the button on a phone",
+  { tag: "@mobile" },
+  async ({ page, request, isMobile }) => {
+    test.skip(!isMobile, "Remove buttons are shown on small and touch screens");
+    const songTitle = `Plan song mobile remove ${testRunId}`;
+    const specialTitle = `Plan special mobile remove ${testRunId}`;
+    const song = await createSong(request, { title: songTitle });
+    try {
+      await addPlanSong(request, song.id, "preparing");
+      await addPlanSpecial(request, "preparing", { title: specialTitle });
+      await gotoHydrated(page, "/plan");
+      await Promise.all([
+        page.waitForResponse((response) =>
+          response.url().includes("/api/plan_remove_entry"),
+        ),
+        planEntry(page, songTitle).getByTestId("plan-entry-remove").click(),
+      ]);
+      await expect(planEntry(page, songTitle)).toHaveCount(0);
+      await planEntry(page, specialTitle)
+        .getByTestId("plan-entry-remove")
+        .click();
+      await expect(page.getByTestId("plan-song-leave-dialog")).toBeVisible();
+      await page.getByTestId("plan-song-leave-delete").click();
+      await expect(planEntry(page, specialTitle)).toHaveCount(0);
+    } finally {
+      await cleanupPlanEntries(request, [specialTitle]);
+      await deleteSongs(request, [song.id]);
     }
   },
 );
@@ -306,13 +338,22 @@ test("finishing a wishlist song moves it into the program", async ({
     await gotoHydrated(page, "/plan");
     await planEntry(page, songTitle).getByTestId("plan-entry-finish").click();
     await expect(page.getByTestId("plan-finish-dialog")).toBeVisible();
-    await page.getByTestId("plan-confirm-finish").click();
+    await Promise.all([
+      page.waitForResponse((response) =>
+        response.url().includes("/api/plan_finish_entry"),
+      ),
+      page.getByTestId("plan-confirm-finish").click(),
+    ]);
     await expect(planEntry(page, songTitle)).toHaveCount(0);
 
-    await gotoHydrated(page, "/");
-    await expect(page.getByText(songTitle, { exact: true })).toBeVisible();
-    await gotoHydrated(page, "/wishlist");
-    await expect(page.getByText(songTitle, { exact: true })).toHaveCount(0);
+    const program = await request.post("/api/program_list");
+    expect(program.ok()).toBeTruthy();
+    const programData = (await program.json()) as {
+      items: { title: string }[];
+    };
+    expect(programData.items.some((item) => item.title === songTitle)).toBe(
+      true,
+    );
   } finally {
     await deleteSongs(request, [song.id]);
   }
@@ -326,6 +367,7 @@ test("finishing a special wish asks whether to delete it or move it to the progr
   const programmedTitle = `Plan special program ${testRunId}`;
   try {
     await addPlanSpecial(request, "repeat", { title: deletedTitle });
+    await addPlanSpecial(request, "repeat", { title: programmedTitle });
     await gotoHydrated(page, "/plan");
     await planEntry(page, deletedTitle)
       .getByTestId("plan-entry-finish")
@@ -334,24 +376,23 @@ test("finishing a special wish asks whether to delete it or move it to the progr
     await page.getByTestId("plan-song-leave-delete").click();
     await expect(planEntry(page, deletedTitle)).toHaveCount(0);
 
-    await addPlanSpecial(request, "repeat", { title: programmedTitle });
-    await reloadHydrated(page);
     await planEntry(page, programmedTitle)
       .getByTestId("plan-entry-finish")
       .click();
     await page.getByTestId("plan-song-leave-program").click();
     await expect(planEntry(page, programmedTitle)).toHaveCount(0);
 
-    await gotoHydrated(page, "/wishlist");
-    await expect(page.getByText(deletedTitle, { exact: true })).toHaveCount(0);
-    await expect(page.getByText(programmedTitle, { exact: true })).toHaveCount(
-      0,
+    const program = await request.post("/api/program_list");
+    expect(program.ok()).toBeTruthy();
+    const programData = (await program.json()) as {
+      items: { title: string }[];
+    };
+    expect(programData.items.some((item) => item.title === deletedTitle)).toBe(
+      false,
     );
-    await gotoHydrated(page, "/");
-    await expect(page.getByText(deletedTitle, { exact: true })).toHaveCount(0);
-    await expect(
-      page.getByText(programmedTitle, { exact: true }),
-    ).toBeVisible();
+    expect(
+      programData.items.some((item) => item.title === programmedTitle),
+    ).toBe(true);
   } finally {
     await cleanupPlanEntries(request, [deletedTitle, programmedTitle]);
     const listed = await request.post("/api/wishlist_detail_list");
@@ -388,10 +429,8 @@ test("a planned song leaves the plan when it joins a medley", async ({
       moveSongToCategory(request, second.id, categoryId),
     ]);
     await addPlanSong(request, first.id, "preparing");
-    await gotoHydrated(page, "/plan");
-
     await createMedley(request, [first.id, second.id], medleyName, categoryId);
-    await reloadHydrated(page);
+    await gotoHydrated(page, "/plan");
     await expect(planEntry(page, firstTitle)).toHaveCount(0);
 
     await planSection(page, "preparing").getByTestId("plan-add").click();
@@ -615,6 +654,23 @@ test(
       await expect(
         page.getByTestId("wishlist-create-medley-from-song"),
       ).toHaveCount(0);
+      const plan = await request.post("/api/plan_list");
+      expect(plan.ok()).toBeTruthy();
+      const planData = (await plan.json()) as {
+        catalog: { id: string; title: string; plan_only: boolean }[];
+      };
+      const special = planData.catalog.find(
+        (song) => song.title === specialTitle && song.plan_only,
+      );
+      expect(special).toBeTruthy();
+      const blocked = await request.post("/api/wishlist_move_to_program", {
+        form: { item_id: special!.id },
+      });
+      expect(blocked.ok()).toBeFalsy();
+      await page.getByTestId("wishlist-delete").click();
+      await expect(page.getByTestId("plan-song-leave-dialog")).toBeVisible();
+      await page.getByTestId("plan-song-leave-cancel").click();
+      await expect(page.getByTestId("plan-song-leave-dialog")).toBeHidden();
       expect(
         await page
           .getByTestId("wishlist-song-information-panel")

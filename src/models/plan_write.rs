@@ -11,7 +11,7 @@ pub async fn add_entry(
     section: PlanSection,
 ) -> Result<PlanEntry, PlanError> {
     let mut transaction = pool.begin().await?;
-    match entry {
+    let (wishlist_item_id, medley_id) = match entry {
         ProgramEntryRef::Song(id) => {
             let exists: Option<Uuid> =
                 sqlx::query_scalar("SELECT id FROM wishlist_items WHERE id = $1 FOR UPDATE")
@@ -30,6 +30,7 @@ pub async fn add_entry(
             if in_medley {
                 return Err(PlanError::SongInMedley);
             }
+            (Some(id), None)
         }
         ProgramEntryRef::Medley(id) => {
             let exists: Option<Uuid> =
@@ -40,12 +41,8 @@ pub async fn add_entry(
             if exists.is_none() {
                 return Err(PlanError::NotFound);
             }
+            (None, Some(id))
         }
-    }
-
-    let (wishlist_item_id, medley_id) = match entry {
-        ProgramEntryRef::Song(id) => (Some(id), None),
-        ProgramEntryRef::Medley(id) => (None, Some(id)),
     };
     let position = next_position(&mut transaction, section).await?;
     let inserted = sqlx::query_as::<_, PlanEntry>(
@@ -79,20 +76,6 @@ pub async fn add_special(
     let artist = wishlist::validate_artist(artist).map_err(map_song_fields)?;
     let link = wishlist::validate_link(link).map_err(map_song_fields)?;
     let mut transaction = pool.begin().await?;
-    let existing: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM wishlist_items
-            WHERE lower(btrim(title)) = lower($1)
-              AND lower(btrim(coalesce(artist, ''))) = lower($2)
-        )",
-    )
-    .bind(&title)
-    .bind(artist.as_deref().unwrap_or_default())
-    .fetch_one(&mut *transaction)
-    .await?;
-    if existing {
-        return Err(PlanError::DuplicateSong);
-    }
     let song_id = Uuid::new_v4();
     sqlx::query(
         "INSERT INTO wishlist_items
@@ -238,11 +221,13 @@ async fn section_ids(
 
 async fn write_positions(connection: &mut PgConnection, ids: &[Uuid]) -> Result<(), PlanError> {
     for (position, id) in ids.iter().enumerate() {
-        sqlx::query("UPDATE rehearsal_plan_entries SET position = $1 WHERE id = $2")
-            .bind(position as i32)
-            .bind(id)
-            .execute(&mut *connection)
-            .await?;
+        sqlx::query(
+            "UPDATE rehearsal_plan_entries SET position = $1 WHERE id = $2 AND position <> $1",
+        )
+        .bind(position as i32)
+        .bind(id)
+        .execute(&mut *connection)
+        .await?;
     }
     Ok(())
 }

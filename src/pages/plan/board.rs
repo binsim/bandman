@@ -1,8 +1,7 @@
 use super::{
     add_dialog::PlanAddDialog,
     board_drag::{install_plan_drag, persist_move},
-    catalog::catalog_songs,
-    dispose::{PlanSongLeaveDialog, dispose_song},
+    dispose::PlanLeaveHost,
     drag::PlanDrag,
     entry::{PlanEntryActions, PlanEntryCard},
     place_dialog::{PlanPlaceDialog, section_title},
@@ -26,7 +25,7 @@ fn section_entries(entries: &[PlanEntry], section: PlanSection) -> Vec<PlanEntry
     items
 }
 
-fn reindex_section(entries: &mut [PlanEntry], section: PlanSection) {
+pub(super) fn reindex_section(entries: &mut [PlanEntry], section: PlanSection) {
     let mut ids: Vec<_> = entries
         .iter()
         .filter(|entry| entry.section == section)
@@ -84,8 +83,6 @@ pub(super) fn PlanBoard(
     let adding = RwSignal::new(Option::<PlanSection>::None);
     let placing = RwSignal::new(Option::<uuid::Uuid>::None);
     let leaving = RwSignal::new(Option::<uuid::Uuid>::None);
-    let leave_pending = RwSignal::new(false);
-    let leave_error = RwSignal::new(Option::<String>::None);
 
     provide_context(PlanEntryActions {
         move_by: Callback::new(move |(entry_id, delta): (uuid::Uuid, i32)| {
@@ -149,52 +146,7 @@ pub(super) fn PlanBoard(
         </div>
         <PlanRemoveDrop drag/>
         <PlanAddDialog section=adding entries catalog save_error reload/>
-        <Show when=move || leaving.get().is_some()>
-            <PlanSongLeaveDialog
-                name=Signal::derive(move || {
-                    let Some(entry_id) = leaving.get() else {
-                        return String::new();
-                    };
-                    entries
-                        .get()
-                        .into_iter()
-                        .find(|entry| entry.id == entry_id)
-                        .and_then(|entry| {
-                            catalog_songs(entry.kind, &catalog.get())
-                                .first()
-                                .map(|song| song.title.clone())
-                        })
-                        .unwrap_or_default()
-                })
-                pending=leave_pending
-                error=leave_error
-                on_delete=Callback::new(move |_| {
-                    if let Some(entry_id) = leaving.get_untracked() {
-                        dispose_song(
-                            entry_id,
-                            true,
-                            leave_pending,
-                            leave_error,
-                            reload,
-                            Callback::new(move |_| leaving.set(None)),
-                        );
-                    }
-                })
-                on_program=Callback::new(move |_| {
-                    if let Some(entry_id) = leaving.get_untracked() {
-                        dispose_song(
-                            entry_id,
-                            false,
-                            leave_pending,
-                            leave_error,
-                            reload,
-                            Callback::new(move |_| leaving.set(None)),
-                        );
-                    }
-                })
-                on_cancel=Callback::new(move |_| leaving.set(None))
-            />
-        </Show>
+        <PlanLeaveHost leaving entries catalog reload/>
         <PlanPlaceDialog placing entries persist=Callback::new(move |(entry_id, section)| {
             let index = section_entries(&entries.get_untracked(), section).len();
             persist_move(

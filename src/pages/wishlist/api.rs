@@ -164,6 +164,12 @@ pub(super) async fn wishlist_rename_medley(
 pub(super) async fn wishlist_move_to_program(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
+    if crate::models::WishlistItem::is_plan_only(&pool, item_id)
+        .await
+        .map_err(|error| ServerFnError::new(error.to_string()))?
+    {
+        return Err(ServerFnError::new("This song exists only on the plan"));
+    }
     crate::models::program::move_song(&pool, item_id)
         .await
         .map_err(|error| ServerFnError::new(error.to_string()))

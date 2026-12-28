@@ -49,25 +49,21 @@ pub(super) fn PlanEntryCard(
         let entry = entry.clone();
         Memo::new(move |_| entry_plan_only(&entry, &catalog.get()))
     };
-    let can_move_up = Memo::new(move |_| {
-        entries
-            .get()
-            .into_iter()
-            .find(|item| item.id == entry_id)
-            .is_some_and(|item| item.position > 0)
-    });
+    let can_move_up =
+        Memo::new(move |_| section_index(&entries.get(), entry_id).is_some_and(|index| index > 0));
     let can_move_down = Memo::new(move |_| {
         let current = entries.get();
+        let Some(index) = section_index(&current, entry_id) else {
+            return false;
+        };
         let Some(item) = current.iter().find(|item| item.id == entry_id) else {
             return false;
         };
-        let last = current
-            .iter()
-            .filter(|other| other.section == item.section)
-            .map(|other| other.position)
-            .max()
-            .unwrap_or(0);
-        item.position < last
+        index + 1
+            < current
+                .iter()
+                .filter(|other| other.section == item.section)
+                .count()
     });
 
     let save_note = move || {
@@ -233,6 +229,16 @@ pub(super) fn PlanEntryCard(
             />
         </Show>
     }
+}
+
+fn section_index(entries: &[PlanEntry], entry_id: uuid::Uuid) -> Option<usize> {
+    let entry = entries.iter().find(|item| item.id == entry_id)?;
+    let mut ordered: Vec<_> = entries
+        .iter()
+        .filter(|item| item.section == entry.section)
+        .collect();
+    ordered.sort_by_key(|item| (item.position, item.id));
+    ordered.iter().position(|item| item.id == entry_id)
 }
 
 fn blur_button(event: &leptos::ev::MouseEvent) {

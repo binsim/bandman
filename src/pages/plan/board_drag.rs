@@ -59,7 +59,16 @@ pub(super) fn install_plan_drag(
             leaving.set(Some(entry_id));
             return;
         }
-        entries.update(|entries| entries.retain(|entry| entry.id != entry_id));
+        entries.update(|entries| {
+            let section = entries
+                .iter()
+                .find(|entry| entry.id == entry_id)
+                .map(|entry| entry.section);
+            entries.retain(|entry| entry.id != entry_id);
+            if let Some(section) = section {
+                super::board::reindex_section(entries, section);
+            }
+        });
         save_error.set(None);
         leptos::task::spawn_local(async move {
             if let Err(error) = plan_remove_entry(entry_id).await {

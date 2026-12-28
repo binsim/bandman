@@ -18,6 +18,7 @@ pub(super) fn PlanPlaceDialog(
             on_close=close
             title=tr!("plan-entry-place-title")
             test_id="plan-place-dialog"
+            close_test_id="plan-place-close"
         >
             <div class="plan-add-options">
                 {move || {

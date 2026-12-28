@@ -5,6 +5,7 @@ use super::{
         ConfirmDeleteDialog, MoveToProgramButton, WishlistDiscussionPanel, WishlistPdfPanel,
         member_initial,
     },
+    detail_nav::{detail_return, program_return_path},
     medley_detail_parts::{MedleyLabelsPanel, MedleySongEntry, MedleyTitleEditor},
     medley_editor::MedleySongsEditor,
     song_category::MedleyCategoryField,
@@ -87,7 +88,7 @@ pub(super) fn WishlistMedleyDetail(
             move_pending.set(true);
             move_error.set(None);
             let navigate = navigate.clone();
-            let return_to = super::detail::program_return_path();
+            let return_to = program_return_path();
             leptos::task::spawn_local(async move {
                 match wishlist_move_medley_to_program(id).await {
                     Ok(()) => navigate(&return_to, Default::default()),
@@ -106,7 +107,7 @@ pub(super) fn WishlistMedleyDetail(
             pending.set(true);
             error.set(None);
             let navigate = navigate.clone();
-            let return_to = super::detail::detail_return().0;
+            let return_to = detail_return().0;
             leptos::task::spawn_local(async move {
                 match wishlist_disband_medley(id).await {
                     Ok(()) => navigate(&return_to, Default::default()),
@@ -117,7 +118,7 @@ pub(super) fn WishlistMedleyDetail(
         }
     });
 
-    let (back_href, back_label) = super::detail::detail_return();
+    let (back_href, back_label) = detail_return();
     view! {
         <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
         <Show when=move || error.get().is_some()>

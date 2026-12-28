@@ -1,5 +1,9 @@
-use super::api::plan_dispose_song;
-use crate::pages::wishlist::detail_chrome::ConfirmDeleteDialog;
+use super::api::{plan_dispose_item, plan_dispose_song};
+use super::catalog::entry_title;
+use crate::{
+    models::{PlanEntry, WishlistItem},
+    pages::wishlist::detail_chrome::ConfirmDeleteDialog,
+};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -32,6 +36,89 @@ pub(super) fn PlanSongLeaveDialog(
     }
 }
 
+#[component]
+pub(super) fn PlanLeaveHost(
+    leaving: RwSignal<Option<uuid::Uuid>>,
+    entries: RwSignal<Vec<PlanEntry>>,
+    catalog: RwSignal<Vec<WishlistItem>>,
+    reload: Callback<()>,
+) -> impl IntoView {
+    let pending = RwSignal::new(false);
+    let error = RwSignal::new(Option::<String>::None);
+    view! {
+        <Show when=move || leaving.get().is_some()>
+            <PlanSongLeaveDialog
+                name=Signal::derive(move || {
+                    let Some(entry_id) = leaving.get() else {
+                        return String::new();
+                    };
+                    entries
+                        .get()
+                        .into_iter()
+                        .find(|entry| entry.id == entry_id)
+                        .map(|entry| entry_title(&entry, &catalog.get()))
+                        .unwrap_or_default()
+                })
+                pending
+                error
+                on_delete=Callback::new(move |_| {
+                    if let Some(entry_id) = leaving.get_untracked() {
+                        dispose_song(
+                            entry_id,
+                            true,
+                            pending,
+                            error,
+                            reload,
+                            Callback::new(move |_| leaving.set(None)),
+                        );
+                    }
+                })
+                on_program=Callback::new(move |_| {
+                    if let Some(entry_id) = leaving.get_untracked() {
+                        dispose_song(
+                            entry_id,
+                            false,
+                            pending,
+                            error,
+                            reload,
+                            Callback::new(move |_| leaving.set(None)),
+                        );
+                    }
+                })
+                on_cancel=Callback::new(move |_| leaving.set(None))
+            />
+        </Show>
+    }
+}
+
+/// Leave dialog for a plan-only song opened from its detail page.
+#[component]
+pub(crate) fn PlanOnlySongDelete(
+    item_id: uuid::Uuid,
+    name: Signal<String>,
+    open: RwSignal<bool>,
+    on_done: Callback<()>,
+) -> impl IntoView {
+    let pending = RwSignal::new(false);
+    let error = RwSignal::new(Option::<String>::None);
+    view! {
+        <Show when=move || open.get()>
+            <PlanSongLeaveDialog
+                name
+                pending
+                error
+                on_delete=Callback::new(move |_| {
+                    dispose_item(item_id, true, pending, error, on_done, open);
+                })
+                on_program=Callback::new(move |_| {
+                    dispose_item(item_id, false, pending, error, on_done, open);
+                })
+                on_cancel=Callback::new(move |_| open.set(false))
+            />
+        </Show>
+    }
+}
+
 pub(super) fn dispose_song(
     entry_id: uuid::Uuid,
     delete_song: bool,
@@ -50,6 +137,31 @@ pub(super) fn dispose_song(
             Ok(()) => {
                 on_done.run(());
                 reload.run(());
+            }
+            Err(message) => error.set(Some(message.to_string())),
+        }
+        pending.set(false);
+    });
+}
+
+fn dispose_item(
+    item_id: uuid::Uuid,
+    delete_song: bool,
+    pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    on_done: Callback<()>,
+    open: RwSignal<bool>,
+) {
+    if pending.get_untracked() {
+        return;
+    }
+    pending.set(true);
+    error.set(None);
+    leptos::task::spawn_local(async move {
+        match plan_dispose_item(item_id, delete_song).await {
+            Ok(()) => {
+                open.set(false);
+                on_done.run(());
             }
             Err(message) => error.set(Some(message.to_string())),
         }

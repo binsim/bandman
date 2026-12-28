@@ -6,8 +6,9 @@ use super::{
 };
 use crate::pages::pointer_drag::click_target_is_interactive;
 use crate::{
-    components::{icons::PlusIcon, layout::PopupModal, order_buttons::OrderButtons},
+    components::{icons::PlusIcon, order_buttons::OrderButtons},
     models::{ProgramEntryRef, ProgramRound, WishlistItem},
+    pages::wishlist::add_dialog::WishlistAddDialog,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -110,13 +111,7 @@ pub(super) fn ProgramPlaceDialog(
 ) -> impl IntoView {
     let placing = expect_context::<RwSignal<Option<ProgramEntryRef>>>();
     let actions = expect_context::<ProgramEntryActions>();
-    let close = move |_| placing.set(None);
-    let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape" && placing.get().is_some() {
-            placing.set(None);
-        }
-    });
-    on_cleanup(move || escape_listener.remove());
+    let close = Callback::new(move |_: ()| placing.set(None));
     let current_round = move || {
         placing
             .get()
@@ -135,32 +130,14 @@ pub(super) fn ProgramPlaceDialog(
     };
 
     view! {
-        <Show when=move || placing.get().is_some()>
-            <button
-                class="program-place-backdrop"
-                type="button"
-                aria-label=move || tr!("wishlist-close-dialog")
-                on:click=close
-            ></button>
-            <PopupModal data_testid="program-place-dialog">
-                <section
-                    class="program-place-dialog popup-modal-panel"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label=move || tr!("program-entry-place-title")
-                >
-                    <header class="program-place-dialog-header">
-                        <h2>{move || tr!("program-entry-place-title")}</h2>
-                        <button
-                            class="btn btn-ghost btn-sm"
-                            type="button"
-                            aria-label=move || tr!("wishlist-close-dialog")
-                            on:click=close
-                            data-testid="program-place-close"
-                        >
-                            "×"
-                        </button>
-                    </header>
+        <WishlistAddDialog
+            open=Signal::derive(move || placing.get().is_some())
+            on_close=close
+            title=tr!("program-entry-place-title")
+            test_id="program-place-dialog"
+            close_test_id="program-place-close"
+            panel_class="program-place-dialog"
+        >
                     <div class="program-place-options">
                         <Show when=move || current_round().flatten().is_some()>
                             <button
@@ -216,8 +193,6 @@ pub(super) fn ProgramPlaceDialog(
                             {move || tr!("program-category-new-round")}
                         </button>
                     </div>
-                </section>
-            </PopupModal>
-        </Show>
+        </WishlistAddDialog>
     }
 }

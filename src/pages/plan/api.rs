@@ -65,6 +65,18 @@ pub(super) async fn plan_dispose_song(
         .map_err(server_error)
 }
 
+#[server(PlanDisposeItem, "/api")]
+pub async fn plan_dispose_item(
+    item_id: uuid::Uuid,
+    delete_song: bool,
+) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    plan::dispose_plan_item(&pool, item_id, delete_song)
+        .await
+        .map_err(server_error)
+}
+
 #[server(PlanMoveEntry, "/api")]
 pub(super) async fn plan_move_entry(
     entry_id: uuid::Uuid,

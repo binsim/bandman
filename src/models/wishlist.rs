@@ -6,7 +6,7 @@ use super::song_metadata::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ssr")]
-use sqlx::{FromRow, PgPool, Row, postgres::PgRow};
+use sqlx::{FromRow, PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::str::FromStr;
 use uuid::Uuid;
 
@@ -252,16 +252,13 @@ const PROGRAM_SONGS_SQL: &str = songs_sql!(
 );
 
 #[cfg(feature = "ssr")]
-const PLAN_ONLY_SONGS_SQL: &str = songs_sql!(
-    " WHERE item.plan_only
-            ORDER BY lower(item.title), item.title"
-);
-
-#[cfg(feature = "ssr")]
 const ALL_SONGS_SQL: &str = songs_sql!(
     " ORDER BY COALESCE(lower(medley.name), lower(item.title)),
                 membership.position NULLS FIRST, lower(item.title), item.title"
 );
+
+#[cfg(feature = "ssr")]
+const SONG_BY_ID_SQL: &str = songs_sql!(" WHERE item.id = $1");
 
 /// Rejects songs that exist only on the rehearsal plan.
 #[cfg(feature = "ssr")]
@@ -341,14 +338,18 @@ impl WishlistItem {
         Self::load_songs(pool, PROGRAM_SONGS_SQL).await
     }
 
-    /// Songs that exist only on the rehearsal plan.
-    pub async fn list_plan_only(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
-        Self::load_songs(pool, PLAN_ONLY_SONGS_SQL).await
-    }
-
     /// Wishlist, program and plan-only songs, without feedback.
     pub async fn list_catalog(pool: &PgPool) -> Result<Vec<Self>, WishlistError> {
         Self::load_songs(pool, ALL_SONGS_SQL).await
+    }
+
+    pub async fn is_plan_only(pool: &PgPool, item_id: Uuid) -> Result<bool, WishlistError> {
+        let plan_only: Option<bool> =
+            sqlx::query_scalar("SELECT plan_only FROM wishlist_items WHERE id = $1")
+                .bind(item_id)
+                .fetch_optional(pool)
+                .await?;
+        Ok(plan_only.unwrap_or(false))
     }
 
     /// Wishlist, program and plan-only songs, for detail pages that open from any board.
@@ -1644,25 +1645,39 @@ impl WishlistItem {
         let musical_key = validate_musical_key(details.musical_key)?;
         let label_ids = validate_assignment(pool, song_category_id, label_ids).await?;
 
-        let existing: bool = sqlx::query_scalar(
+        let mut transaction = pool.begin().await?;
+        let existing: Option<(Uuid, bool)> = sqlx::query_as(
             r#"
-            SELECT EXISTS (
-                SELECT 1
-                FROM wishlist_items
-                WHERE lower(btrim(title)) = lower($1)
-                  AND lower(btrim(coalesce(artist, ''))) = lower($2)
-            )
+            SELECT id, plan_only
+            FROM wishlist_items
+            WHERE lower(btrim(title)) = lower($1)
+              AND lower(btrim(coalesce(artist, ''))) = lower($2)
+            FOR UPDATE
             "#,
         )
         .bind(&title)
         .bind(artist.as_deref().unwrap_or_default())
-        .fetch_one(pool)
+        .fetch_optional(&mut *transaction)
         .await?;
-        if existing {
-            return Err(WishlistError::DuplicateSong);
+        if let Some((existing_id, plan_only)) = existing {
+            if !plan_only {
+                return Err(WishlistError::DuplicateSong);
+            }
+            return Self::promote_plan_only_song(
+                transaction,
+                existing_id,
+                link,
+                details.link_title,
+                tempo,
+                musical_key,
+                targets,
+                category,
+                song_category_id,
+                &label_ids,
+            )
+            .await;
         }
 
-        let mut transaction = pool.begin().await?;
         let mut item = sqlx::query_as::<_, Self>(
             r#"
             INSERT INTO wishlist_items
@@ -1716,6 +1731,68 @@ impl WishlistItem {
         .await?;
         transaction.commit().await?;
 
+        Ok(item)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn promote_plan_only_song(
+        mut transaction: Transaction<'_, Postgres>,
+        item_id: Uuid,
+        link: Option<String>,
+        link_title: Option<&str>,
+        tempo: Option<i32>,
+        musical_key: Option<String>,
+        targets: Vec<String>,
+        category: WishlistCategory,
+        song_category_id: Option<Uuid>,
+        label_ids: &[Uuid],
+    ) -> Result<Self, WishlistError> {
+        sqlx::query(
+            "UPDATE wishlist_items
+             SET plan_only = FALSE, link = $2, link_title = $3, tempo = $4, musical_key = $5,
+                 targets = $6, category = $7, song_category_id = $8
+             WHERE id = $1 AND plan_only",
+        )
+        .bind(item_id)
+        .bind(link)
+        .bind(link_title)
+        .bind(tempo)
+        .bind(musical_key)
+        .bind(&targets)
+        .bind(category.to_string())
+        .bind(song_category_id)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query("DELETE FROM wishlist_item_labels WHERE wishlist_item_id = $1")
+            .bind(item_id)
+            .execute(&mut *transaction)
+            .await?;
+        for label_id in label_ids {
+            sqlx::query(
+                "INSERT INTO wishlist_item_labels (wishlist_item_id, label_id) VALUES ($1, $2)",
+            )
+            .bind(item_id)
+            .bind(label_id)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        let mut item = sqlx::query_as::<_, Self>(SONG_BY_ID_SQL)
+            .bind(item_id)
+            .fetch_one(&mut *transaction)
+            .await?;
+        item.labels = sqlx::query_as::<_, SongLabel>(
+            r#"
+            SELECT label.id, label.name, label.color
+            FROM wishlist_item_labels AS assignment
+            JOIN wishlist_labels AS label ON label.id = assignment.label_id
+            WHERE assignment.wishlist_item_id = $1
+            ORDER BY lower(label.name), label.name
+            "#,
+        )
+        .bind(item.id)
+        .fetch_all(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
         Ok(item)
     }
 }

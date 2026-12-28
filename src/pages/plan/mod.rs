@@ -4,6 +4,7 @@ mod board;
 mod board_drag;
 mod catalog;
 mod dispose;
+pub(crate) use dispose::PlanOnlySongDelete;
 mod drag;
 mod entry;
 mod page;

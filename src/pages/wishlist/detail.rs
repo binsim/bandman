@@ -1,3 +1,4 @@
+use super::detail_nav::{detail_query, detail_return, program_return_path};
 use super::{
     api::wishlist_move_to_program,
     api::{wishlist_create_medley, wishlist_detail_list},
@@ -16,37 +17,7 @@ use super::{
 use crate::models::{Member, MemberRole, WishlistData, WishlistItem};
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
-
-/// Where the back link, delete, and disband should return to.
-pub(super) fn detail_return() -> (String, String) {
-    let from = use_query_map().with(|query| query.get("from").map(|value| value.to_string()));
-    match from.as_deref() {
-        Some("plan") => ("/plan".to_string(), tr!("plan-back").to_string()),
-        Some("program") => ("/".to_string(), tr!("program-back").to_string()),
-        _ => (
-            "/wishlist".to_string(),
-            tr!("wishlist-back-to-board").to_string(),
-        ),
-    }
-}
-
-pub(super) fn program_return_path() -> String {
-    if detail_query() == "?from=plan" {
-        "/plan".to_string()
-    } else {
-        "/".to_string()
-    }
-}
-
-pub(super) fn detail_query() -> String {
-    let from = use_query_map().with(|query| query.get("from").map(|value| value.to_string()));
-    match from.as_deref() {
-        Some("plan") => "?from=plan".to_string(),
-        Some("program") => "?from=program".to_string(),
-        _ => String::new(),
-    }
-}
+use leptos_router::hooks::{use_navigate, use_params_map};
 
 #[component]
 pub fn WishlistSongDetailPage() -> impl IntoView {
@@ -189,6 +160,7 @@ fn WishlistDetailLoaded(
         let label_save_pending = RwSignal::new(false);
         let label_save_error = RwSignal::new(Option::<String>::None);
         let confirm_delete = RwSignal::new(false);
+        let plan_only_song = item.get_untracked().plan_only;
         let start_medley = RwSignal::new(false);
         let medley_name = RwSignal::new(String::new());
         let selected_ids = RwSignal::new(vec![id]);
@@ -435,7 +407,7 @@ fn WishlistDetailLoaded(
                     </Show>
                 </aside>
             </div>
-            <Show when=move || confirm_delete.get()>
+            <Show when=move || confirm_delete.get() && !plan_only_song>
                 <DeleteConfirmationForm
                     item_id=id
                     item_name=item.get().title
@@ -443,6 +415,16 @@ fn WishlistDetailLoaded(
                     on_deleted
                 />
             </Show>
+            {plan_only_song.then(|| {
+                view! {
+                    <crate::pages::plan::PlanOnlySongDelete
+                        item_id=id
+                        name=Signal::derive(move || item.get().title)
+                        open=confirm_delete
+                        on_done=Callback::new(move |_| on_deleted.run(id))
+                    />
+                }
+            })}
         }
         .into_any()
     };

@@ -3,6 +3,7 @@ mod api;
 pub(crate) mod cards;
 mod detail;
 pub(crate) mod detail_chrome;
+mod detail_nav;
 mod grouping;
 mod labels_panel;
 mod listing;

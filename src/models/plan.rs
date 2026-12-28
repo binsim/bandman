@@ -144,10 +144,47 @@ pub(crate) async fn remove_songs(
     if item_ids.is_empty() {
         return Ok(());
     }
+    let sections: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT section FROM rehearsal_plan_entries WHERE wishlist_item_id = ANY($1)",
+    )
+    .bind(item_ids)
+    .fetch_all(&mut *connection)
+    .await?;
     sqlx::query("DELETE FROM rehearsal_plan_entries WHERE wishlist_item_id = ANY($1)")
         .bind(item_ids)
-        .execute(connection)
+        .execute(&mut *connection)
         .await?;
+    for section in sections {
+        compact_section(connection, &section).await?;
+    }
+    Ok(())
+}
+
+/// Rewrites one section's positions to 0..n after an entry is removed.
+#[cfg(feature = "ssr")]
+pub(crate) async fn compact_section(
+    connection: &mut PgConnection,
+    section: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+        .bind(format!("plan-section-{section}"))
+        .execute(&mut *connection)
+        .await?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM rehearsal_plan_entries WHERE section = $1 ORDER BY position, id FOR UPDATE",
+    )
+    .bind(section)
+    .fetch_all(&mut *connection)
+    .await?;
+    for (position, id) in ids.into_iter().enumerate() {
+        sqlx::query(
+            "UPDATE rehearsal_plan_entries SET position = $1 WHERE id = $2 AND position <> $1",
+        )
+        .bind(position as i32)
+        .bind(id)
+        .execute(&mut *connection)
+        .await?;
+    }
     Ok(())
 }
 
@@ -163,7 +200,7 @@ pub(crate) fn validate_note(note: Option<&str>, max: usize) -> Result<Option<Str
 }
 
 #[cfg(feature = "ssr")]
-pub use super::plan_leave::{dispose_plan_song, finish_entry, remove_entry};
+pub use super::plan_leave::{dispose_plan_item, dispose_plan_song, finish_entry, remove_entry};
 #[cfg(feature = "ssr")]
 pub use super::plan_write::{add_entry, add_special, move_entry, set_entry_note};
 
