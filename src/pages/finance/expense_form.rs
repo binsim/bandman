@@ -17,50 +17,37 @@ use uuid::Uuid;
 
 #[component]
 pub fn FinanceExpenseNewPage() -> impl IntoView {
-    let member = expect_context::<Resource<Option<Member>>>();
     view! {
         <super::FinanceGate>
-            {move || match member.get().flatten() {
-                Some(member) => view! {
-                    <ExpenseFormLoader
-                        expense_id=None
-                        current_member=member
-                        test_id="finance-expense-new"
-                        title_key="finance-add-expense"
-                        back_href="/finance".to_string()
-                        back_label_key="finance-back-to-overview"
-                    />
-                }.into_any(),
-                None => view! { <super::FinanceNotFound/> }.into_any(),
-            }}
+            <ExpenseFormLoader
+                expense_id=None
+                test_id="finance-expense-new"
+                title_key="finance-add-expense"
+                back_href="/finance".to_string()
+                back_label_key="finance-back-to-overview"
+            />
         </super::FinanceGate>
     }
 }
 
 #[component]
 pub fn FinanceExpenseEditPage() -> impl IntoView {
-    let member = expect_context::<Resource<Option<Member>>>();
     view! {
-        <FinanceIdPage view=Callback::new(move |id| match member.get().flatten() {
-            Some(member) => view! {
-                <ExpenseFormLoader
-                    expense_id=Some(id)
-                    current_member=member
-                    test_id="finance-expense-edit"
-                    title_key="finance-edit-expense"
-                    back_href=format!("/finance/expense/{id}")
-                    back_label_key="finance-back"
-                />
-            }.into_any(),
-            None => view! { <super::FinanceNotFound/> }.into_any(),
-        })/>
+        <FinanceIdPage view=Callback::new(|id| view! {
+            <ExpenseFormLoader
+                expense_id=Some(id)
+                test_id="finance-expense-edit"
+                title_key="finance-edit-expense"
+                back_href=format!("/finance/expense/{id}")
+                back_label_key="finance-back"
+            />
+        }.into_any())/>
     }
 }
 
 #[component]
 fn ExpenseFormLoader(
     expense_id: Option<Uuid>,
-    current_member: Member,
     test_id: &'static str,
     title_key: &'static str,
     back_href: String,
@@ -70,7 +57,6 @@ fn ExpenseFormLoader(
         move || expense_id,
         |expense_id| async move { finance_expense_form(expense_id).await },
     );
-    let current_member = StoredValue::new(current_member);
     view! {
         <FinanceFormLoad
             data
@@ -79,20 +65,22 @@ fn ExpenseFormLoader(
             back_href
             back_label_key=back_label_key.unwrap_or("finance-back")
             view=Callback::new(move |data| view! {
-                <ExpenseForm data current_member=current_member.get_value()/>
+                <ExpenseForm data/>
             }.into_any())
         />
     }
 }
 
 #[component]
-fn ExpenseForm(data: ExpenseFormData, current_member: Member) -> impl IntoView {
+fn ExpenseForm(data: ExpenseFormData) -> impl IntoView {
+    let member = expect_context::<Resource<Option<Member>>>();
     let expense_id = data.expense.as_ref().map(|item| item.id);
     let paid_by = RwSignal::new(
         data.expense
             .as_ref()
             .map(|item| item.paid_by)
-            .unwrap_or(current_member.id),
+            .or_else(|| member.get_untracked().flatten().map(|member| member.id))
+            .unwrap_or_default(),
     );
     let payer_locked = data
         .expense

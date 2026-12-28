@@ -1,5 +1,6 @@
 use super::api::finance_overview;
 use super::money::{format_date, money, signed_money};
+use crate::components::icons::PlusIcon;
 use crate::models::{FinanceExpenseRow, FinanceGigRow, FinanceOverview};
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -99,8 +100,10 @@ pub(super) fn FinanceListCard(
         <section class="card finance-list" data-testid=list_test_id>
             <header>
                 <h2>{move || super::detail::finance_label(title_key)}</h2>
-                <a class="btn btn-primary btn-sm" href=add_href data-testid=add_test_id>
-                    {move || super::detail::finance_label(add_label_key)}
+                <a class="btn btn-primary btn-sm finance-add-button" href=add_href data-testid=add_test_id
+                    aria-label=move || super::detail::finance_label(add_label_key)
+                    title=move || super::detail::finance_label(add_label_key)>
+                    <PlusIcon/>
                 </a>
             </header>
             {if empty {

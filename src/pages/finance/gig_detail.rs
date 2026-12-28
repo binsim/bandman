@@ -182,7 +182,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                             })}
                         </div>
                         </fieldset>
-                        <div class="form-actions finance-form-actions">
+                        <div class="finance-form-actions">
                             <FinanceFormError error/>
                             <button class="btn btn-primary" type="submit" data-testid="finance-save-payouts"
                                 disabled=move || pending.get()>

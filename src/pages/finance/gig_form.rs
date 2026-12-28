@@ -251,7 +251,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
             </div>
             <section class="card finance-statement">
                 <FinanceField error=field_error_signal(status, GigErrorAt::Fee)>
-                    <label class="field finance-edit-amount">
+                    <label class="finance-edit-amount finance-edit-fee">
                         <span class="field-label">{move || tr!("finance-fee")}</span>
                         <input class="input" data-testid="finance-gig-fee" inputmode="decimal"
                             aria-invalid=move || invalid_attr(field_error_is(status, GigErrorAt::Fee))

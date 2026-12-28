@@ -136,9 +136,14 @@ pub(super) fn FinanceExpenseDetailLayout(
                 date
                 edit_href
                 edit_test_id
+                delete_test_id
                 payer_name=payer_name.unwrap_or_default()
                 back_href=back_href.unwrap_or_else(|| "/finance".to_string())
                 back_label_key
+                on_delete=Callback::new(move |_| {
+                    error.set(None);
+                    confirming.set(true);
+                })
             />
             <div class="wishlist-issue-layout finance-expense-layout">
                 <div class="wishlist-issue-main finance-expense-main">
@@ -150,16 +155,6 @@ pub(super) fn FinanceExpenseDetailLayout(
                         initial_name=receipt_name
                         private
                     />
-                    <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
-                        <button class="btn btn-ghost btn-danger btn-sm wishlist-delete-button"
-                            type="button" data-testid=delete_test_id
-                            on:click=move |_| {
-                                error.set(None);
-                                confirming.set(true);
-                            }>
-                            {move || tr!("finance-delete")}
-                        </button>
-                    </section>
                 </aside>
             </div>
             <FinanceDeleteDialog

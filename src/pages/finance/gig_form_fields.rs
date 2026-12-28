@@ -95,10 +95,10 @@ pub(super) fn GigRepaymentFields(
                             <span class="muted">{expense.paid_by_name} " · " {move || tr!("finance-open-amount", {"amount" => super::money::money(open_cents)})}</span>
                         </span>
                         <FinanceField error=Signal::derive(move || repayment_error(status, repayments, expense_id))>
+                            <span class="field-label">{move || tr!("finance-amount")}</span>
                             <input class="input" inputmode="decimal" data-testid="finance-repayment-amount"
                                 aria-label=move || tr!("finance-amount")
                                 aria-invalid=move || invalid_attr(repayment_invalid(status, repayments, expense_id))
-                                placeholder=move || tr!("finance-amount")
                                 prop:value=move || repayment_amount(repayments, expense_id)
                                 on:input=move |event| {
                                     set_repayment(repayments, expense_id, event_target_value(&event));
@@ -147,41 +147,47 @@ pub(super) fn GigCostFields(
                 view! {
                     <div class="finance-cost-row" data-testid="finance-cost-row">
                         <FinanceField error=field_error_signal(status, GigErrorAt::CostDescription(key))>
-                            <input class="input" data-testid="finance-cost-description" placeholder=move || tr!("finance-description")
-                                aria-label=move || tr!("finance-description")
-                                aria-invalid=move || invalid_attr(cost_invalid(status, GigErrorAt::CostDescription(key)))
-                                prop:value=cost.description
-                                on:input=move |event| {
-                                    update_cost(costs, key, |row| row.description = event_target_value(&event));
-                                    mark.run(GigErrorAt::CostDescription(key));
-                                }
-                                on:blur=move |_| mark.run(GigErrorAt::CostDescription(key))/>
+                            <label class="field">
+                                <span class="field-label">{move || tr!("finance-description")}</span>
+                                <input class="input" data-testid="finance-cost-description"
+                                    aria-invalid=move || invalid_attr(cost_invalid(status, GigErrorAt::CostDescription(key)))
+                                    prop:value=cost.description
+                                    on:input=move |event| {
+                                        update_cost(costs, key, |row| row.description = event_target_value(&event));
+                                        mark.run(GigErrorAt::CostDescription(key));
+                                    }
+                                    on:blur=move |_| mark.run(GigErrorAt::CostDescription(key))/>
+                            </label>
                         </FinanceField>
                         <FinanceField error=field_error_signal(status, GigErrorAt::CostAmount(key))>
-                            <input class="input" data-testid="finance-cost-amount" inputmode="decimal" placeholder=move || tr!("finance-amount")
-                                aria-label=move || tr!("finance-amount")
-                                aria-invalid=move || invalid_attr(cost_invalid(status, GigErrorAt::CostAmount(key)))
-                                prop:value=cost.amount
-                                on:input=move |event| {
-                                    update_cost(costs, key, |row| row.amount = event_target_value(&event));
-                                    mark.run(GigErrorAt::CostAmount(key));
-                                }
-                                on:blur=move |_| mark.run(GigErrorAt::CostAmount(key))/>
+                            <label class="field">
+                                <span class="field-label">{move || tr!("finance-amount")}</span>
+                                <input class="input" data-testid="finance-cost-amount" inputmode="decimal"
+                                    aria-invalid=move || invalid_attr(cost_invalid(status, GigErrorAt::CostAmount(key)))
+                                    prop:value=cost.amount
+                                    on:input=move |event| {
+                                        update_cost(costs, key, |row| row.amount = event_target_value(&event));
+                                        mark.run(GigErrorAt::CostAmount(key));
+                                    }
+                                    on:blur=move |_| mark.run(GigErrorAt::CostAmount(key))/>
+                            </label>
                         </FinanceField>
                         <FinanceField error=field_error_signal(status, GigErrorAt::Costs)>
-                            <select class="select" data-testid="finance-cost-paid-by"
-                                aria-label=move || tr!("finance-paid-by")
-                                aria-invalid=move || invalid_attr(status.submitted.get() && field_error_is(status, GigErrorAt::Costs))
-                                prop:value=cost.paid_by
-                                on:change=move |event| {
-                                    update_cost(costs, key, |row| row.paid_by = event_target_value(&event));
-                                    refresh_client_errors.run(());
-                                }>
-                                <option value="">{move || tr!("finance-gbr-cash")}</option>
-                                {people.into_iter().map(|person| view! {
-                                    <option value=person.id.to_string()>{person.name}</option>
-                                }).collect_view()}
-                            </select>
+                            <label class="field">
+                                <span class="field-label">{move || tr!("finance-paid-by")}</span>
+                                <select class="select" data-testid="finance-cost-paid-by"
+                                    aria-invalid=move || invalid_attr(status.submitted.get() && field_error_is(status, GigErrorAt::Costs))
+                                    prop:value=cost.paid_by
+                                    on:change=move |event| {
+                                        update_cost(costs, key, |row| row.paid_by = event_target_value(&event));
+                                        refresh_client_errors.run(());
+                                    }>
+                                    <option value="">{move || tr!("finance-gbr-cash")}</option>
+                                    {people.into_iter().map(|person| view! {
+                                        <option value=person.id.to_string()>{person.name}</option>
+                                    }).collect_view()}
+                                </select>
+                            </label>
                         </FinanceField>
                         <button class="btn btn-ghost btn-sm finance-cost-remove" type="button"
                             data-testid="finance-cost-remove"
