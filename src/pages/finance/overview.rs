@@ -2,9 +2,7 @@ use super::api::{finance_overview, finance_private_overview};
 use super::form::finance_resource_view;
 use super::money::{format_date, money, signed_money};
 use crate::components::icons::PlusIcon;
-use crate::models::{
-    FinanceExpenseRow, FinanceGigRow, FinanceOverview, PrivateExpenseRow, PrivateOverview,
-};
+use crate::models::{FinanceGigRow, FinanceOverview, PrivateOverview};
 use chrono::NaiveDate;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -109,7 +107,16 @@ fn OverviewLoaded(data: FinanceOverview) -> impl IntoView {
                 list_test_id="finance-expense-list"
                 empty=expenses.is_empty()
             >
-                {expenses.into_iter().map(|expense| view! { <ExpenseRow expense/> }).collect_view()}
+                {expenses.into_iter().map(|expense| view! {
+                    <FinanceExpenseListRow
+                        href=format!("/finance/expense/{}", expense.id)
+                        test_id="finance-expense-row"
+                        description=expense.description
+                        date=expense.date
+                        amount_cents=expense.amount_cents
+                        open_cents=expense.open_cents
+                    />
+                }).collect_view()}
             </FinanceListCard>
         </div>
     }
@@ -138,7 +145,15 @@ fn PrivateLoaded(data: PrivateOverview) -> impl IntoView {
             list_test_id="finance-private-list"
             empty=expenses.is_empty()
         >
-            {expenses.into_iter().map(|expense| view! { <PrivateRow expense/> }).collect_view()}
+            {expenses.into_iter().map(|expense| view! {
+                <FinanceExpenseListRow
+                    href=format!("/finance/private/{}", expense.id)
+                    test_id="finance-private-row"
+                    description=expense.description
+                    date=expense.date
+                    amount_cents=expense.amount_cents
+                />
+            }).collect_view()}
         </FinanceListCard>
     }
 }
@@ -240,33 +255,6 @@ fn GigRow(gig: FinanceGigRow) -> impl IntoView {
                 })}
             </span>
         </A>
-    }
-}
-
-#[component]
-fn ExpenseRow(expense: FinanceExpenseRow) -> impl IntoView {
-    view! {
-        <FinanceExpenseListRow
-            href=format!("/finance/expense/{}", expense.id)
-            test_id="finance-expense-row"
-            description=expense.description
-            date=expense.date
-            amount_cents=expense.amount_cents
-            open_cents=expense.open_cents
-        />
-    }
-}
-
-#[component]
-fn PrivateRow(expense: PrivateExpenseRow) -> impl IntoView {
-    view! {
-        <FinanceExpenseListRow
-            href=format!("/finance/private/{}", expense.id)
-            test_id="finance-private-row"
-            description=expense.description
-            date=expense.date
-            amount_cents=expense.amount_cents
-        />
     }
 }
 

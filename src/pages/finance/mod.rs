@@ -5,7 +5,6 @@ mod expense_form;
 mod form;
 mod gig_detail;
 mod gig_form;
-mod gig_settlement;
 mod money;
 mod overview;
 mod receipt;
@@ -127,8 +126,6 @@ fn FinanceOverviewPage(
         </section>
     }
 }
-
-pub use detail::FinanceNotFound;
 
 #[component]
 pub fn FinanceAccessDenied() -> impl IntoView {

@@ -1,24 +1,13 @@
 use super::detail::{
-    FinanceBackLink, FinanceField, finance_error_message, finance_label, finance_missing,
-    localize_finance_error, strip_server_error,
+    FinanceBackLink, FinanceField, FinanceNotFound, finance_error_message, finance_label,
+    finance_missing, localize_finance_error, strip_server_error,
 };
-use super::money::parse_money;
-use crate::models::short_text_ok;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ExpenseErrorAt {
-    Description,
-    Date,
-    Amount,
-    PaidBy,
-    Form,
-}
 
 #[derive(Clone, Copy)]
 pub struct FormStatus<T: Copy + Eq + std::hash::Hash + Send + Sync + 'static> {
@@ -52,42 +41,7 @@ pub fn use_form_alive() -> Arc<AtomicBool> {
     alive
 }
 
-pub fn client_expense_errors(
-    description: &str,
-    spent_on: &str,
-    amount: &str,
-) -> Vec<(ExpenseErrorAt, String)> {
-    let mut errors = Vec::new();
-    if !short_text_ok(description) {
-        errors.push((
-            ExpenseErrorAt::Description,
-            tr!("finance-error-description"),
-        ));
-    }
-    if spent_on.parse::<chrono::NaiveDate>().is_err() {
-        errors.push((ExpenseErrorAt::Date, tr!("finance-invalid-date")));
-    }
-    match parse_money(amount) {
-        Some(amount_cents) if amount_cents > 0 => {}
-        Some(_) => errors.push((ExpenseErrorAt::Amount, tr!("finance-error-amount-positive"))),
-        None => errors.push((ExpenseErrorAt::Amount, tr!("finance-invalid-amount"))),
-    }
-    errors
-}
-
-pub fn expense_error_at(message: &str) -> ExpenseErrorAt {
-    match message {
-        "Enter a description with 1 to 80 characters" => ExpenseErrorAt::Description,
-        "Enter an amount greater than zero"
-        | "The amount cannot be lower than the repayments already made" => ExpenseErrorAt::Amount,
-        "Choose who paid this expense" | "The payer cannot change after a repayment" => {
-            ExpenseErrorAt::PaidBy
-        }
-        _ => ExpenseErrorAt::Form,
-    }
-}
-
-pub fn current_errors<T: Copy + Eq + std::hash::Hash + Send + Sync + 'static>(
+fn current_errors<T: Copy + Eq + std::hash::Hash + Send + Sync + 'static>(
     status: FormStatus<T>,
 ) -> Vec<(T, String)> {
     let mut errors = status.errors.get();
@@ -99,7 +53,7 @@ pub fn current_errors<T: Copy + Eq + std::hash::Hash + Send + Sync + 'static>(
     errors
 }
 
-pub fn field_visible<T: Copy + Eq + std::hash::Hash + Send + Sync + 'static>(
+fn field_visible<T: Copy + Eq + std::hash::Hash + Send + Sync + 'static>(
     status: FormStatus<T>,
     at: T,
 ) -> bool {
@@ -125,15 +79,6 @@ pub fn field_error_is<T: Copy + Eq + std::hash::Hash + Send + Sync + 'static>(
     at: T,
 ) -> bool {
     field_visible(status, at) && current_errors(status).iter().any(|(field, _)| *field == at)
-}
-
-pub fn mark_field<T: Copy + Eq + std::hash::Hash + Send + Sync + 'static>(
-    status: FormStatus<T>,
-    at: T,
-) {
-    status.touched.update(|fields| {
-        fields.insert(at);
-    });
 }
 
 pub fn form_error_callbacks<T, F>(
@@ -164,7 +109,9 @@ where
         if !alive.load(Ordering::Relaxed) {
             return;
         }
-        mark_field(status, at);
+        status.touched.update(|fields| {
+            fields.insert(at);
+        });
         refresh.run(());
     });
     (refresh, mark)
@@ -201,27 +148,17 @@ pub fn spawn_finance_save<T, N, F, Fut>(
 }
 
 #[component]
-pub fn FinanceFormChrome(
+fn FinanceFormChrome(
     test_id: &'static str,
     title_key: Option<&'static str>,
     back_href: String,
-    #[prop(optional)] back_label_key: Option<&'static str>,
-    #[prop(optional)] gig: bool,
-    #[prop(optional)] expense: bool,
+    back_label_key: &'static str,
+    shell_class: &'static str,
     children: Children,
 ) -> impl IntoView {
     view! {
-        <section
-            class=if gig {
-                "finance-detail finance-gig-detail"
-            } else if expense {
-                "finance-detail finance-expense-detail"
-            } else {
-                "finance-detail"
-            }
-            data-testid=test_id
-        >
-            <FinanceBackLink href=back_href label_key=back_label_key.unwrap_or("finance-back")/>
+        <section class=shell_class data-testid=test_id>
+            <FinanceBackLink href=back_href label_key=back_label_key/>
             {title_key.map(|title_key| view! {
                 <h1>{move || finance_label(title_key)}</h1>
             })}
@@ -236,33 +173,31 @@ pub fn FinanceFormLoad<T>(
     test_id: &'static str,
     title_key: Option<&'static str>,
     back_href: String,
-    #[prop(optional)] back_label_key: Option<&'static str>,
-    #[prop(optional)] gig: bool,
-    #[prop(optional)] expense: bool,
+    back_label_key: &'static str,
+    shell_class: &'static str,
     view: Callback<T, AnyView>,
 ) -> impl IntoView
 where
     T: Clone + Send + Sync + 'static,
 {
     let back_href = StoredValue::new(back_href);
-    let back_label_key = back_label_key.unwrap_or("finance-back");
     view! {
         <Suspense fallback=move || view! {
-            <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key gig=gig expense=expense>
+            <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key shell_class>
                 <p class="muted">{move || tr!("finance-loading")}</p>
             </FinanceFormChrome>
         }>
             {move || match data.get() {
                 Some(Ok(value)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key gig=gig expense=expense>
+                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key shell_class>
                         {view.run(value)}
                     </FinanceFormChrome>
                 }.into_any(),
                 Some(Err(error)) if finance_missing(&error) => {
-                    view! { <super::FinanceNotFound/> }.into_any()
+                    view! { <FinanceNotFound/> }.into_any()
                 }
                 Some(Err(error)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key gig=gig expense=expense>
+                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key shell_class>
                         <p class="form-error" role="alert">{finance_error_message(error)}</p>
                     </FinanceFormChrome>
                 }.into_any(),
@@ -279,7 +214,7 @@ pub fn FinanceIdPage(view: Callback<Uuid, AnyView>) -> impl IntoView {
         <super::FinanceGate>
             {move || match id.get() {
                 Some(id) => view.run(id),
-                None => view! { <super::FinanceNotFound/> }.into_any(),
+                None => view! { <FinanceNotFound/> }.into_any(),
             }}
         </super::FinanceGate>
     }

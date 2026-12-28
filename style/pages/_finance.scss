@@ -36,10 +36,6 @@
   width: min(100%, 42rem);
 }
 
-.finance-expense-form {
-  gap: var(--space-4);
-}
-
 .finance-expense-main,
 .finance-expense-sidebar {
   display: grid;
@@ -176,11 +172,6 @@
 
 .finance-edit-fee {
   align-items: center;
-
-  .field-label {
-    font-size: 0.875rem;
-    font-weight: 600;
-  }
 }
 
 .finance-repayment-row .finance-field {
@@ -720,8 +711,7 @@
     align-items: center;
   }
 
-  .finance-expense-detail .finance-expense-layout,
-  .finance-expense-detail .wishlist-issue-layout {
+  .finance-expense-detail .finance-expense-layout {
     grid-template-columns: 1fr;
     gap: var(--space-4);
   }

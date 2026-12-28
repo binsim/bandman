@@ -47,24 +47,21 @@ pub fn finance_fetch_view(error: ServerFnError) -> AnyView {
     }
 }
 
-fn finance_detail_shell_class() -> &'static str {
+#[component]
+pub fn FinanceStatusPage(children: Children) -> impl IntoView {
     let path = leptos_router::hooks::use_location()
         .pathname
         .get_untracked();
-    if path.starts_with("/finance/gig") {
-        "finance-detail finance-gig-detail"
-    } else if path.starts_with("/finance/expense") || path.starts_with("/finance/private") {
-        "finance-detail finance-expense-detail"
+    let private = path.starts_with("/finance/private");
+    let shell_class = if path.starts_with("/finance/gig") {
+        GIG_SHELL
+    } else if path.starts_with("/finance/expense") || private {
+        EXPENSE_SHELL
     } else {
         "finance-detail"
-    }
-}
-
-#[component]
-pub fn FinanceStatusPage(children: Children) -> impl IntoView {
-    let private = finance_home_href() == PRIVATE_HOME;
+    };
     view! {
-        <section class=finance_detail_shell_class()>
+        <section class=shell_class>
             <FinanceBackLink
                 href=if private { PRIVATE_HOME.to_string() } else { "/finance".to_string() }
                 label_key=if private { "finance-back-to-private" } else { "finance-back-to-overview" }
@@ -91,17 +88,6 @@ pub fn FinanceDetailLoading() -> impl IntoView {
         <FinanceStatusPage>
             <p class="muted">{move || tr!("finance-loading")}</p>
         </FinanceStatusPage>
-    }
-}
-
-pub fn finance_home_href() -> String {
-    let path = leptos_router::hooks::use_location()
-        .pathname
-        .get_untracked();
-    if path.starts_with("/finance/private") {
-        PRIVATE_HOME.to_string()
-    } else {
-        "/finance".to_string()
     }
 }
 
@@ -189,13 +175,11 @@ pub fn spawn_finance_delete_to<N, F, Fut>(
 }
 
 pub const PRIVATE_HOME: &str = "/finance?tab=private";
+pub const GIG_SHELL: &str = "finance-detail finance-gig-detail";
+pub const EXPENSE_SHELL: &str = "finance-detail finance-expense-detail";
 
 #[component]
-pub fn FinanceBackLink(
-    href: String,
-    #[prop(optional)] label_key: Option<&'static str>,
-) -> impl IntoView {
-    let label_key = label_key.unwrap_or("finance-back");
+pub fn FinanceBackLink(href: String, label_key: &'static str) -> impl IntoView {
     view! {
         <a class="wishlist-detail-back" href=href data-testid="finance-back">{move || finance_label(label_key)}</a>
     }
@@ -271,25 +255,22 @@ pub fn FinanceDetailHeader(
     date: NaiveDate,
     edit_href: String,
     edit_test_id: &'static str,
-    #[prop(optional)] delete_test_id: Option<&'static str>,
-    #[prop(optional)] on_delete: Option<Callback<()>>,
+    delete_test_id: &'static str,
+    on_delete: Callback<()>,
+    back_href: String,
+    back_label_key: &'static str,
+    payer_name: Option<String>,
     #[prop(optional)] status_key: Option<&'static str>,
     #[prop(optional)] status_class: &'static str,
-    #[prop(optional)] payer_name: Option<String>,
-    #[prop(optional)] back_href: Option<String>,
-    #[prop(optional)] back_label_key: Option<&'static str>,
 ) -> impl IntoView {
     view! {
-        <FinanceBackLink
-            href=back_href.unwrap_or_else(|| "/finance".to_string())
-            label_key=back_label_key.unwrap_or("finance-back-to-overview")
-        />
+        <FinanceBackLink href=back_href label_key=back_label_key/>
         <div class="finance-detail-header">
             <div>
                 <h1>{title}</h1>
                 <p class="muted">
                     {move || format_date(date)}
-                    {payer_name.filter(|name| !name.is_empty()).map(|name| view! {
+                    {payer_name.map(|name| view! {
                         " · "
                         <span data-testid="finance-expense-payer">
                             {move || tr!("finance-paid-by-name", {"name" => name.clone()})}
@@ -309,17 +290,12 @@ pub fn FinanceDetailHeader(
                     title=move || tr!("finance-edit")>
                     <EditIcon/>
                 </a>
-                {on_delete.map(|on_delete| {
-                    let delete_test_id = delete_test_id.unwrap_or("finance-delete");
-                    view! {
-                        <button class="wishlist-icon-button is-danger" type="button" data-testid=delete_test_id
-                            aria-label=move || tr!("finance-delete")
-                            title=move || tr!("finance-delete")
-                            on:click=move |_| on_delete.run(())>
-                            <TrashIcon/>
-                        </button>
-                    }
-                })}
+                <button class="wishlist-icon-button is-danger" type="button" data-testid=delete_test_id
+                    aria-label=move || tr!("finance-delete")
+                    title=move || tr!("finance-delete")
+                    on:click=move |_| on_delete.run(())>
+                    <TrashIcon/>
+                </button>
             </div>
         </div>
     }

@@ -1,9 +1,6 @@
 use crate::auth::session;
-use crate::models::finance_expense::FinanceExpenseError;
-use crate::models::finance_receipt::{
-    MAX_RECEIPT_BYTES, delete_private_receipt, delete_receipt, load_private_receipt, load_receipt,
-    save_private_receipt, save_receipt,
-};
+use crate::models::FinancePrivate;
+use crate::models::finance_expense::{FinanceExpense, FinanceExpenseError, MAX_RECEIPT_BYTES};
 use crate::state::AppState;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, Multipart, Path, State};
@@ -17,33 +14,23 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route(
             "/api/finance/expense/{expense_id}/receipt",
-            get(download_receipt)
-                .post(upload_receipt)
-                .delete(remove_receipt),
+            get(|State(state), jar, Path(expense_id)| download(state, jar, expense_id, false))
+                .post(|State(state), jar, Path(expense_id), multipart| {
+                    upload(state, jar, expense_id, multipart, false)
+                })
+                .delete(|State(state), jar, Path(expense_id)| {
+                    remove(state, jar, expense_id, false)
+                }),
         )
         .route(
             "/api/finance/private/{expense_id}/receipt",
-            get(download_private_receipt)
-                .post(upload_private_receipt)
-                .delete(remove_private_receipt),
+            get(|State(state), jar, Path(expense_id)| download(state, jar, expense_id, true))
+                .post(|State(state), jar, Path(expense_id), multipart| {
+                    upload(state, jar, expense_id, multipart, true)
+                })
+                .delete(|State(state), jar, Path(expense_id)| remove(state, jar, expense_id, true)),
         )
         .layer(DefaultBodyLimit::max(MAX_RECEIPT_BYTES + 1024 * 1024))
-}
-
-async fn download_receipt(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Path(expense_id): Path<Uuid>,
-) -> Response {
-    download(state, jar, expense_id, false).await
-}
-
-async fn download_private_receipt(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Path(expense_id): Path<Uuid>,
-) -> Response {
-    download(state, jar, expense_id, true).await
 }
 
 async fn download(state: AppState, jar: CookieJar, expense_id: Uuid, private: bool) -> Response {
@@ -52,32 +39,14 @@ async fn download(state: AppState, jar: CookieJar, expense_id: Uuid, private: bo
         Err(status) => return status.into_response(),
     };
     let loaded = if private {
-        load_private_receipt(&state.pool, member.id, expense_id).await
+        FinancePrivate::load_receipt(&state.pool, member.id, expense_id).await
     } else {
-        load_receipt(&state.pool, expense_id).await
+        FinanceExpense::load_receipt(&state.pool, expense_id).await
     };
     match loaded {
         Ok((name, bytes)) => pdf_response(name, bytes),
         Err(error) => receipt_error(error),
     }
-}
-
-async fn upload_receipt(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Path(expense_id): Path<Uuid>,
-    multipart: Multipart,
-) -> Response {
-    upload(state, jar, expense_id, multipart, false).await
-}
-
-async fn upload_private_receipt(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Path(expense_id): Path<Uuid>,
-    multipart: Multipart,
-) -> Response {
-    upload(state, jar, expense_id, multipart, true).await
 }
 
 async fn upload(
@@ -94,33 +63,25 @@ async fn upload(
     match read_receipt_upload(multipart).await {
         Ok((filename, bytes)) => {
             let saved = if private {
-                save_private_receipt(&state.pool, member.id, expense_id, &filename, &bytes).await
+                FinancePrivate::save_receipt(&state.pool, member.id, expense_id, &filename, &bytes)
+                    .await
             } else {
-                save_receipt(&state.pool, expense_id, &filename, &bytes).await
+                FinanceExpense::save_receipt(&state.pool, expense_id, &filename, &bytes).await
             };
             match saved {
                 Ok(_) => StatusCode::NO_CONTENT.into_response(),
                 Err(error) => receipt_error(error),
             }
         }
-        Err(error) => upload_error(error),
+        Err(ReceiptUploadError::MissingFile) => {
+            (StatusCode::BAD_REQUEST, "Choose a PDF file").into_response()
+        }
+        Err(ReceiptUploadError::TooLarge) => (
+            StatusCode::BAD_REQUEST,
+            "The PDF file must be 10 MB or smaller",
+        )
+            .into_response(),
     }
-}
-
-async fn remove_receipt(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Path(expense_id): Path<Uuid>,
-) -> Response {
-    remove(state, jar, expense_id, false).await
-}
-
-async fn remove_private_receipt(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Path(expense_id): Path<Uuid>,
-) -> Response {
-    remove(state, jar, expense_id, true).await
 }
 
 async fn remove(state: AppState, jar: CookieJar, expense_id: Uuid, private: bool) -> Response {
@@ -129,9 +90,9 @@ async fn remove(state: AppState, jar: CookieJar, expense_id: Uuid, private: bool
         Err(status) => return status.into_response(),
     };
     let deleted = if private {
-        delete_private_receipt(&state.pool, member.id, expense_id).await
+        FinancePrivate::delete_receipt(&state.pool, member.id, expense_id).await
     } else {
-        delete_receipt(&state.pool, expense_id).await
+        FinanceExpense::delete_receipt(&state.pool, expense_id).await
     };
     match deleted {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
@@ -176,19 +137,6 @@ async fn read_receipt_upload(
     bytes
         .map(|bytes| (filename, bytes))
         .ok_or(ReceiptUploadError::MissingFile)
-}
-
-fn upload_error(error: ReceiptUploadError) -> Response {
-    match error {
-        ReceiptUploadError::MissingFile => {
-            (StatusCode::BAD_REQUEST, "Choose a PDF file").into_response()
-        }
-        ReceiptUploadError::TooLarge => (
-            StatusCode::BAD_REQUEST,
-            "The PDF file must be 10 MB or smaller",
-        )
-            .into_response(),
-    }
 }
 
 fn pdf_response(name: String, bytes: Vec<u8>) -> Response {

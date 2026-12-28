@@ -2,15 +2,14 @@ use super::api::{
     finance_expense_form, finance_private_expense, finance_save_expense,
     finance_save_private_expense,
 };
-use super::detail::{FinanceField, PRIVATE_HOME};
+use super::detail::{EXPENSE_SHELL, FinanceField, PRIVATE_HOME};
 use super::form::{
-    ExpenseErrorAt, FinanceFormActions, FinanceFormLoad, FinanceIdPage, FormStatus,
-    client_expense_errors, expense_error_at, field_error_is, field_error_signal,
-    form_error_callbacks, invalid_attr, spawn_finance_save, use_form_alive,
+    FinanceFormActions, FinanceFormLoad, FinanceIdPage, FormStatus, field_error_is,
+    field_error_signal, form_error_callbacks, invalid_attr, spawn_finance_save, use_form_alive,
 };
 use super::money::{input_amount, parse_money, today};
-use super::receipt::{ExpenseReceiptPanel, upload_pending_receipt};
-use crate::models::{ExpenseDraft, ExpenseFormData, Member, PrivateExpenseDraft};
+use super::receipt::{ExpenseReceiptPanel, upload_receipt};
+use crate::models::{ExpenseDraft, FinancePerson, Member, PrivateExpenseDraft};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
@@ -22,10 +21,9 @@ pub fn FinanceExpenseNewPage() -> impl IntoView {
         <super::FinanceGate>
             <ExpenseFormLoader
                 expense_id=None
+                private=false
                 test_id="finance-expense-new"
                 title_key=Some("finance-add-expense")
-                back_href="/finance".to_string()
-                back_label_key="finance-back-to-overview"
             />
         </super::FinanceGate>
     }
@@ -37,10 +35,9 @@ pub fn FinanceExpenseEditPage() -> impl IntoView {
         <FinanceIdPage view=Callback::new(|id| view! {
             <ExpenseFormLoader
                 expense_id=Some(id)
+                private=false
                 test_id="finance-expense-edit"
                 title_key=None
-                back_href=format!("/finance/expense/{id}")
-                back_label_key="finance-back"
             />
         }.into_any())/>
     }
@@ -50,12 +47,11 @@ pub fn FinanceExpenseEditPage() -> impl IntoView {
 pub fn FinancePrivateNewPage() -> impl IntoView {
     view! {
         <super::FinanceGate>
-            <PrivateExpenseForm
+            <ExpenseFormLoader
                 expense_id=None
+                private=true
                 test_id="finance-private-new"
                 title_key=Some("finance-add-expense")
-                back_href=PRIVATE_HOME.to_string()
-                back_label_key="finance-back-to-private"
             />
         </super::FinanceGate>
     }
@@ -65,116 +61,101 @@ pub fn FinancePrivateNewPage() -> impl IntoView {
 pub fn FinancePrivateEditPage() -> impl IntoView {
     view! {
         <FinanceIdPage view=Callback::new(|id| view! {
-            <PrivateExpenseForm
+            <ExpenseFormLoader
                 expense_id=Some(id)
+                private=true
                 test_id="finance-private-edit"
                 title_key=None
-                back_href=format!("/finance/private/{id}")
-                back_label_key="finance-back"
             />
         }.into_any())/>
     }
 }
 
+#[derive(Clone, serde::Deserialize, serde::Serialize)]
+struct ExpenseFormSeed {
+    description: String,
+    amount_cents: Option<i64>,
+    spent_on: Option<String>,
+    paid_by: Option<Uuid>,
+    payer_locked: bool,
+    people: Vec<FinancePerson>,
+    receipt_name: Option<String>,
+}
+
 #[component]
 fn ExpenseFormLoader(
     expense_id: Option<Uuid>,
+    private: bool,
     test_id: &'static str,
     title_key: Option<&'static str>,
-    back_href: String,
-    #[prop(optional)] back_label_key: Option<&'static str>,
 ) -> impl IntoView {
     let data = Resource::new(
-        move || expense_id,
-        |expense_id| async move { finance_expense_form(expense_id).await },
+        move || (expense_id, private),
+        |(expense_id, private)| async move { load_expense_form(expense_id, private).await },
     );
+    let back_href = expense_form_href(expense_id, private);
+    let back_label_key = match expense_id {
+        Some(_) => "finance-back",
+        None if private => "finance-back-to-private",
+        None => "finance-back-to-overview",
+    };
     view! {
         <FinanceFormLoad
             data
             test_id
             title_key
-            back_href
-            back_label_key=back_label_key.unwrap_or("finance-back")
-            expense=true
-            view=Callback::new(move |data| view! {
-                <ExpenseForm data/>
+            back_href=back_href.clone()
+            back_label_key
+            shell_class=EXPENSE_SHELL
+            view=Callback::new(move |seed: ExpenseFormSeed| view! {
+                <SharedExpenseForm expense_id private seed cancel_href=back_href.clone()/>
             }.into_any())
         />
     }
 }
 
-#[component]
-fn ExpenseForm(data: ExpenseFormData) -> impl IntoView {
-    let member = expect_context::<Resource<Option<Member>>>();
-    let expense_id = data.expense.as_ref().map(|item| item.id);
-    let paid_by = RwSignal::new(
-        data.expense
-            .as_ref()
-            .map(|item| item.paid_by)
-            .or_else(|| member.get_untracked().flatten().map(|member| member.id))
-            .unwrap_or_default(),
-    );
-    let payer_locked = data
-        .expense
-        .as_ref()
-        .is_some_and(|item| item.repaid_cents > 0);
-    let people = data.people;
-    view! {
-        <SharedExpenseForm
-            expense_id
-            private=false
-            description=data.expense.as_ref().map(|item| item.description.clone()).unwrap_or_default()
-            amount_cents=data.expense.as_ref().map(|item| item.amount_cents)
-            spent_on=data.expense.as_ref().map(|item| item.spent_on.to_string())
-            paid_by
-            payer_locked
-            people
-            cancel_href=expense_id.map(|id| format!("/finance/expense/{id}")).unwrap_or_else(|| "/finance".to_string())
-            receipt_name=data.expense.as_ref().and_then(|item| item.receipt_name.clone())
-        />
-    }
-}
-
-#[component]
-fn PrivateExpenseForm(
+async fn load_expense_form(
     expense_id: Option<Uuid>,
-    test_id: &'static str,
-    title_key: Option<&'static str>,
-    back_href: String,
-    #[prop(optional)] back_label_key: Option<&'static str>,
-) -> impl IntoView {
-    let data = Resource::new(
-        move || expense_id,
-        |expense_id| async move {
-            match expense_id {
-                Some(id) => finance_private_expense(id).await.map(Some),
-                None => Ok(None),
-            }
-        },
-    );
-    view! {
-        <FinanceFormLoad
-            data
-            test_id
-            title_key
-            back_href
-            back_label_key=back_label_key.unwrap_or("finance-back")
-            expense=true
-            view=Callback::new(move |detail: Option<crate::models::PrivateExpenseDetail>| view! {
-                <SharedExpenseForm
-                    expense_id
-                    private=true
-                    description=detail.as_ref().map(|item| item.description.clone()).unwrap_or_default()
-                    amount_cents=detail.as_ref().map(|item| item.amount_cents)
-                    spent_on=detail.as_ref().map(|item| item.spent_on.to_string())
-                    paid_by=RwSignal::new(Uuid::nil())
-                    payer_locked=false
-                    people=Vec::new()
-                    cancel_href=expense_id.map(|id| format!("/finance/private/{id}")).unwrap_or_else(|| PRIVATE_HOME.to_string())
-                    receipt_name=detail.as_ref().and_then(|item| item.receipt_name.clone())
-                />
-            }.into_any())
-        />
+    private: bool,
+) -> Result<ExpenseFormSeed, ServerFnError> {
+    let mut seed = ExpenseFormSeed {
+        description: String::new(),
+        amount_cents: None,
+        spent_on: None,
+        paid_by: None,
+        payer_locked: false,
+        people: Vec::new(),
+        receipt_name: None,
+    };
+    if private {
+        if let Some(id) = expense_id {
+            let detail = finance_private_expense(id).await?;
+            seed.description = detail.description;
+            seed.amount_cents = Some(detail.amount_cents);
+            seed.spent_on = Some(detail.spent_on.to_string());
+            seed.receipt_name = detail.receipt_name;
+        }
+    } else {
+        let data = finance_expense_form(expense_id).await?;
+        seed.people = data.people;
+        if let Some(expense) = data.expense {
+            seed.description = expense.description;
+            seed.amount_cents = Some(expense.amount_cents);
+            seed.spent_on = Some(expense.spent_on.to_string());
+            seed.paid_by = Some(expense.paid_by);
+            seed.payer_locked = expense.repaid_cents > 0;
+            seed.receipt_name = expense.receipt_name;
+        }
+    }
+    Ok(seed)
+}
+
+fn expense_form_href(expense_id: Option<Uuid>, private: bool) -> String {
+    match (expense_id, private) {
+        (Some(id), true) => format!("/finance/private/{id}"),
+        (Some(id), false) => format!("/finance/expense/{id}"),
+        (None, true) => PRIVATE_HOME.to_string(),
+        (None, false) => "/finance".to_string(),
     }
 }
 
@@ -182,18 +163,22 @@ fn PrivateExpenseForm(
 fn SharedExpenseForm(
     expense_id: Option<Uuid>,
     private: bool,
-    description: String,
-    amount_cents: Option<i64>,
-    spent_on: Option<String>,
-    paid_by: RwSignal<Uuid>,
-    payer_locked: bool,
-    people: Vec<crate::models::FinancePerson>,
+    seed: ExpenseFormSeed,
     cancel_href: String,
-    receipt_name: Option<String>,
 ) -> impl IntoView {
-    let description = RwSignal::new(description);
-    let amount = RwSignal::new(amount_cents.map(input_amount).unwrap_or_default());
-    let spent_on = RwSignal::new(spent_on.unwrap_or_else(|| today().to_string()));
+    let description = RwSignal::new(seed.description);
+    let amount = RwSignal::new(seed.amount_cents.map(input_amount).unwrap_or_default());
+    let spent_on = RwSignal::new(seed.spent_on.unwrap_or_else(|| today().to_string()));
+    let paid_by = RwSignal::new(seed.paid_by.unwrap_or_else(|| {
+        expect_context::<Resource<Option<Member>>>()
+            .get_untracked()
+            .flatten()
+            .map(|member| member.id)
+            .unwrap_or_default()
+    }));
+    let payer_locked = seed.payer_locked;
+    let people = seed.people;
+    let receipt_name = seed.receipt_name;
     let pending = RwSignal::new(false);
     let status = FormStatus::<ExpenseErrorAt>::new();
     let navigate = use_navigate();
@@ -230,13 +215,7 @@ fn SharedExpenseForm(
             status,
             pending,
             navigate.clone(),
-            move |id| {
-                if private {
-                    format!("/finance/private/{id}")
-                } else {
-                    format!("/finance/expense/{id}")
-                }
-            },
+            move |id| expense_form_href(Some(id), private),
             expense_error_at,
             move || async move {
                 let saved = if private {
@@ -258,7 +237,7 @@ fn SharedExpenseForm(
                     .await
                 }?;
                 if expense_id.is_none() {
-                    let _ = upload_pending_receipt(saved, private, receipt_input).await;
+                    let _ = upload_receipt(saved, private, receipt_input).await;
                 }
                 Ok(saved)
             },
@@ -266,7 +245,7 @@ fn SharedExpenseForm(
     };
 
     view! {
-        <form class="finance-form finance-expense-form" novalidate on:submit=save>
+        <form class="finance-form" novalidate on:submit=save>
             <fieldset class="finance-form-fields" disabled=move || pending.get()>
             <div class="finance-detail-header finance-edit-identity">
                 <FinanceField error=field_error_signal(status, ExpenseErrorAt::Description)>
@@ -356,5 +335,49 @@ fn SharedExpenseForm(
             </aside>
             </div>
         </form>
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum ExpenseErrorAt {
+    Description,
+    Date,
+    Amount,
+    PaidBy,
+    Form,
+}
+
+fn client_expense_errors(
+    description: &str,
+    spent_on: &str,
+    amount: &str,
+) -> Vec<(ExpenseErrorAt, String)> {
+    let mut errors = Vec::new();
+    if !crate::models::short_text_ok(description) {
+        errors.push((
+            ExpenseErrorAt::Description,
+            tr!("finance-error-description"),
+        ));
+    }
+    if spent_on.parse::<chrono::NaiveDate>().is_err() {
+        errors.push((ExpenseErrorAt::Date, tr!("finance-invalid-date")));
+    }
+    match parse_money(amount) {
+        Some(amount_cents) if amount_cents > 0 => {}
+        Some(_) => errors.push((ExpenseErrorAt::Amount, tr!("finance-error-amount-positive"))),
+        None => errors.push((ExpenseErrorAt::Amount, tr!("finance-invalid-amount"))),
+    }
+    errors
+}
+
+fn expense_error_at(message: &str) -> ExpenseErrorAt {
+    match message {
+        "Enter a description with 1 to 80 characters" => ExpenseErrorAt::Description,
+        "Enter an amount greater than zero"
+        | "The amount cannot be lower than the repayments already made" => ExpenseErrorAt::Amount,
+        "Choose who paid this expense" | "The payer cannot change after a repayment" => {
+            ExpenseErrorAt::PaidBy
+        }
+        _ => ExpenseErrorAt::Form,
     }
 }

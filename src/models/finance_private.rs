@@ -8,6 +8,7 @@ use super::finance_expense::{FinanceExpenseError, validate_amount, validate_desc
 use sqlx::PgPool;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ssr", derive(sqlx::FromRow))]
 pub struct PrivateExpenseRow {
     pub id: Uuid,
     pub description: String,
@@ -16,6 +17,7 @@ pub struct PrivateExpenseRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ssr", derive(sqlx::FromRow))]
 pub struct PrivateExpenseDetail {
     pub id: Uuid,
     pub description: String,
@@ -49,9 +51,9 @@ impl FinancePrivate {
         member_id: Uuid,
         year: i32,
     ) -> Result<PrivateOverview, FinanceExpenseError> {
-        let expenses = sqlx::query_as::<_, PrivateExpenseListRow>(
+        let expenses = sqlx::query_as::<_, PrivateExpenseRow>(
             r#"
-            SELECT id, description, spent_on, amount_cents
+            SELECT id, description, spent_on AS date, amount_cents
             FROM finance_private_expenses
             WHERE member_id = $1 AND EXTRACT(YEAR FROM spent_on)::INT = $2
             ORDER BY spent_on DESC, description
@@ -63,17 +65,9 @@ impl FinancePrivate {
         .await?;
         let total_cents = expenses.iter().map(|item| item.amount_cents).sum();
         Ok(PrivateOverview {
-            years: crate::models::finance_load::load_years(pool, year, member_id).await?,
+            years: crate::models::finance_gig::load_years(pool, year, member_id).await?,
             total_cents,
-            expenses: expenses
-                .into_iter()
-                .map(|item| PrivateExpenseRow {
-                    id: item.id,
-                    description: item.description,
-                    date: item.spent_on,
-                    amount_cents: item.amount_cents,
-                })
-                .collect(),
+            expenses,
         })
     }
 
@@ -82,7 +76,7 @@ impl FinancePrivate {
         member_id: Uuid,
         id: Uuid,
     ) -> Result<PrivateExpenseDetail, FinanceExpenseError> {
-        sqlx::query_as::<_, PrivateExpenseDetailRow>(
+        sqlx::query_as::<_, PrivateExpenseDetail>(
             r#"
             SELECT id, description, amount_cents, spent_on, receipt_name
             FROM finance_private_expenses
@@ -93,13 +87,6 @@ impl FinancePrivate {
         .bind(member_id)
         .fetch_optional(pool)
         .await?
-        .map(|row| PrivateExpenseDetail {
-            id: row.id,
-            description: row.description,
-            amount_cents: row.amount_cents,
-            spent_on: row.spent_on,
-            receipt_name: row.receipt_name,
-        })
         .ok_or(FinanceExpenseError::NotFound)
     }
 
@@ -164,28 +151,42 @@ impl FinancePrivate {
         if deleted.rows_affected() == 0 {
             return Err(FinanceExpenseError::NotFound);
         }
-        crate::models::finance_receipt::remove_private_receipt_file(id).await;
+        super::finance_expense::remove_receipt_file(id, true).await;
         Ok(())
     }
-}
 
-#[cfg(feature = "ssr")]
-#[derive(sqlx::FromRow)]
-struct PrivateExpenseListRow {
-    id: Uuid,
-    description: String,
-    spent_on: NaiveDate,
-    amount_cents: i64,
-}
+    pub async fn save_receipt(
+        pool: &PgPool,
+        member_id: Uuid,
+        expense_id: Uuid,
+        filename: &str,
+        bytes: &[u8],
+    ) -> Result<String, FinanceExpenseError> {
+        super::finance_expense::save_receipt_file(
+            pool,
+            expense_id,
+            filename,
+            bytes,
+            Some(member_id),
+        )
+        .await
+    }
 
-#[cfg(feature = "ssr")]
-#[derive(sqlx::FromRow)]
-struct PrivateExpenseDetailRow {
-    id: Uuid,
-    description: String,
-    amount_cents: i64,
-    spent_on: NaiveDate,
-    receipt_name: Option<String>,
+    pub async fn load_receipt(
+        pool: &PgPool,
+        member_id: Uuid,
+        expense_id: Uuid,
+    ) -> Result<(String, Vec<u8>), FinanceExpenseError> {
+        super::finance_expense::load_receipt_file(pool, expense_id, Some(member_id)).await
+    }
+
+    pub async fn delete_receipt(
+        pool: &PgPool,
+        member_id: Uuid,
+        expense_id: Uuid,
+    ) -> Result<(), FinanceExpenseError> {
+        super::finance_expense::delete_receipt_file(pool, expense_id, Some(member_id)).await
+    }
 }
 
 #[cfg(all(test, feature = "ssr"))]

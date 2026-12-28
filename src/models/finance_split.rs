@@ -8,13 +8,7 @@ pub struct SplitPerson {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SplitCost {
-    pub amount_cents: i64,
-    pub paid_by: Uuid,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SplitRepayment {
+pub struct SplitAmount {
     pub amount_cents: i64,
     pub paid_by: Uuid,
 }
@@ -35,8 +29,8 @@ pub fn split_gig(
     fee_cents: i64,
     partners: &[SplitPerson],
     members: &[SplitPerson],
-    costs: &[SplitCost],
-    repayments: &[SplitRepayment],
+    costs: &[SplitAmount],
+    repayments: &[SplitAmount],
 ) -> Result<Vec<PersonClaim>, &'static str> {
     if partners.is_empty() {
         return Err("A gig needs at least one GbR partner");
@@ -101,7 +95,7 @@ pub fn partner_pot_cents(
     fee_cents: i64,
     partners: &[SplitPerson],
     members: &[SplitPerson],
-    costs: &[SplitCost],
+    costs: &[SplitAmount],
 ) -> Result<i64, &'static str> {
     let cost_total = sum_amounts(costs.iter().map(|cost| cost.amount_cents))?;
     let claims = split_gig(fee_cents, partners, members, costs, &[])?;
@@ -116,7 +110,7 @@ pub fn partner_pot_cents(
         .ok_or("The fee is too large")
 }
 
-pub(crate) fn split_evenly(total: i64, count: usize) -> Vec<i64> {
+fn split_evenly(total: i64, count: usize) -> Vec<i64> {
     if count == 0 {
         return Vec::new();
     }
@@ -128,7 +122,7 @@ pub(crate) fn split_evenly(total: i64, count: usize) -> Vec<i64> {
         .collect()
 }
 
-pub(crate) fn sort_people(people: &mut [SplitPerson]) {
+fn sort_people(people: &mut [SplitPerson]) {
     people.sort_by(|left, right| {
         left.name
             .to_lowercase()
@@ -137,27 +131,12 @@ pub(crate) fn sort_people(people: &mut [SplitPerson]) {
     });
 }
 
-#[cfg(feature = "ssr")]
-pub(crate) fn people_for(
-    participants: &[(Uuid, String, bool)],
-    partners: bool,
-) -> Vec<SplitPerson> {
-    participants
-        .iter()
-        .filter(|item| item.2 == partners)
-        .map(|item| SplitPerson {
-            id: item.0,
-            name: item.1.clone(),
-        })
-        .collect()
-}
-
 fn claim_for(
     person: &SplitPerson,
     share_cents: i64,
     repayment_share_cents: i64,
-    costs: &[SplitCost],
-    repayments: &[SplitRepayment],
+    costs: &[SplitAmount],
+    repayments: &[SplitAmount],
 ) -> PersonClaim {
     let reimbursement_cents = costs
         .iter()
@@ -228,16 +207,16 @@ mod tests {
             &[anna.clone(), ben.clone(), clara.clone(), david.clone()],
             std::slice::from_ref(&emil),
             &[
-                SplitCost {
+                SplitAmount {
                     amount_cents: 10_000,
                     paid_by: anna.id,
                 },
-                SplitCost {
+                SplitAmount {
                     amount_cents: 5_000,
                     paid_by: ben.id,
                 },
             ],
-            &[SplitRepayment {
+            &[SplitAmount {
                 amount_cents: 4_000,
                 paid_by: anna.id,
             }],
@@ -267,7 +246,7 @@ mod tests {
             10_000,
             std::slice::from_ref(&anna),
             std::slice::from_ref(&emil),
-            &[SplitCost {
+            &[SplitAmount {
                 amount_cents: 2_000,
                 paid_by: anna.id,
             }],
@@ -289,11 +268,11 @@ mod tests {
             std::slice::from_ref(&anna),
             &[],
             &[
-                SplitCost {
+                SplitAmount {
                     amount_cents: 1_000,
                     paid_by: outsider.id,
                 },
-                SplitCost {
+                SplitAmount {
                     amount_cents: 500,
                     paid_by: outsider.id,
                 },
@@ -331,7 +310,7 @@ mod tests {
             10_000,
             &[anna.clone(), ben.clone()],
             &[],
-            &[SplitCost {
+            &[SplitAmount {
                 amount_cents: 1_000,
                 paid_by: anna.id,
             }],
@@ -358,7 +337,7 @@ mod tests {
             100,
             &[anna.clone(), ben.clone()],
             &[],
-            &[SplitCost {
+            &[SplitAmount {
                 amount_cents: 300,
                 paid_by: anna.id,
             }],
@@ -378,11 +357,11 @@ mod tests {
             3_000,
             &[anna.clone(), ben.clone()],
             std::slice::from_ref(&emil),
-            &[SplitCost {
+            &[SplitAmount {
                 amount_cents: 2_000,
                 paid_by: anna.id,
             }],
-            &[SplitRepayment {
+            &[SplitAmount {
                 amount_cents: 500,
                 paid_by: anna.id,
             }],

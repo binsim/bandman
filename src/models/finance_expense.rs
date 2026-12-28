@@ -6,8 +6,11 @@ pub const MAX_RECEIPT_BYTES: usize = 10 * 1024 * 1024;
 
 #[cfg(feature = "ssr")]
 use sqlx::{PgPool, Postgres, Transaction};
+#[cfg(feature = "ssr")]
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ssr", derive(sqlx::FromRow))]
 pub struct ExpenseRepayment {
     pub gig_id: Uuid,
     pub gig_name: String,
@@ -71,12 +74,9 @@ impl FinanceExpense {
             Some(id) => Some(Self::get(pool, id).await?),
             None => None,
         };
-        let extra_ids = expense
-            .as_ref()
-            .map(|expense| vec![expense.paid_by])
-            .unwrap_or_default();
+        let extra_ids = expense.iter().map(|item| item.paid_by).collect::<Vec<_>>();
         Ok(ExpenseFormData {
-            people: crate::models::finance_load::load_people(pool, &extra_ids).await?,
+            people: crate::models::finance_gig::load_people(pool, &extra_ids).await?,
             expense,
         })
     }
@@ -98,7 +98,7 @@ impl FinanceExpense {
         .await?
         .ok_or(FinanceExpenseError::NotFound)?;
 
-        let repayments = sqlx::query_as::<_, RepaymentRow>(
+        let repayments = sqlx::query_as::<_, ExpenseRepayment>(
             r#"
             SELECT r.gig_id, g.name AS gig_name, g.played_on, r.amount_cents
             FROM finance_repayments r
@@ -120,15 +120,7 @@ impl FinanceExpense {
             paid_by_name: row.paid_by_name,
             repaid_cents: row.repaid_cents,
             receipt_name: row.receipt_name,
-            repayments: repayments
-                .into_iter()
-                .map(|item| ExpenseRepayment {
-                    gig_id: item.gig_id,
-                    gig_name: item.gig_name,
-                    played_on: item.played_on,
-                    amount_cents: item.amount_cents,
-                })
-                .collect(),
+            repayments,
         })
     }
 
@@ -137,7 +129,6 @@ impl FinanceExpense {
         validate_amount(draft.amount_cents)?;
 
         let mut transaction = pool.begin().await?;
-        crate::models::finance_write::lock_books(&mut transaction).await?;
         ensure_payer(&mut transaction, draft.paid_by, draft.id).await?;
 
         let id = if let Some(id) = draft.id {
@@ -191,7 +182,6 @@ impl FinanceExpense {
 
     pub async fn delete(pool: &PgPool, id: Uuid) -> Result<(), FinanceExpenseError> {
         let mut transaction = pool.begin().await?;
-        crate::models::finance_write::lock_books(&mut transaction).await?;
         let current = lock_expense(&mut transaction, id).await?;
         if current.repaid_cents > 0 {
             return Err(FinanceExpenseError::HasRepayments);
@@ -201,20 +191,43 @@ impl FinanceExpense {
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
-        crate::models::finance_receipt::remove_receipt_file(id).await;
+        remove_receipt_file(id, false).await;
         Ok(())
+    }
+
+    pub async fn save_receipt(
+        pool: &PgPool,
+        expense_id: Uuid,
+        filename: &str,
+        bytes: &[u8],
+    ) -> Result<String, FinanceExpenseError> {
+        save_receipt_file(pool, expense_id, filename, bytes, None).await
+    }
+
+    pub async fn load_receipt(
+        pool: &PgPool,
+        expense_id: Uuid,
+    ) -> Result<(String, Vec<u8>), FinanceExpenseError> {
+        load_receipt_file(pool, expense_id, None).await
+    }
+
+    pub async fn delete_receipt(
+        pool: &PgPool,
+        expense_id: Uuid,
+    ) -> Result<(), FinanceExpenseError> {
+        delete_receipt_file(pool, expense_id, None).await
     }
 }
 
 #[cfg(feature = "ssr")]
-pub(crate) fn validate_description(value: &str) -> Result<String, FinanceExpenseError> {
+pub(super) fn validate_description(value: &str) -> Result<String, FinanceExpenseError> {
     super::member::trimmed_short_text(value).ok_or(FinanceExpenseError::Invalid(
         "Enter a description with 1 to 80 characters",
     ))
 }
 
 #[cfg(feature = "ssr")]
-pub(crate) fn validate_amount(amount_cents: i64) -> Result<(), FinanceExpenseError> {
+pub(super) fn validate_amount(amount_cents: i64) -> Result<(), FinanceExpenseError> {
     if amount_cents <= 0 {
         Err(FinanceExpenseError::Invalid(
             "Enter an amount greater than zero",
@@ -286,15 +299,6 @@ struct ExpenseRow {
     paid_by_name: String,
     repaid_cents: i64,
     receipt_name: Option<String>,
-}
-
-#[cfg(feature = "ssr")]
-#[derive(sqlx::FromRow)]
-struct RepaymentRow {
-    gig_id: Uuid,
-    gig_name: String,
-    played_on: NaiveDate,
-    amount_cents: i64,
 }
 
 #[cfg(feature = "ssr")]
@@ -426,4 +430,258 @@ mod tests {
             Err(FinanceExpenseError::Invalid(_))
         ));
     }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn receipts_are_stored_replaced_and_removed_with_the_expense(pool: PgPool) {
+        let payer = Member::create(&pool, "Anna", MemberRole::Participant)
+            .await
+            .unwrap();
+        let id = FinanceExpense::save(
+            &pool,
+            &ExpenseDraft {
+                id: None,
+                description: "Proberaum".into(),
+                amount_cents: 12_000,
+                spent_on: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+                paid_by: payer.id,
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(matches!(
+            FinanceExpense::save_receipt(&pool, id, "notes.txt", b"not a pdf").await,
+            Err(FinanceExpenseError::Invalid(_))
+        ));
+
+        let name = FinanceExpense::save_receipt(&pool, id, "Miete.pdf", b"%PDF-1.4 receipt")
+            .await
+            .unwrap();
+        assert_eq!(name, "Miete.pdf");
+        let detail = FinanceExpense::get(&pool, id).await.unwrap();
+        assert_eq!(detail.receipt_name.as_deref(), Some("Miete.pdf"));
+        let (loaded_name, bytes) = FinanceExpense::load_receipt(&pool, id).await.unwrap();
+        assert_eq!(loaded_name, "Miete.pdf");
+        assert_eq!(bytes, b"%PDF-1.4 receipt");
+
+        FinanceExpense::save_receipt(&pool, id, "Neu.pdf", b"%PDF-1.7 next")
+            .await
+            .unwrap();
+        let (_, bytes) = FinanceExpense::load_receipt(&pool, id).await.unwrap();
+        assert_eq!(bytes, b"%PDF-1.7 next");
+
+        FinanceExpense::delete_receipt(&pool, id).await.unwrap();
+        assert!(
+            FinanceExpense::get(&pool, id)
+                .await
+                .unwrap()
+                .receipt_name
+                .is_none()
+        );
+        assert!(FinanceExpense::load_receipt(&pool, id).await.is_err());
+
+        FinanceExpense::save_receipt(&pool, id, "Miete.pdf", b"%PDF-1.4 receipt")
+            .await
+            .unwrap();
+        FinanceExpense::delete(&pool, id).await.unwrap();
+        assert!(!receipt_path_for(id, false).exists());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn private_receipts_stay_with_their_owner(pool: PgPool) {
+        let owner = Member::create(&pool, "Anna", MemberRole::Participant)
+            .await
+            .unwrap();
+        let other = Member::create(&pool, "Ben", MemberRole::Admin)
+            .await
+            .unwrap();
+        let id = crate::models::FinancePrivate::save(
+            &pool,
+            owner.id,
+            &crate::models::PrivateExpenseDraft {
+                id: None,
+                description: "Saiten".into(),
+                amount_cents: 2_500,
+                spent_on: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+
+        crate::models::FinancePrivate::save_receipt(
+            &pool,
+            owner.id,
+            id,
+            "Saiten.pdf",
+            b"%PDF-1.4 private",
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            crate::models::FinancePrivate::load_receipt(&pool, other.id, id).await,
+            Err(FinanceExpenseError::NotFound)
+        ));
+        assert!(matches!(
+            crate::models::FinancePrivate::save_receipt(
+                &pool,
+                other.id,
+                id,
+                "Fremd.pdf",
+                b"%PDF-1.4 other"
+            )
+            .await,
+            Err(FinanceExpenseError::NotFound)
+        ));
+        let (name, bytes) = crate::models::FinancePrivate::load_receipt(&pool, owner.id, id)
+            .await
+            .unwrap();
+        assert_eq!(name, "Saiten.pdf");
+        assert_eq!(bytes, b"%PDF-1.4 private");
+
+        crate::models::FinancePrivate::delete(&pool, owner.id, id)
+            .await
+            .unwrap();
+        assert!(!receipt_path_for(id, true).exists());
+    }
+}
+
+#[cfg(feature = "ssr")]
+fn validate_receipt(filename: &str, bytes: &[u8]) -> Result<String, FinanceExpenseError> {
+    if bytes.len() > MAX_RECEIPT_BYTES {
+        return Err(FinanceExpenseError::Invalid(
+            "The PDF file must be 10 MB or smaller",
+        ));
+    }
+    if !bytes.starts_with(b"%PDF") {
+        return Err(FinanceExpenseError::Invalid("Choose a PDF file"));
+    }
+    let name = filename
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(filename)
+        .trim();
+    let name = if name.is_empty() { "receipt.pdf" } else { name };
+    let name = if name.to_ascii_lowercase().ends_with(".pdf") {
+        name.to_string()
+    } else {
+        format!("{name}.pdf")
+    };
+    if name.chars().count() > 80 || name.chars().any(char::is_control) {
+        return Err(FinanceExpenseError::Invalid("Choose a PDF file"));
+    }
+    Ok(name)
+}
+
+#[cfg(feature = "ssr")]
+pub(super) async fn save_receipt_file(
+    pool: &PgPool,
+    expense_id: Uuid,
+    filename: &str,
+    bytes: &[u8],
+    member_id: Option<Uuid>,
+) -> Result<String, FinanceExpenseError> {
+    let receipt_name = validate_receipt(filename, bytes)?;
+    load_receipt_name(pool, expense_id, member_id).await?;
+    let path = receipt_path_for(expense_id, member_id.is_some());
+    if let Some(parent) = path.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|error| FinanceExpenseError::Io(error.to_string()))?;
+    }
+    tokio::fs::write(&path, bytes)
+        .await
+        .map_err(|error| FinanceExpenseError::Io(error.to_string()))?;
+    set_receipt_name(pool, expense_id, member_id, Some(&receipt_name)).await?;
+    Ok(receipt_name)
+}
+
+#[cfg(feature = "ssr")]
+pub(super) async fn load_receipt_file(
+    pool: &PgPool,
+    expense_id: Uuid,
+    member_id: Option<Uuid>,
+) -> Result<(String, Vec<u8>), FinanceExpenseError> {
+    let Some(receipt_name) = load_receipt_name(pool, expense_id, member_id).await? else {
+        return Err(FinanceExpenseError::NotFound);
+    };
+    let bytes = tokio::fs::read(receipt_path_for(expense_id, member_id.is_some()))
+        .await
+        .map_err(|_| FinanceExpenseError::NotFound)?;
+    Ok((receipt_name, bytes))
+}
+
+#[cfg(feature = "ssr")]
+pub(super) async fn delete_receipt_file(
+    pool: &PgPool,
+    expense_id: Uuid,
+    member_id: Option<Uuid>,
+) -> Result<(), FinanceExpenseError> {
+    load_receipt_name(pool, expense_id, member_id).await?;
+    set_receipt_name(pool, expense_id, member_id, None).await?;
+    remove_receipt_file(expense_id, member_id.is_some()).await;
+    Ok(())
+}
+
+#[cfg(feature = "ssr")]
+fn receipt_path_for(expense_id: Uuid, private: bool) -> PathBuf {
+    let dir = if private {
+        "uploads/finance/private"
+    } else {
+        "uploads/finance"
+    };
+    PathBuf::from(dir).join(format!("{expense_id}.pdf"))
+}
+
+#[cfg(feature = "ssr")]
+async fn load_receipt_name(
+    pool: &PgPool,
+    expense_id: Uuid,
+    member_id: Option<Uuid>,
+) -> Result<Option<String>, FinanceExpenseError> {
+    let receipt_name = if let Some(member_id) = member_id {
+        sqlx::query_scalar(
+            "SELECT receipt_name FROM finance_private_expenses WHERE id = $1 AND member_id = $2",
+        )
+        .bind(expense_id)
+        .bind(member_id)
+        .fetch_optional(pool)
+        .await?
+    } else {
+        sqlx::query_scalar("SELECT receipt_name FROM finance_expenses WHERE id = $1")
+            .bind(expense_id)
+            .fetch_optional(pool)
+            .await?
+    };
+    receipt_name.ok_or(FinanceExpenseError::NotFound)
+}
+
+#[cfg(feature = "ssr")]
+async fn set_receipt_name(
+    pool: &PgPool,
+    expense_id: Uuid,
+    member_id: Option<Uuid>,
+    receipt_name: Option<&str>,
+) -> Result<(), FinanceExpenseError> {
+    if let Some(member_id) = member_id {
+        sqlx::query(
+            "UPDATE finance_private_expenses SET receipt_name = $1 WHERE id = $2 AND member_id = $3",
+        )
+        .bind(receipt_name)
+        .bind(expense_id)
+        .bind(member_id)
+        .execute(pool)
+        .await?;
+    } else {
+        sqlx::query("UPDATE finance_expenses SET receipt_name = $1 WHERE id = $2")
+            .bind(receipt_name)
+            .bind(expense_id)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "ssr")]
+pub(super) async fn remove_receipt_file(expense_id: Uuid, private: bool) {
+    let _ = tokio::fs::remove_file(receipt_path_for(expense_id, private)).await;
 }

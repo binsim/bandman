@@ -11,14 +11,14 @@ pub fn ExpenseReceiptPanel(
     #[prop(optional)] input_ref: Option<NodeRef<leptos::html::Input>>,
 ) -> impl IntoView {
     let receipt_name = RwSignal::new(initial_name);
-    let receipt_input = input_ref.unwrap_or_else(NodeRef::new);
+    let receipt_input = input_ref.unwrap_or_default();
     let pending = RwSignal::new(false);
     let confirming = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
 
     let upload = move |_| {
         error.set(None);
-        if expense_id.is_none() {
+        let Some(expense_id) = expense_id else {
             match selected_receipt_file(receipt_input) {
                 Some(file) if receipt_too_large(&file) => {
                     clear_receipt_input(receipt_input);
@@ -31,16 +31,13 @@ pub fn ExpenseReceiptPanel(
                 None => receipt_name.set(None),
             }
             return;
-        }
-        let Some(expense_id) = expense_id else {
-            return;
         };
         pending.set(true);
         leptos::task::spawn_local(async move {
             match upload_receipt(expense_id, private, receipt_input).await {
                 Ok(()) => {
-                    if let Some(name) = selected_receipt_name(receipt_input) {
-                        receipt_name.set(Some(name));
+                    if let Some(file) = selected_receipt_file(receipt_input) {
+                        receipt_name.set(Some(file_name(&file)));
                     }
                 }
                 Err(message) => error.set(Some(localize_finance_error(&message))),
@@ -51,13 +48,10 @@ pub fn ExpenseReceiptPanel(
     };
 
     let remove = Callback::new(move |_| {
-        if expense_id.is_none() {
+        let Some(expense_id) = expense_id else {
             clear_receipt_input(receipt_input);
             receipt_name.set(None);
             confirming.set(false);
-            return;
-        }
-        let Some(expense_id) = expense_id else {
             return;
         };
         pending.set(true);
@@ -122,30 +116,21 @@ pub fn ExpenseReceiptPanel(
                 </button>
             </Show>
         </section>
-        <crate::components::confirm_dialog::ConfirmDeleteDialog
-            open=confirming
-            pending
-            title=Signal::derive(move || tr!("finance-receipt-remove-title"))
-            message=Signal::derive(move || tr!("finance-receipt-remove-confirm"))
-            confirm_label=Signal::derive(move || tr!("finance-receipt-remove"))
-            error=Signal::derive(move || error.get())
-            on_confirm=remove
-            dialog_test_id="finance-receipt-delete-dialog"
-            confirm_test_id="finance-confirm-receipt-delete"
-            cancel_test_id="finance-cancel-receipt-delete"
-        />
+        {expense_id.is_some().then(|| view! {
+            <crate::components::confirm_dialog::ConfirmDeleteDialog
+                open=confirming
+                pending
+                title=Signal::derive(move || tr!("finance-receipt-remove-title"))
+                message=Signal::derive(move || tr!("finance-receipt-remove-confirm"))
+                confirm_label=Signal::derive(move || tr!("finance-receipt-remove"))
+                error=Signal::derive(move || error.get())
+                on_confirm=remove
+                dialog_test_id="finance-receipt-delete-dialog"
+                confirm_test_id="finance-confirm-receipt-delete"
+                cancel_test_id="finance-cancel-receipt-delete"
+            />
+        })}
     }
-}
-
-pub(super) async fn upload_pending_receipt(
-    expense_id: Uuid,
-    private: bool,
-    input: NodeRef<leptos::html::Input>,
-) -> Result<(), String> {
-    if selected_receipt_file(input).is_none() {
-        return Ok(());
-    }
-    upload_receipt(expense_id, private, input).await
 }
 
 fn receipt_href(expense_id: Uuid, private: bool) -> String {
@@ -154,10 +139,6 @@ fn receipt_href(expense_id: Uuid, private: bool) -> String {
     } else {
         format!("/api/finance/expense/{expense_id}/receipt")
     }
-}
-
-fn selected_receipt_name(input: NodeRef<leptos::html::Input>) -> Option<String> {
-    selected_receipt_file(input).map(|file| file_name(&file))
 }
 
 fn clear_receipt_input(input: NodeRef<leptos::html::Input>) {
@@ -207,14 +188,23 @@ fn receipt_too_large(file: &ReceiptFile) -> bool {
     false
 }
 
-async fn upload_receipt(
+pub(super) async fn upload_receipt(
     expense_id: Uuid,
     private: bool,
     input: NodeRef<leptos::html::Input>,
 ) -> Result<(), String> {
     #[cfg(feature = "hydrate")]
     {
-        hydrate_upload(expense_id, private, input).await
+        let Some(file) = selected_receipt_file(input) else {
+            return Ok(());
+        };
+        if receipt_too_large(&file) {
+            return Err("The PDF file must be 10 MB or smaller".into());
+        }
+        let form = web_sys::FormData::new().map_err(|_| "Choose a PDF file".to_string())?;
+        form.append_with_blob_and_filename("file", &file, &file.name())
+            .map_err(|_| "Choose a PDF file".to_string())?;
+        send_receipt_request("POST", expense_id, private, Some(form)).await
     }
     #[cfg(not(feature = "hydrate"))]
     {
@@ -226,36 +216,13 @@ async fn upload_receipt(
 async fn delete_receipt(expense_id: Uuid, private: bool) -> Result<(), String> {
     #[cfg(feature = "hydrate")]
     {
-        hydrate_delete(expense_id, private).await
+        send_receipt_request("DELETE", expense_id, private, None).await
     }
     #[cfg(not(feature = "hydrate"))]
     {
         let _ = (expense_id, private);
         Ok(())
     }
-}
-
-#[cfg(feature = "hydrate")]
-async fn hydrate_upload(
-    expense_id: Uuid,
-    private: bool,
-    input: NodeRef<leptos::html::Input>,
-) -> Result<(), String> {
-    let Some(file) = selected_receipt_file(input) else {
-        return Ok(());
-    };
-    if receipt_too_large(&file) {
-        return Err("The PDF file must be 10 MB or smaller".into());
-    }
-    let form = web_sys::FormData::new().map_err(|_| "Choose a PDF file".to_string())?;
-    form.append_with_blob_and_filename("file", &file, &file.name())
-        .map_err(|_| "Choose a PDF file".to_string())?;
-    send_receipt_request("POST", expense_id, private, Some(form)).await
-}
-
-#[cfg(feature = "hydrate")]
-async fn hydrate_delete(expense_id: Uuid, private: bool) -> Result<(), String> {
-    send_receipt_request("DELETE", expense_id, private, None).await
 }
 
 #[cfg(feature = "hydrate")]

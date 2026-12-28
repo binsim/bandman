@@ -1,13 +1,12 @@
 use super::api::{finance_gig_form, finance_save_gig};
-use super::detail::FinanceField;
+use super::detail::{FinanceField, GIG_SHELL};
 use super::form::{
     FinanceFormActions, FinanceFormLoad, FinanceIdPage, FormStatus, field_error_is,
-    field_error_signal, field_visible, form_error_callbacks, invalid_attr, spawn_finance_save,
-    use_form_alive,
+    field_error_signal, form_error_callbacks, invalid_attr, spawn_finance_save, use_form_alive,
 };
 use super::money::{input_amount, parse_money, today};
 use crate::components::icons::TrashIcon;
-use crate::models::finance_split::{SplitCost, SplitPerson, partner_pot_cents};
+use crate::models::finance_split::{SplitAmount, SplitPerson, partner_pot_cents};
 use crate::models::{
     FinancePerson, GigCostDraft, GigDraft, GigFormData, GigRepaymentDraft, Member, MemberRole,
     OpenExpense, short_text_ok,
@@ -18,7 +17,7 @@ use leptos_router::hooks::use_navigate;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum GigErrorAt {
+enum GigErrorAt {
     Name,
     Date,
     Fee,
@@ -30,9 +29,6 @@ pub(super) enum GigErrorAt {
     Form,
 }
 
-pub(super) type GigFormErrors = Vec<(GigErrorAt, String)>;
-pub(super) type GigFormStatus = FormStatus<GigErrorAt>;
-
 #[component]
 pub fn FinanceGigNewPage() -> impl IntoView {
     view! {
@@ -41,8 +37,6 @@ pub fn FinanceGigNewPage() -> impl IntoView {
                 gig_id=None
                 test_id="finance-gig-new"
                 title_key=Some("finance-add-gig")
-                back_href="/finance".to_string()
-                back_label_key="finance-back-to-overview"
             />
         </super::FinanceGate>
     }
@@ -56,84 +50,72 @@ pub fn FinanceGigEditPage() -> impl IntoView {
                 gig_id=Some(id)
                 test_id="finance-gig-edit"
                 title_key=None
-                back_href=format!("/finance/gig/{id}")
-                back_label_key="finance-back"
             />
         }.into_any())/>
     }
 }
 
 #[component]
-pub(super) fn GigFormLoader(
+fn GigFormLoader(
     gig_id: Option<Uuid>,
     test_id: &'static str,
     title_key: Option<&'static str>,
-    back_href: String,
-    #[prop(optional)] back_label_key: Option<&'static str>,
 ) -> impl IntoView {
     let data = Resource::new(
         move || gig_id,
         |gig_id| async move { finance_gig_form(gig_id).await },
     );
+    let (back_href, back_label_key) = match gig_id {
+        Some(id) => (format!("/finance/gig/{id}"), "finance-back"),
+        None => ("/finance".to_string(), "finance-back-to-overview"),
+    };
     view! {
         <FinanceFormLoad
             data
             test_id
             title_key
-            back_href
-            back_label_key=back_label_key.unwrap_or("finance-back")
-            gig=true
-            view=Callback::new(|data| view! { <GigForm data/> }.into_any())
+            back_href=back_href.clone()
+            back_label_key
+            shell_class=GIG_SHELL
+            view=Callback::new(move |data| view! { <GigForm data cancel_href=back_href.clone()/> }.into_any())
         />
     }
 }
 
 #[component]
-fn GigForm(data: GigFormData) -> impl IntoView {
-    let gig_id = data.gig.as_ref().map(|gig| gig.id);
-    let name = RwSignal::new(
-        data.gig
-            .as_ref()
-            .map(|gig| gig.name.clone())
-            .unwrap_or_default(),
-    );
+fn GigForm(data: GigFormData, cancel_href: String) -> impl IntoView {
+    let gig = data.gig.as_ref();
+    let gig_id = gig.map(|gig| gig.id);
+    let name = RwSignal::new(gig.map(|gig| gig.name.clone()).unwrap_or_default());
     let played_on = RwSignal::new(
-        data.gig
-            .as_ref()
-            .map(|gig| gig.played_on.to_string())
+        gig.map(|gig| gig.played_on.to_string())
             .unwrap_or_else(|| today().to_string()),
     );
     let fee = RwSignal::new(
-        data.gig
-            .as_ref()
-            .and_then(|gig| gig.fee_cents.map(input_amount))
+        gig.and_then(|gig| gig.fee_cents.map(input_amount))
             .unwrap_or_default(),
     );
-    let next_key = RwSignal::new(data.gig.as_ref().map(|gig| gig.costs.len()).unwrap_or(0));
+    let next_key = RwSignal::new(gig.map(|gig| gig.costs.len()).unwrap_or(0));
     let costs = RwSignal::new(
-        data.gig
-            .as_ref()
-            .map(|gig| {
-                gig.costs
-                    .iter()
-                    .enumerate()
-                    .map(|(index, cost)| CostRow {
-                        key: index,
-                        description: cost.description.clone(),
-                        amount: input_amount(cost.amount_cents),
-                        paid_by: cost.paid_by.to_string(),
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default(),
+        gig.map(|gig| {
+            gig.costs
+                .iter()
+                .enumerate()
+                .map(|(index, cost)| CostRow {
+                    key: index,
+                    description: cost.description.clone(),
+                    amount: input_amount(cost.amount_cents),
+                    paid_by: cost.paid_by.to_string(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default(),
     );
     let repayments = RwSignal::new(
         data.open_expenses
             .iter()
             .map(|expense| {
-                let amount = data
-                    .gig
-                    .as_ref()
+                let amount = gig
                     .and_then(|gig| {
                         gig.repayments
                             .iter()
@@ -151,11 +133,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
         .filter(|person| person.role == MemberRole::Member)
         .cloned()
         .collect::<Vec<_>>();
-    let snapshot_member_ids = data
-        .gig
-        .as_ref()
-        .map(|gig| gig.member_ids.clone())
-        .unwrap_or_default();
+    let snapshot_member_ids = gig.map(|gig| gig.member_ids.clone()).unwrap_or_default();
     let current_member_ids = members
         .iter()
         .filter(|person| person.active && !data.partner_ids.contains(&person.id))
@@ -165,7 +143,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
     let snapshot_member_ids = StoredValue::new(snapshot_member_ids);
     let current_member_ids = StoredValue::new(current_member_ids);
     let pending = RwSignal::new(false);
-    let status = GigFormStatus::new();
+    let status = FormStatus::<GigErrorAt>::new();
     let cost_people = data.people.clone();
     let default_paid_by = expect_context::<Resource<Option<Member>>>()
         .get_untracked()
@@ -200,12 +178,12 @@ fn GigForm(data: GigFormData) -> impl IntoView {
         open_amounts,
     };
     let (refresh_client_errors, mark) =
-        form_error_callbacks(status, alive, move || gig_client_errors(inputs));
+        form_error_callbacks(status, alive, move || client_gig_errors(inputs));
 
     let save = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
         status.submitted.set(true);
-        let client_errors = gig_client_errors(inputs);
+        let client_errors = client_gig_errors(inputs);
         if !client_errors.is_empty() {
             status.errors.set(client_errors);
             status.server_errors.set(Vec::new());
@@ -303,7 +281,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
             </fieldset>
             <FinanceFormActions
                 pending
-                cancel_href=gig_id.map(|id| format!("/finance/gig/{id}")).unwrap_or_else(|| "/finance".to_string())
+                cancel_href
                 save_test_id="finance-save-gig"
                 error=field_error_signal(status, GigErrorAt::Form)
             />
@@ -322,40 +300,18 @@ struct GigFormInputs {
     members_share: RwSignal<bool>,
     snapshot_member_ids: StoredValue<Vec<Uuid>>,
     current_member_ids: StoredValue<Vec<Uuid>>,
-    people: StoredValue<Vec<crate::models::FinancePerson>>,
+    people: StoredValue<Vec<FinancePerson>>,
     partner_ids: StoredValue<Vec<Uuid>>,
     open_amounts: StoredValue<Vec<(Uuid, i64)>>,
 }
 
-fn gig_client_errors(inputs: GigFormInputs) -> Vec<(GigErrorAt, String)> {
-    inputs.open_amounts.with_value(|open_amounts| {
-        inputs.people.with_value(|people| {
-            inputs.partner_ids.with_value(|partner_ids| {
-                let member_ids = share_member_ids(
-                    inputs.members_share.get_untracked(),
-                    inputs.snapshot_member_ids,
-                    inputs.current_member_ids,
-                );
-                client_gig_errors(
-                    &inputs.name.get_untracked(),
-                    &inputs.played_on.get_untracked(),
-                    &inputs.fee.get_untracked(),
-                    &inputs.costs.get_untracked(),
-                    &inputs.repayments.get_untracked(),
-                    open_amounts,
-                    GigShareCheck {
-                        member_ids: &member_ids,
-                        people,
-                        partner_ids,
-                    },
-                )
-            })
-        })
-    })
-}
-
 fn gig_draft(inputs: GigFormInputs) -> Option<GigDraft> {
-    let fee_cents = parse_optional_money(&inputs.fee.get_untracked());
+    let fee = inputs.fee.get_untracked();
+    let fee_cents = if fee.trim().is_empty() {
+        None
+    } else {
+        parse_money(&fee)
+    };
     let played_on = inputs.played_on.get_untracked().parse().ok()?;
     let mut cost_drafts = Vec::new();
     for cost in inputs.costs.get_untracked() {
@@ -390,14 +346,6 @@ fn gig_draft(inputs: GigFormInputs) -> Option<GigDraft> {
     })
 }
 
-fn parse_optional_money(value: &str) -> Option<i64> {
-    if value.trim().is_empty() {
-        None
-    } else {
-        parse_money(value)
-    }
-}
-
 fn share_member_ids(
     members_share: bool,
     snapshot_member_ids: StoredValue<Vec<Uuid>>,
@@ -417,15 +365,15 @@ fn share_member_ids(
 }
 
 #[derive(Clone)]
-pub(super) struct CostRow {
-    pub key: usize,
-    pub description: String,
-    pub amount: String,
-    pub paid_by: String,
+struct CostRow {
+    key: usize,
+    description: String,
+    amount: String,
+    paid_by: String,
 }
 
 fn repayment_invalid(
-    status: GigFormStatus,
+    status: FormStatus<GigErrorAt>,
     repayments: RwSignal<Vec<(Uuid, String)>>,
     expense_id: Uuid,
 ) -> bool {
@@ -440,13 +388,11 @@ fn repayment_invalid(
 }
 
 fn repayment_error(
-    status: GigFormStatus,
+    status: FormStatus<GigErrorAt>,
     repayments: RwSignal<Vec<(Uuid, String)>>,
     expense_id: Uuid,
 ) -> Option<String> {
-    if field_visible(status, GigErrorAt::Repayment(expense_id))
-        && let Some(message) = field_error_signal(status, GigErrorAt::Repayment(expense_id)).get()
-    {
+    if let Some(message) = field_error_signal(status, GigErrorAt::Repayment(expense_id)).get() {
         return Some(message);
     }
     if status.submitted.get()
@@ -463,7 +409,7 @@ fn repayment_error(
 }
 
 #[component]
-pub(super) fn GigMemberShare(
+fn GigMemberShare(
     members_share: RwSignal<bool>,
     refresh_client_errors: Callback<()>,
 ) -> impl IntoView {
@@ -487,10 +433,10 @@ pub(super) fn GigMemberShare(
 }
 
 #[component]
-pub(super) fn GigRepaymentFields(
+fn GigRepaymentFields(
     expenses: Vec<OpenExpense>,
     repayments: RwSignal<Vec<(Uuid, String)>>,
-    status: GigFormStatus,
+    status: FormStatus<GigErrorAt>,
     mark: Callback<GigErrorAt>,
 ) -> impl IntoView {
     view! {
@@ -524,12 +470,12 @@ pub(super) fn GigRepaymentFields(
 }
 
 #[component]
-pub(super) fn GigCostFields(
+fn GigCostFields(
     costs: RwSignal<Vec<CostRow>>,
     next_key: RwSignal<usize>,
     people: Vec<FinancePerson>,
     default_paid_by: String,
-    status: GigFormStatus,
+    status: FormStatus<GigErrorAt>,
     mark: Callback<GigErrorAt>,
     refresh_client_errors: Callback<()>,
 ) -> impl IntoView {
@@ -628,7 +574,7 @@ pub(super) fn GigCostFields(
     }
 }
 
-fn cost_invalid(status: GigFormStatus, at: GigErrorAt) -> bool {
+fn cost_invalid(status: FormStatus<GigErrorAt>, at: GigErrorAt) -> bool {
     field_error_is(status, at)
         || (status.submitted.get() && field_error_is(status, GigErrorAt::Costs))
 }
@@ -658,23 +604,22 @@ fn set_repayment(repayments: RwSignal<Vec<(Uuid, String)>>, expense_id: Uuid, am
     });
 }
 
-pub(super) struct GigShareCheck<'a> {
-    pub member_ids: &'a [Uuid],
-    pub people: &'a [FinancePerson],
-    pub partner_ids: &'a [Uuid],
-}
-
-pub(super) fn client_gig_errors(
-    name: &str,
-    played_on: &str,
-    fee: &str,
-    costs: &[CostRow],
-    repayments: &[(Uuid, String)],
-    open_amounts: &[(Uuid, i64)],
-    share: GigShareCheck<'_>,
-) -> GigFormErrors {
-    let mut errors = GigFormErrors::new();
-    if !short_text_ok(name) {
+fn client_gig_errors(inputs: GigFormInputs) -> Vec<(GigErrorAt, String)> {
+    let name = inputs.name.get_untracked();
+    let played_on = inputs.played_on.get_untracked();
+    let fee = inputs.fee.get_untracked();
+    let costs = inputs.costs.get_untracked();
+    let repayments = inputs.repayments.get_untracked();
+    let open_amounts = inputs.open_amounts.get_value();
+    let people = inputs.people.get_value();
+    let partner_ids = inputs.partner_ids.get_value();
+    let member_ids = share_member_ids(
+        inputs.members_share.get_untracked(),
+        inputs.snapshot_member_ids,
+        inputs.current_member_ids,
+    );
+    let mut errors = Vec::new();
+    if !short_text_ok(&name) {
         errors.push((GigErrorAt::Name, tr!("finance-error-name")));
     }
     if played_on.parse::<chrono::NaiveDate>().is_err() {
@@ -683,7 +628,7 @@ pub(super) fn client_gig_errors(
     let fee_cents = if fee.trim().is_empty() {
         None
     } else {
-        match parse_money(fee) {
+        match parse_money(&fee) {
             Some(fee_cents) if fee_cents < 0 => {
                 errors.push((GigErrorAt::Fee, tr!("finance-error-fee-negative")));
                 None
@@ -696,7 +641,7 @@ pub(super) fn client_gig_errors(
         }
     };
     let mut costs_valid = true;
-    for cost in costs {
+    for cost in &costs {
         if !short_text_ok(&cost.description) {
             errors.push((
                 GigErrorAt::CostDescription(cost.key),
@@ -728,7 +673,7 @@ pub(super) fn client_gig_errors(
     }
     let mut repayment_total = 0_i64;
     let mut filled_repayments = Vec::new();
-    for (expense_id, amount) in repayments {
+    for (expense_id, amount) in &repayments {
         if amount.trim().is_empty() {
             continue;
         }
@@ -767,7 +712,7 @@ pub(super) fn client_gig_errors(
     if costs_valid
         && repayment_total > 0
         && fee_cents.is_some_and(|fee_cents| {
-            form_partner_pot_cents(fee_cents, costs, share)
+            form_partner_pot_cents(fee_cents, &costs, &member_ids, &people, &partner_ids)
                 .is_some_and(|partner_pot| repayment_total > partner_pot)
         })
     {
@@ -786,7 +731,7 @@ pub(super) fn client_gig_errors(
     errors
 }
 
-pub(super) fn gig_error_at(message: &str) -> GigErrorAt {
+fn gig_error_at(message: &str) -> GigErrorAt {
     match message {
         "Enter a name with 1 to 80 characters" => GigErrorAt::Name,
         "The fee cannot be negative" | "The fee is too large" => GigErrorAt::Fee,
@@ -806,15 +751,17 @@ pub(super) fn gig_error_at(message: &str) -> GigErrorAt {
 fn form_partner_pot_cents(
     fee_cents: i64,
     costs: &[CostRow],
-    share: GigShareCheck<'_>,
+    member_ids: &[Uuid],
+    people: &[FinancePerson],
+    partner_ids: &[Uuid],
 ) -> Option<i64> {
     partner_pot_cents(
         fee_cents,
-        &split_people(share.people, share.partner_ids),
-        &split_people(share.people, share.member_ids),
+        &split_people(people, partner_ids),
+        &split_people(people, member_ids),
         &costs
             .iter()
-            .map(|cost| SplitCost {
+            .map(|cost| SplitAmount {
                 amount_cents: parse_money(&cost.amount).unwrap_or(0),
                 paid_by: Uuid::parse_str(&cost.paid_by).unwrap_or(Uuid::nil()),
             })
