@@ -3,9 +3,10 @@ import {
   ADMIN_FILE,
   ADMIN_PASSWORD,
   ADMIN_USERNAME,
+  PARTICIPANT_FILE,
   cleanupTestMembers,
 } from "./helpers";
-import { cleanupFinanceTestData } from "./finance-fixtures";
+import { cleanupFinanceTestData } from "./finance/fixtures";
 import { cleanupWishlistTestData } from "./wishlist-fixtures";
 
 test("remove test users", async ({ browser }) => {
@@ -22,5 +23,12 @@ test("remove test users", async ({ browser }) => {
   await context.storageState({ path: ADMIN_FILE });
   await cleanupWishlistTestData(context.request);
   await cleanupFinanceTestData(context.request, undefined, { allYears: true });
+  const participant = await browser.newContext({
+    storageState: PARTICIPANT_FILE,
+  });
+  await cleanupFinanceTestData(participant.request, undefined, {
+    allYears: true,
+  });
+  await participant.close();
   await cleanupTestMembers(context.request);
 });

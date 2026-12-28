@@ -1,4 +1,5 @@
 use super::money::format_date;
+use crate::components::icons::{EditIcon, TrashIcon};
 use chrono::NaiveDate;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -13,12 +14,83 @@ fn gig_status_label(key: &str) -> String {
     }
 }
 
+pub fn finance_label(key: &str) -> String {
+    match key {
+        "finance-back-to-overview" => tr!("finance-back-to-overview"),
+        "finance-back-to-private" => tr!("finance-back-to-private"),
+        "finance-delete-gig-title" => tr!("finance-delete-gig-title"),
+        "finance-delete-expense-title" => tr!("finance-delete-expense-title"),
+        "finance-gigs" => tr!("finance-gigs"),
+        "finance-expenses" => tr!("finance-expenses"),
+        "finance-add-gig" => tr!("finance-add-gig"),
+        "finance-add-expense" => tr!("finance-add-expense"),
+        "finance-add-private" => tr!("finance-add-private"),
+        "finance-edit-gig" => tr!("finance-edit-gig"),
+        "finance-edit-expense" => tr!("finance-edit-expense"),
+        "finance-edit-private" => tr!("finance-edit-private"),
+        "finance-empty-gigs" => tr!("finance-empty-gigs"),
+        "finance-empty-expenses" => tr!("finance-empty-expenses"),
+        _ => tr!("finance-back"),
+    }
+}
+
+pub fn finance_missing(error: &ServerFnError) -> bool {
+    let message = finance_error_message(error.clone());
+    message.contains("not found") || message.contains("nicht gefunden")
+}
+
 pub fn finance_fetch_view(error: ServerFnError) -> AnyView {
-    let message = finance_error_message(error);
-    if message.contains("not found") || message.contains("nicht gefunden") {
+    if finance_missing(&error) {
         view! { <FinanceNotFound/> }.into_any()
     } else {
-        view! { <p class="form-error" role="alert">{message}</p> }.into_any()
+        let message = finance_error_message(error);
+        view! { <FinanceStatusPage><p class="form-error" role="alert">{message}</p></FinanceStatusPage> }
+            .into_any()
+    }
+}
+
+#[component]
+pub fn FinanceStatusPage(children: Children) -> impl IntoView {
+    let private = finance_home_href() == PRIVATE_HOME;
+    view! {
+        <section class="finance-detail">
+            <FinanceBackLink
+                href=if private { PRIVATE_HOME.to_string() } else { "/finance".to_string() }
+                label_key=if private { "finance-back-to-private" } else { "finance-back-to-overview" }
+            />
+            <h1>{move || tr!("nav-finance")}</h1>
+            {children()}
+        </section>
+    }
+}
+
+#[component]
+pub fn FinanceLoading() -> impl IntoView {
+    view! {
+        <section>
+            <h1>{move || tr!("nav-finance")}</h1>
+            <p class="muted">{move || tr!("finance-loading")}</p>
+        </section>
+    }
+}
+
+#[component]
+pub fn FinanceDetailLoading() -> impl IntoView {
+    view! {
+        <FinanceStatusPage>
+            <p class="muted">{move || tr!("finance-loading")}</p>
+        </FinanceStatusPage>
+    }
+}
+
+pub fn finance_home_href() -> String {
+    let path = leptos_router::hooks::use_location()
+        .pathname
+        .get_untracked();
+    if path.starts_with("/finance/private") {
+        PRIVATE_HOME.to_string()
+    } else {
+        "/finance".to_string()
     }
 }
 
@@ -57,6 +129,7 @@ pub fn localize_finance_error(message: &str) -> String {
             tr!("finance-error-repayment-over-open")
         }
         "The fee cannot be removed after payouts are saved" => tr!("finance-error-fee-locked"),
+        "This gig cannot change after payouts are saved" => tr!("finance-error-gig-locked"),
         "Choose who paid this cost" => tr!("finance-error-cost-payer"),
         "Enter an amount greater than zero" => tr!("finance-error-amount-positive"),
         "The payer cannot change after a repayment" => tr!("finance-error-payer-locked"),
@@ -118,10 +191,44 @@ pub fn spawn_finance_delete_to<N, F, Fut>(
     });
 }
 
+pub const PRIVATE_HOME: &str = "/finance?tab=private";
+
 #[component]
-pub fn FinanceBackLink(href: String) -> impl IntoView {
+pub fn FinanceBackLink(
+    href: String,
+    #[prop(optional)] label_key: Option<&'static str>,
+) -> impl IntoView {
+    let label_key = label_key.unwrap_or("finance-back");
     view! {
-        <a class="finance-back" href=href data-testid="finance-back">{move || tr!("finance-back")}</a>
+        <a class="wishlist-detail-back" href=href data-testid="finance-back">{move || finance_label(label_key)}</a>
+    }
+}
+
+#[component]
+pub fn FinanceDeleteDialog(
+    open: RwSignal<bool>,
+    pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    name: String,
+    title_key: &'static str,
+    on_confirm: Callback<()>,
+) -> impl IntoView {
+    view! {
+        <crate::components::confirm_dialog::ConfirmDeleteDialog
+            open=open
+            pending
+            title=Signal::derive(move || finance_label(title_key))
+            message=Signal::derive({
+                let name = name.clone();
+                move || tr!("finance-delete-confirm", {"name" => name.clone()})
+            })
+            confirm_label=Signal::derive(move || tr!("finance-delete"))
+            error=Signal::derive(move || error.get())
+            on_confirm=on_confirm
+            dialog_test_id="finance-delete-dialog"
+            confirm_test_id="finance-confirm-delete"
+            cancel_test_id="finance-cancel-delete"
+        />
     }
 }
 
@@ -155,7 +262,9 @@ pub fn FinanceField(
 #[component]
 pub fn FinanceNotFound() -> impl IntoView {
     view! {
-        <p class="form-error" data-testid="finance-not-found">{move || tr!("finance-not-found")}</p>
+        <FinanceStatusPage>
+            <p class="form-error" role="alert" data-testid="finance-not-found">{move || tr!("finance-not-found")}</p>
+        </FinanceStatusPage>
     }
 }
 
@@ -168,19 +277,24 @@ pub fn FinanceDetailHeader(
     delete_test_id: &'static str,
     on_delete: Callback<()>,
     #[prop(optional)] hide_delete: bool,
+    #[prop(optional)] icon_actions: bool,
     #[prop(optional)] status_key: Option<&'static str>,
     #[prop(optional)] status_class: &'static str,
     #[prop(optional)] payer_name: Option<String>,
     #[prop(optional)] back_href: Option<String>,
+    #[prop(optional)] back_label_key: Option<&'static str>,
 ) -> impl IntoView {
     view! {
-        <FinanceBackLink href=back_href.unwrap_or_else(|| "/finance".to_string())/>
+        <FinanceBackLink
+            href=back_href.unwrap_or_else(|| "/finance".to_string())
+            label_key=back_label_key.unwrap_or("finance-back-to-overview")
+        />
         <div class="finance-detail-header">
             <div>
                 <h1>{title}</h1>
                 <p class="muted">
                     {move || format_date(date)}
-                    {payer_name.map(|name| view! {
+                    {payer_name.filter(|name| !name.is_empty()).map(|name| view! {
                         " · "
                         <span data-testid="finance-expense-payer">
                             {move || tr!("finance-paid-by-name", {"name" => name.clone()})}
@@ -195,13 +309,25 @@ pub fn FinanceDetailHeader(
                 </p>
             </div>
             <div class="finance-detail-actions">
-                <a class="btn btn-ghost" href=edit_href data-testid=edit_test_id>
-                    {move || tr!("finance-edit")}
+                <a class="btn btn-ghost btn-sm" href=edit_href data-testid=edit_test_id
+                    aria-label=move || tr!("finance-edit")
+                    title=move || tr!("finance-edit")>
+                    {if icon_actions {
+                        view! { <EditIcon/> }.into_any()
+                    } else {
+                        view! { {move || tr!("finance-edit")} }.into_any()
+                    }}
                 </a>
                 {(!hide_delete).then(|| view! {
-                    <button class="btn btn-ghost btn-danger" type="button" data-testid=delete_test_id
+                    <button class="btn btn-ghost btn-danger btn-sm" type="button" data-testid=delete_test_id
+                        aria-label=move || tr!("finance-delete")
+                        title=move || tr!("finance-delete")
                         on:click=move |_| on_delete.run(())>
-                        {move || tr!("finance-delete")}
+                        {if icon_actions {
+                            view! { <TrashIcon/> }.into_any()
+                        } else {
+                            view! { {move || tr!("finance-delete")} }.into_any()
+                        }}
                     </button>
                 })}
             </div>

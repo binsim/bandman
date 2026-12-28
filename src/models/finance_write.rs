@@ -1,5 +1,5 @@
 use super::finance_gig::{FinanceGigError, GigCostDraft, GigDraft};
-use super::finance_split::{SplitCost, people_for, split_gig};
+use super::finance_split::{SplitCost, partner_pot_cents, people_for};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 
@@ -47,7 +47,9 @@ pub(super) async fn replace_member_shares(
             r#"
             SELECT EXISTS(
                 SELECT 1 FROM members
-                WHERE id = $1 AND role = 'member' AND (active = TRUE OR $1 = ANY($2))
+                WHERE id = $1
+                  AND (role = 'member' OR $1 = ANY($2))
+                  AND (active = TRUE OR $1 = ANY($2))
             )
             "#,
         )
@@ -141,7 +143,6 @@ pub(super) async fn replace_repayments(
     };
 
     let repayment_total = checked_sum(draft.repayments.iter().map(|item| item.amount_cents))?;
-    let cost_total = checked_sum(draft.costs.iter().map(|cost| cost.amount_cents))?;
     let participants = sqlx::query_as::<_, (Uuid, String, bool)>(
         r#"
         SELECT p.member_id, m.name, p.is_partner
@@ -153,11 +154,10 @@ pub(super) async fn replace_repayments(
     .bind(gig_id)
     .fetch_all(&mut **transaction)
     .await?;
-    let members = people_for(&participants, false);
-    let claims = split_gig(
+    let partner_pot = partner_pot_cents(
         fee_cents,
         &people_for(&participants, true),
-        &members,
+        &people_for(&participants, false),
         &draft
             .costs
             .iter()
@@ -166,18 +166,8 @@ pub(super) async fn replace_repayments(
                 paid_by: cost.paid_by,
             })
             .collect::<Vec<_>>(),
-        &[],
     )
     .map_err(FinanceGigError::Invalid)?;
-    let member_take = claims
-        .iter()
-        .filter(|claim| members.iter().any(|member| member.id == claim.member_id))
-        .map(|claim| claim.share_cents)
-        .sum::<i64>();
-    let partner_pot = fee_cents
-        .checked_sub(cost_total)
-        .and_then(|value| value.checked_sub(member_take))
-        .ok_or(FinanceGigError::Invalid("The fee is too large"))?;
     if repayment_total > 0 && repayment_total > partner_pot {
         return Err(FinanceGigError::Invalid(
             "Repayments cannot be higher than the fee after costs",
@@ -217,6 +207,18 @@ pub(super) async fn replace_repayments(
     Ok(())
 }
 
+const FINANCE_BOOKS_LOCK: i64 = 8_723_640_111;
+
+pub(crate) async fn lock_books(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(FINANCE_BOOKS_LOCK)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
 pub(super) async fn lock_gig(
     transaction: &mut Transaction<'_, Postgres>,
     id: Uuid,
@@ -241,6 +243,79 @@ pub(super) async fn ensure_fee_can_be_removed(
     if has_payouts {
         Err(FinanceGigError::Invalid(
             "The fee cannot be removed after payouts are saved",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+pub(super) async fn ensure_settlement_unchanged_after_payouts(
+    transaction: &mut Transaction<'_, Postgres>,
+    gig_id: Uuid,
+    draft: &GigDraft,
+) -> Result<(), FinanceGigError> {
+    let has_payouts: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM finance_gig_payouts WHERE gig_id = $1)")
+            .bind(gig_id)
+            .fetch_one(&mut **transaction)
+            .await?;
+    if !has_payouts {
+        return Ok(());
+    }
+    let (played_on, fee_cents): (chrono::NaiveDate, Option<i64>) =
+        sqlx::query_as("SELECT played_on, fee_cents FROM finance_gigs WHERE id = $1")
+            .bind(gig_id)
+            .fetch_one(&mut **transaction)
+            .await?;
+    let mut member_ids = sqlx::query_scalar::<_, Uuid>(
+        "SELECT member_id FROM finance_gig_participants WHERE gig_id = $1 AND is_partner = FALSE",
+    )
+    .bind(gig_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    member_ids.sort();
+    let mut draft_members = draft.member_ids.clone();
+    draft_members.sort();
+    let mut costs = sqlx::query_as::<_, (String, i64, Option<Uuid>)>(
+        "SELECT description, amount_cents, paid_by FROM finance_gig_costs WHERE gig_id = $1",
+    )
+    .bind(gig_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    costs.sort();
+    let mut draft_costs = draft
+        .costs
+        .iter()
+        .map(|cost| {
+            (
+                cost.description.trim().to_string(),
+                cost.amount_cents,
+                cost.paid_by,
+            )
+        })
+        .collect::<Vec<_>>();
+    draft_costs.sort();
+    let mut repayments = sqlx::query_as::<_, (Uuid, i64)>(
+        "SELECT expense_id, amount_cents FROM finance_repayments WHERE gig_id = $1",
+    )
+    .bind(gig_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    repayments.sort();
+    let mut draft_repayments = draft
+        .repayments
+        .iter()
+        .map(|item| (item.expense_id, item.amount_cents))
+        .collect::<Vec<_>>();
+    draft_repayments.sort();
+    if played_on != draft.played_on
+        || fee_cents != draft.fee_cents
+        || member_ids != draft_members
+        || costs != draft_costs
+        || repayments != draft_repayments
+    {
+        Err(FinanceGigError::Invalid(
+            "This gig cannot change after payouts are saved",
         ))
     } else {
         Ok(())

@@ -22,7 +22,7 @@ pub fn FinancePrivatePanel(
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match overview.get() {
                 Some(Ok(data)) => view! { <PrivateLoaded data/> }.into_any(),
-                Some(Err(error)) => view! { <p class="form-error" role="alert">{error.to_string()}</p> }.into_any(),
+                Some(Err(error)) => super::detail::finance_fetch_view(error),
                 None => ().into_any(),
             }}
         </Suspense>
@@ -36,31 +36,24 @@ fn PrivateLoaded(data: PrivateOverview) -> impl IntoView {
         <section class="card finance-summary" data-testid="finance-private-summary">
             <div class="finance-summary-main">
                 <div>
-                    <p class="muted">{move || tr!("finance-expenses")}</p>
+                    <p class="muted">{move || tr!("finance-tab-private")}</p>
                     <p class="finance-result" data-testid="finance-private-total">
                         {move || money(data.total_cents)}
                     </p>
                 </div>
             </div>
         </section>
-        <section class="card finance-list" data-testid="finance-private-list">
-            <header>
-                <h2>{move || tr!("finance-expenses")}</h2>
-                <a
-                    class="btn btn-primary btn-sm finance-list-add"
-                    href="/finance/private/new"
-                    data-testid="finance-add-private"
-                    aria-label=move || tr!("finance-add-expense")
-                >
-                    "+"
-                </a>
-            </header>
-            {if expenses.is_empty() {
-                view! { <p class="muted">{move || tr!("finance-empty-expenses")}</p> }.into_any()
-            } else {
-                expenses.into_iter().map(|expense| view! { <PrivateRow expense/> }).collect_view().into_any()
-            }}
-        </section>
+        <super::overview::FinanceListCard
+            title_key="finance-expenses"
+            add_href="/finance/private/new"
+            add_test_id="finance-add-private"
+            add_label_key="finance-add-private"
+            empty_key="finance-empty-expenses"
+            list_test_id="finance-private-list"
+            empty=expenses.is_empty()
+        >
+            {expenses.into_iter().map(|expense| view! { <PrivateRow expense/> }).collect_view()}
+        </super::overview::FinanceListCard>
     }
 }
 

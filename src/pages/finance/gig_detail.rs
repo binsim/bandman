@@ -1,11 +1,11 @@
 use super::api::{finance_delete_gig, finance_gig, finance_save_gig_payouts};
+use super::detail::FinanceDeleteDialog;
 use super::detail::{
     FinanceDetailHeader, FinanceFormError, finance_error_message, finance_route_id,
     spawn_finance_delete,
 };
 use super::gig_settlement::{ClaimGroup, GbrPot};
 use super::money::{input_amount, money, parse_money, signed_money};
-use crate::components::confirm_dialog::ConfirmDeleteDialog;
 use crate::models::{GigCost, GigDetail, GigPayoutDraft};
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -33,13 +33,13 @@ fn GigDetailLoader(gig_id: Uuid) -> impl IntoView {
         |(id, _)| async move { finance_gig(id).await },
     );
     view! {
-        <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
+        <Transition fallback=|| view! { <super::detail::FinanceDetailLoading/> }>
             {move || match gig.get() {
                 Some(Ok(detail)) => view! { <GigDetailView detail version/> }.into_any(),
                 Some(Err(error)) => super::detail::finance_fetch_view(error),
                 None => ().into_any(),
             }}
-        </Suspense>
+        </Transition>
     }
 }
 
@@ -48,6 +48,8 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
     let confirming = RwSignal::new(false);
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
+    let delete_pending = RwSignal::new(false);
+    let delete_error = RwSignal::new(Option::<String>::None);
     let gig_id = detail.id;
     let costs = detail.costs.clone();
     let repayments = detail.repayments.clone();
@@ -101,7 +103,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
     let delete = Callback::new({
         let navigate = navigate.clone();
         move |_| {
-            spawn_finance_delete(pending, error, navigate.clone(), move || {
+            spawn_finance_delete(delete_pending, delete_error, navigate.clone(), move || {
                 finance_delete_gig(gig_id)
             });
         }
@@ -117,7 +119,7 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                 return;
             };
             if amount_cents < 0 {
-                error.set(Some(tr!("finance-invalid-amount")));
+                error.set(Some(tr!("finance-error-payout-negative")));
                 return;
             }
             drafts.push(GigPayoutDraft {
@@ -144,9 +146,13 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                 edit_href=format!("/finance/gig/{gig_id}/edit")
                 edit_test_id="finance-edit-gig"
                 delete_test_id="finance-delete-gig"
+                icon_actions=true
                 status_key=status_key
                 status_class=status_class
-                on_delete=Callback::new(move |_| confirming.set(true))
+                on_delete=Callback::new(move |_| {
+                    delete_error.set(None);
+                    confirming.set(true);
+                })
             />
             {if let Some(fee_cents) = fee_cents {
                 view! {
@@ -155,20 +161,20 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                         class=if has_members { "finance-gig-split has-members" } else { "finance-gig-split" }
                         data-testid="finance-claims"
                     >
-                        <section class="card finance-statement" data-testid="finance-gig-gbr">
-                            <header>
-                                <h2>{move || tr!("finance-claims-gbr")}</h2>
-                            </header>
-                            <section class="finance-subsection">
+                        <div class="finance-gig-gbr" data-testid="finance-gig-gbr">
+                            <section class="card finance-statement">
+                                <header>
+                                    <h2>{move || tr!("finance-claims-gbr")}</h2>
+                                </header>
                                 <GbrPot gbr_share_cents gbr_cents repayments/>
                             </section>
-                            <section class="finance-subsection">
+                            <section class="card finance-statement" data-testid="finance-gig-payouts">
                                 <header>
-                                    <h3>{move || tr!("finance-payouts")}</h3>
+                                    <h2>{move || tr!("finance-payouts")}</h2>
                                 </header>
                                 <ClaimGroup test_id="finance-claims-gbr" claims=gbr_claims payouts/>
                             </section>
-                        </section>
+                        </div>
                         {has_members.then(|| view! {
                             <section class="card finance-statement finance-gig-members" data-testid="finance-gig-members">
                                 <header>
@@ -179,12 +185,12 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                             </section>
                         })}
                     </div>
-                    <div class="finance-form-actions">
+                    <div class="form-actions finance-form-actions">
                         <FinanceFormError error/>
                         <button class="btn btn-primary" type="button" data-testid="finance-save-payouts"
                             disabled=move || pending.get()
                             on:click=save_payouts>
-                            {move || tr!("finance-save-payouts")}
+                            {move || if pending.get() { tr!("finance-saving") } else { tr!("finance-save-payouts") }}
                         </button>
                     </div>
                 }.into_any()
@@ -203,20 +209,13 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                     </section>
                 }.into_any()
             }}
-            <ConfirmDeleteDialog
+            <FinanceDeleteDialog
                 open=confirming
-                pending
-                title=Signal::derive(move || tr!("finance-delete-gig-title"))
-                message=Signal::derive({
-                    let name = detail.name.clone();
-                    move || tr!("finance-delete-confirm", {"name" => name.clone()})
-                })
-                confirm_label=Signal::derive(move || tr!("finance-delete"))
-                error=Signal::derive(move || error.get())
+                pending=delete_pending
+                error=delete_error
+                name=detail.name.clone()
+                title_key="finance-delete-gig-title"
                 on_confirm=delete
-                dialog_test_id="finance-delete-dialog"
-                confirm_test_id="finance-confirm-delete"
-                cancel_test_id="finance-cancel-delete"
             />
         </section>
     }

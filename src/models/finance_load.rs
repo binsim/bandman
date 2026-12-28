@@ -4,7 +4,7 @@ use super::finance_gig::{
     OpenExpense,
 };
 use chrono::{Datelike, NaiveDate};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -158,11 +158,13 @@ pub(super) async fn load_open_expenses(
     ))
 }
 
-pub(super) async fn load_records(pool: &PgPool) -> Result<Vec<GigRecord>, FinanceGigError> {
+pub(super) async fn load_records(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<Vec<GigRecord>, FinanceGigError> {
     let gigs = sqlx::query_as::<_, GigRow>(
         "SELECT id, name, played_on, fee_cents FROM finance_gigs ORDER BY played_on, created_at, id",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut **transaction)
     .await?;
     let participants = sqlx::query_as::<_, ParticipantRow>(
         r#"
@@ -171,9 +173,9 @@ pub(super) async fn load_records(pool: &PgPool) -> Result<Vec<GigRecord>, Financ
         JOIN members m ON m.id = p.member_id
         "#,
     )
-    .fetch_all(pool)
+    .fetch_all(&mut **transaction)
     .await?;
-    let costs = load_cost_rows(pool, None).await?;
+    let costs = load_cost_rows_on(&mut *transaction, None).await?;
     let repayments = sqlx::query_as::<_, RepaymentDetailRow>(
         r#"
         SELECT r.gig_id, r.expense_id, e.description, m.name AS paid_by_name, r.amount_cents, e.paid_by
@@ -183,12 +185,12 @@ pub(super) async fn load_records(pool: &PgPool) -> Result<Vec<GigRecord>, Financ
         ORDER BY e.description
         "#,
     )
-    .fetch_all(pool)
+    .fetch_all(&mut **transaction)
     .await?;
     let payouts = sqlx::query_as::<_, PayoutRow>(
         "SELECT gig_id, member_id, amount_cents FROM finance_gig_payouts",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut **transaction)
     .await?;
 
     Ok(gigs
@@ -297,11 +299,11 @@ pub(crate) async fn load_years(
 }
 
 pub(super) async fn load_members(
-    pool: &PgPool,
+    transaction: &mut Transaction<'_, Postgres>,
 ) -> Result<HashMap<Uuid, MemberInfo>, FinanceGigError> {
     Ok(
         sqlx::query_as::<_, (Uuid, String, String)>("SELECT id, name, role FROM members")
-            .fetch_all(pool)
+            .fetch_all(&mut **transaction)
             .await?
             .into_iter()
             .map(|(id, name, role)| {
@@ -330,6 +332,14 @@ fn map_open_expenses(rows: Vec<OpenExpenseRow>) -> Vec<OpenExpense> {
 }
 
 async fn load_cost_rows(pool: &PgPool, gig_id: Option<Uuid>) -> Result<Vec<CostRow>, sqlx::Error> {
+    let mut connection = pool.acquire().await?;
+    load_cost_rows_on(&mut connection, gig_id).await
+}
+
+async fn load_cost_rows_on(
+    connection: &mut sqlx::PgConnection,
+    gig_id: Option<Uuid>,
+) -> Result<Vec<CostRow>, sqlx::Error> {
     let sql = if gig_id.is_some() {
         r#"
         SELECT c.gig_id, c.id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
@@ -348,8 +358,8 @@ async fn load_cost_rows(pool: &PgPool, gig_id: Option<Uuid>) -> Result<Vec<CostR
     };
     let query = sqlx::query_as::<_, CostRow>(sql);
     match gig_id {
-        Some(id) => query.bind(id).fetch_all(pool).await,
-        None => query.fetch_all(pool).await,
+        Some(id) => query.bind(id).fetch_all(connection).await,
+        None => query.fetch_all(connection).await,
     }
 }
 

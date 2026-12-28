@@ -110,8 +110,10 @@ pub(super) async fn get(pool: &PgPool, id: Uuid) -> Result<GigDetail, FinanceGig
 }
 
 async fn load_settled(pool: &PgPool) -> Result<SettledBooks, FinanceGigError> {
-    let records = load_records(pool).await?;
-    let members = load_members(pool).await?;
+    let mut transaction = pool.begin().await?;
+    let records = load_records(&mut transaction).await?;
+    let members = load_members(&mut transaction).await?;
+    transaction.commit().await?;
     let names = members
         .iter()
         .map(|(id, member)| (*id, member.name.clone()))
@@ -246,8 +248,8 @@ fn add_carry_only_claims(
     carry: &HashMap<Uuid, i64>,
     names: &HashMap<Uuid, String>,
 ) {
-    for member_id in carry.keys() {
-        if claims.iter().any(|claim| claim.member_id == *member_id) {
+    for (member_id, carry_cents) in carry {
+        if *carry_cents == 0 || claims.iter().any(|claim| claim.member_id == *member_id) {
             continue;
         }
         claims.push(PersonClaim {

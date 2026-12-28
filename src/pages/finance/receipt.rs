@@ -49,7 +49,7 @@ pub fn ExpenseReceiptPanel(
         <section class="finance-receipt-panel" data-testid="finance-expense-receipt-panel">
             <header>
                 <h2>{move || tr!("finance-receipt")}</h2>
-                <label class="finance-receipt-add" data-testid="finance-expense-receipt-add">
+                <label class="btn btn-ghost btn-sm finance-receipt-add" data-testid="finance-expense-receipt-add">
                     {move || if receipt_name.get().is_some() {
                         tr!("finance-receipt-replace")
                     } else {
@@ -68,14 +68,14 @@ pub fn ExpenseReceiptPanel(
                         data-testid="finance-expense-receipt-link">{name}</a>
                 }.into_any(),
                 None => view! {
-                    <p class="muted">{move || tr!("finance-receipt-empty")}</p>
+                    <p class="wishlist-empty">{move || tr!("finance-receipt-empty")}</p>
                 }.into_any(),
             }}
             {move || error.get().map(|message| view! {
                 <p class="form-error" role="alert">{message}</p>
             })}
             <Show when=move || receipt_name.get().is_some()>
-                <button class="finance-receipt-remove" type="button"
+                <button class="btn btn-ghost btn-danger btn-sm finance-receipt-remove" type="button"
                     data-testid="finance-expense-receipt-remove"
                     disabled=move || pending.get()
                     on:click=remove>

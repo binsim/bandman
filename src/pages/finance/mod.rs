@@ -2,8 +2,11 @@ mod api;
 mod detail;
 mod expense_detail;
 mod expense_form;
+mod form;
 mod gig_detail;
 mod gig_form;
+mod gig_form_errors;
+mod gig_form_fields;
 mod gig_settlement;
 mod money;
 mod overview;
@@ -44,7 +47,7 @@ pub fn FinancePage() -> impl IntoView {
     let private_overview = finance_private_overview_resource(year);
 
     view! {
-        <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
+        <Suspense fallback=|| view! { <detail::FinanceLoading/> }>
             {move || match member.get().flatten() {
                 Some(member) if member.role.can_access_finance() => {
                     view! {
@@ -62,7 +65,7 @@ pub fn FinanceGate(children: ChildrenFn) -> impl IntoView {
     let member = expect_context::<Resource<Option<Member>>>();
     let children = StoredValue::new(children);
     view! {
-        <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
+        <Suspense fallback=|| view! { <detail::FinanceLoading/> }>
             {move || match member.get().flatten() {
                 Some(member) if member.role.can_access_finance() => children.with_value(|children| children()),
                 _ => view! { <FinanceAccessDenied/> }.into_any(),
@@ -84,9 +87,8 @@ fn FinanceOverviewPage(
         let mut merged = Vec::new();
         if let Some(Ok(data)) = overview.get() {
             merged = data.years;
-        }
-        if let Some(Ok(data)) = private_overview.get() {
-            merged = merge_years(&merged, &data.years);
+        } else if let Some(Ok(data)) = private_overview.get() {
+            merged = data.years;
         }
         if !merged.is_empty() {
             years.set(merged);
@@ -99,11 +101,10 @@ fn FinanceOverviewPage(
                     <h1>{move || tr!("nav-finance")}</h1>
                     <FinanceYearSelect year years/>
                 </div>
-                <div class="finance-tabs" role="tablist">
-                    <button type="button" class=move || tab_class(!private_tab.get())
+                <div class="finance-tabs" role="group" aria-label=move || tr!("nav-finance")>
+                    <button type="button" class="wishlist-filter-button" class:is-active=move || !private_tab.get()
                         data-testid="finance-tab-gbr"
-                        role="tab"
-                        aria-selected=move || (!private_tab.get()).to_string()
+                        aria-pressed=move || (!private_tab.get()).to_string()
                         on:click={
                             let navigate = navigate.clone();
                             move |_| {
@@ -116,10 +117,9 @@ fn FinanceOverviewPage(
                         }>
                         {move || tr!("finance-tab-gbr")}
                     </button>
-                    <button type="button" class=move || tab_class(private_tab.get())
+                    <button type="button" class="wishlist-filter-button" class:is-active=move || private_tab.get()
                         data-testid="finance-tab-private"
-                        role="tab"
-                        aria-selected=move || private_tab.get().to_string()
+                        aria-pressed=move || private_tab.get().to_string()
                         on:click={
                             let navigate = navigate.clone();
                             move |_| {
@@ -151,27 +151,8 @@ pub fn FinanceAccessDenied() -> impl IntoView {
     view! {
         <section>
             <h1>{move || tr!("nav-finance")}</h1>
-            <p class="form-error" data-testid="finance-access-denied">{move || tr!("finance-access-denied")}</p>
+            <p class="form-error" role="alert" data-testid="finance-access-denied">{move || tr!("finance-access-denied")}</p>
             <a class="btn btn-primary" href=move || crate::auth::login_href("/finance")>{move || tr!("nav-login")}</a>
         </section>
     }
-}
-
-fn tab_class(active: bool) -> &'static str {
-    if active {
-        "finance-tab is-active"
-    } else {
-        "finance-tab"
-    }
-}
-
-fn merge_years(left: &[i32], right: &[i32]) -> Vec<i32> {
-    let mut years = left.to_vec();
-    for year in right {
-        if !years.contains(year) {
-            years.push(*year);
-        }
-    }
-    years.sort_by(|a, b| b.cmp(a));
-    years
 }

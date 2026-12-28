@@ -43,7 +43,7 @@ pub fn FinanceOverviewPanel(
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match overview.get() {
                 Some(Ok(data)) => view! { <OverviewLoaded data/> }.into_any(),
-                Some(Err(error)) => view! { <p class="form-error" role="alert">{error.to_string()}</p> }.into_any(),
+                Some(Err(error)) => super::detail::finance_fetch_view(error),
                 None => ().into_any(),
             }}
         </Suspense>
@@ -58,43 +58,57 @@ fn OverviewLoaded(data: FinanceOverview) -> impl IntoView {
     view! {
         <YearSummary data=summary/>
         <div class="finance-lists" data-testid="finance-list">
-            <section class="card finance-list" data-testid="finance-gig-list">
-                <header>
-                    <h2>{move || tr!("finance-gigs")}</h2>
-                    <a
-                        class="btn btn-primary btn-sm finance-list-add"
-                        href="/finance/gig/new"
-                        data-testid="finance-add-gig"
-                        aria-label=move || tr!("finance-add-gig")
-                    >
-                        "+"
-                    </a>
-                </header>
-                {if gigs.is_empty() {
-                    view! { <p class="muted">{move || tr!("finance-empty-gigs")}</p> }.into_any()
-                } else {
-                    gigs.into_iter().map(|gig| view! { <GigRow gig/> }).collect_view().into_any()
-                }}
-            </section>
-            <section class="card finance-list" data-testid="finance-expense-list">
-                <header>
-                    <h2>{move || tr!("finance-expenses")}</h2>
-                    <a
-                        class="btn btn-primary btn-sm finance-list-add"
-                        href="/finance/expense/new"
-                        data-testid="finance-add-expense"
-                        aria-label=move || tr!("finance-add-expense")
-                    >
-                        "+"
-                    </a>
-                </header>
-                {if expenses.is_empty() {
-                    view! { <p class="muted">{move || tr!("finance-empty-expenses")}</p> }.into_any()
-                } else {
-                    expenses.into_iter().map(|expense| view! { <ExpenseRow expense/> }).collect_view().into_any()
-                }}
-            </section>
+            <FinanceListCard
+                title_key="finance-gigs"
+                add_href="/finance/gig/new"
+                add_test_id="finance-add-gig"
+                add_label_key="finance-add-gig"
+                empty_key="finance-empty-gigs"
+                list_test_id="finance-gig-list"
+                empty=gigs.is_empty()
+            >
+                {gigs.into_iter().map(|gig| view! { <GigRow gig/> }).collect_view()}
+            </FinanceListCard>
+            <FinanceListCard
+                title_key="finance-expenses"
+                add_href="/finance/expense/new"
+                add_test_id="finance-add-expense"
+                add_label_key="finance-add-expense"
+                empty_key="finance-empty-expenses"
+                list_test_id="finance-expense-list"
+                empty=expenses.is_empty()
+            >
+                {expenses.into_iter().map(|expense| view! { <ExpenseRow expense/> }).collect_view()}
+            </FinanceListCard>
         </div>
+    }
+}
+
+#[component]
+pub(super) fn FinanceListCard(
+    title_key: &'static str,
+    add_href: &'static str,
+    add_test_id: &'static str,
+    add_label_key: &'static str,
+    empty_key: &'static str,
+    list_test_id: &'static str,
+    empty: bool,
+    children: Children,
+) -> impl IntoView {
+    view! {
+        <section class="card finance-list" data-testid=list_test_id>
+            <header>
+                <h2>{move || super::detail::finance_label(title_key)}</h2>
+                <a class="btn btn-primary btn-sm" href=add_href data-testid=add_test_id>
+                    {move || super::detail::finance_label(add_label_key)}
+                </a>
+            </header>
+            {if empty {
+                view! { <p class="wishlist-empty">{move || super::detail::finance_label(empty_key)}</p> }.into_any()
+            } else {
+                children().into_any()
+            }}
+        </section>
     }
 }
 

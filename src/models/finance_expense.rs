@@ -141,6 +141,7 @@ impl FinanceExpense {
         }
 
         let mut transaction = pool.begin().await?;
+        crate::models::finance_write::lock_books(&mut transaction).await?;
         ensure_payer(&mut transaction, draft.paid_by, draft.id).await?;
 
         let id = if let Some(id) = draft.id {
@@ -194,6 +195,7 @@ impl FinanceExpense {
 
     pub async fn delete(pool: &PgPool, id: Uuid) -> Result<(), FinanceExpenseError> {
         let mut transaction = pool.begin().await?;
+        crate::models::finance_write::lock_books(&mut transaction).await?;
         let current = lock_expense(&mut transaction, id).await?;
         if current.repaid_cents > 0 {
             return Err(FinanceExpenseError::HasRepayments);

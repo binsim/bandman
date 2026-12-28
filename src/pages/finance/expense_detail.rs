@@ -1,7 +1,8 @@
 use super::api::{finance_delete_expense, finance_expense};
-use super::detail::{FinanceDetailHeader, finance_route_id, spawn_finance_delete};
+use super::detail::{
+    FinanceDeleteDialog, FinanceDetailHeader, finance_route_id, spawn_finance_delete,
+};
 use super::money::{format_date, money, signed_money};
-use crate::components::confirm_dialog::ConfirmDeleteDialog;
 use crate::models::ExpenseDetail;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -29,7 +30,7 @@ fn ExpenseDetailLoader(expense_id: Uuid) -> impl IntoView {
         |id| async move { finance_expense(id).await },
     );
     view! {
-        <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
+        <Suspense fallback=|| view! { <super::detail::FinanceDetailLoading/> }>
             {move || match expense.get() {
                 Some(Ok(detail)) => view! { <ExpenseDetailView detail/> }.into_any(),
                 Some(Err(error)) => super::detail::finance_fetch_view(error),
@@ -58,16 +59,96 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
     });
 
     view! {
-        <section class="finance-detail finance-expense-detail" data-testid="finance-expense-detail">
+        <FinanceExpenseDetailLayout
+            test_id="finance-expense-detail"
+            title=detail.description.clone()
+            date=detail.spent_on
+            edit_href=format!("/finance/expense/{expense_id}/edit")
+            edit_test_id="finance-edit-expense"
+            delete_test_id="finance-delete-expense"
+            expense_id
+            receipt_name=detail.receipt_name.clone()
+            private=false
+            confirming
+            pending
+            error
+            delete
+            payer_name
+        >
+            <section class="card finance-statement" data-testid="finance-expense-summary">
+                <table class="finance-statement-table">
+                    <tbody>
+                        <tr>
+                            <td>{move || tr!("finance-amount")}</td>
+                            <td class="finance-amount">{move || money(detail.amount_cents)}</td>
+                        </tr>
+                        {detail.repayments.into_iter().map(|item| {
+                            let href = format!("/finance/gig/{}", item.gig_id);
+                            view! {
+                                <tr data-testid="finance-repayment-row">
+                                    <td>
+                                        <A href=href attr:class="finance-statement-link finance-statement-party">
+                                            <strong>{item.gig_name}</strong>
+                                            {" "}
+                                            <span class="muted">{move || format_date(item.played_on)}</span>
+                                        </A>
+                                    </td>
+                                    <td class="finance-amount">{move || signed_money(-item.amount_cents)}</td>
+                                </tr>
+                            }
+                        }).collect_view()}
+                    </tbody>
+                    <tfoot>
+                        <tr class="finance-statement-total">
+                            <td>{move || tr!("finance-open")}</td>
+                            <td class="finance-amount" data-testid="finance-open-hint">{move || money(open)}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </section>
+        </FinanceExpenseDetailLayout>
+    }
+}
+
+#[component]
+pub(super) fn FinanceExpenseDetailLayout(
+    test_id: &'static str,
+    title: String,
+    date: chrono::NaiveDate,
+    edit_href: String,
+    edit_test_id: &'static str,
+    delete_test_id: &'static str,
+    expense_id: Uuid,
+    receipt_name: Option<String>,
+    private: bool,
+    confirming: RwSignal<bool>,
+    pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    delete: Callback<()>,
+    #[prop(optional)] payer_name: Option<String>,
+    #[prop(optional)] back_href: Option<String>,
+    children: Children,
+) -> impl IntoView {
+    let name = title.clone();
+    let back_label_key = if private {
+        "finance-back-to-private"
+    } else {
+        "finance-back-to-overview"
+    };
+    view! {
+        <section class="finance-detail finance-expense-detail" data-testid=test_id>
             <div class="finance-expense-main">
                 <FinanceDetailHeader
-                    title=detail.description.clone()
-                    date=detail.spent_on
-                    edit_href=format!("/finance/expense/{expense_id}/edit")
-                    edit_test_id="finance-edit-expense"
-                    delete_test_id="finance-delete-expense"
+                    title
+                    date
+                    edit_href
+                    edit_test_id
+                    delete_test_id
                     hide_delete=true
-                    payer_name=payer_name
+                    payer_name=payer_name.unwrap_or_default()
+                    back_href=back_href.unwrap_or_else(|| "/finance".to_string())
+                    back_label_key
+
                     on_delete=Callback::new(move |_| {
                         error.set(None);
                         confirming.set(true);
@@ -76,45 +157,16 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
             </div>
             <div class="finance-expense-layout">
                 <div class="finance-expense-main">
-                    <section class="card finance-statement" data-testid="finance-expense-summary">
-                        <table class="finance-statement-table">
-                            <tbody>
-                                <tr>
-                                    <td>{move || tr!("finance-amount")}</td>
-                                    <td class="finance-amount">{move || money(detail.amount_cents)}</td>
-                                </tr>
-                                {detail.repayments.into_iter().map(|item| {
-                                    let href = format!("/finance/gig/{}", item.gig_id);
-                                    view! {
-                                        <tr data-testid="finance-repayment-row">
-                                            <td>
-                                                <A href=href attr:class="finance-statement-link finance-statement-party">
-                                                    <strong>{item.gig_name}</strong>
-                                                    {" "}
-                                                    <span class="muted">{move || format_date(item.played_on)}</span>
-                                                </A>
-                                            </td>
-                                            <td class="finance-amount">{move || signed_money(-item.amount_cents)}</td>
-                                        </tr>
-                                    }
-                                }).collect_view()}
-                            </tbody>
-                            <tfoot>
-                                <tr class="finance-statement-total">
-                                    <td>{move || tr!("finance-open")}</td>
-                                    <td class="finance-amount" data-testid="finance-open-hint">{move || money(open)}</td>
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </section>
+                    {children()}
                 </div>
                 <aside class="finance-expense-sidebar">
                     <super::receipt::ExpenseReceiptPanel
                         expense_id
-                        initial_name=detail.receipt_name.clone()
+                        initial_name=receipt_name
+                        private
                     />
                     <button class="btn btn-ghost btn-danger btn-sm finance-expense-delete-button"
-                        type="button" data-testid="finance-delete-expense"
+                        type="button" data-testid=delete_test_id
                         on:click=move |_| {
                             error.set(None);
                             confirming.set(true);
@@ -123,20 +175,13 @@ fn ExpenseDetailView(detail: ExpenseDetail) -> impl IntoView {
                     </button>
                 </aside>
             </div>
-            <ConfirmDeleteDialog
+            <FinanceDeleteDialog
                 open=confirming
                 pending
-                title=Signal::derive(move || tr!("finance-delete-expense-title"))
-                message=Signal::derive({
-                    let name = detail.description.clone();
-                    move || tr!("finance-delete-confirm", {"name" => name.clone()})
-                })
-                confirm_label=Signal::derive(move || tr!("finance-delete"))
-                error=Signal::derive(move || error.get())
+                error
+                name
+                title_key="finance-delete-expense-title"
                 on_confirm=delete
-                dialog_test_id="finance-delete-dialog"
-                confirm_test_id="finance-confirm-delete"
-                cancel_test_id="finance-cancel-delete"
             />
         </section>
     }

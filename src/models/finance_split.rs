@@ -98,6 +98,26 @@ pub fn split_gig(
     Ok(claims)
 }
 
+/// Amount partners can use for GbR repayments after costs and member shares.
+pub fn partner_pot_cents(
+    fee_cents: i64,
+    partners: &[SplitPerson],
+    members: &[SplitPerson],
+    costs: &[SplitCost],
+) -> Result<i64, &'static str> {
+    let cost_total = sum_amounts(costs.iter().map(|cost| cost.amount_cents))?;
+    let claims = split_gig(fee_cents, partners, members, costs, &[])?;
+    let member_take = claims
+        .iter()
+        .filter(|claim| members.iter().any(|member| member.id == claim.member_id))
+        .map(|claim| claim.share_cents)
+        .sum::<i64>();
+    fee_cents
+        .checked_sub(cost_total)
+        .and_then(|value| value.checked_sub(member_take))
+        .ok_or("The fee is too large")
+}
+
 pub(crate) fn split_evenly(total: i64, count: usize) -> Vec<i64> {
     if count == 0 {
         return Vec::new();
@@ -208,7 +228,7 @@ mod tests {
         let claims = split_gig(
             100_000,
             &[anna.clone(), ben.clone(), clara.clone(), david.clone()],
-            &[emil.clone()],
+            std::slice::from_ref(&emil),
             &[
                 SplitCost {
                     amount_cents: 10_000,
@@ -247,8 +267,8 @@ mod tests {
         let emil = person("Emil");
         let claims = split_gig(
             10_000,
-            &[anna.clone()],
-            &[emil.clone()],
+            std::slice::from_ref(&anna),
+            std::slice::from_ref(&emil),
             &[SplitCost {
                 amount_cents: 2_000,
                 paid_by: Some(anna.id),
@@ -268,7 +288,7 @@ mod tests {
         let outsider = person("Frida");
         let claims = split_gig(
             10_000,
-            &[anna.clone()],
+            std::slice::from_ref(&anna),
             &[],
             &[
                 SplitCost {
@@ -359,7 +379,7 @@ mod tests {
         let claims = split_gig(
             3_000,
             &[anna.clone(), ben.clone()],
-            &[emil.clone()],
+            std::slice::from_ref(&emil),
             &[SplitCost {
                 amount_cents: 2_000,
                 paid_by: Some(anna.id),
