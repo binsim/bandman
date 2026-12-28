@@ -319,12 +319,13 @@ impl Member {
 
 #[cfg(feature = "ssr")]
 fn map_member_delete_error(error: sqlx::Error) -> MemberError {
-    if error
-        .as_database_error()
-        .and_then(|database_error| database_error.code())
-        .as_deref()
-        == Some("23503")
-    {
+    if matches!(
+        error
+            .as_database_error()
+            .and_then(|database_error| database_error.code())
+            .as_deref(),
+        Some("23503" | "23001")
+    ) {
         MemberError::HasFinanceRecords
     } else {
         MemberError::Database(error)
