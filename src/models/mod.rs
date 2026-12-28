@@ -1,9 +1,5 @@
 pub mod member;
 pub mod plan;
-#[cfg(feature = "ssr")]
-mod plan_leave;
-#[cfg(feature = "ssr")]
-mod plan_write;
 pub mod program;
 pub mod song_metadata;
 pub mod wishlist;
