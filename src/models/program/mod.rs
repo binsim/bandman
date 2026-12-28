@@ -122,22 +122,10 @@ pub(crate) async fn next_unassigned_position(
 }
 
 #[cfg(feature = "ssr")]
-pub(crate) async fn retry_program_write<T, F, Fut>(operation: F) -> Result<T, ProgramError>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<T, ProgramError>>,
-{
-    crate::models::retry_on_conflict(
-        operation,
-        |error| {
-            matches!(
-                error,
-                ProgramError::Database(database) if crate::models::is_write_conflict(database)
-            )
-        },
-        || ProgramError::Database(sqlx::Error::Protocol("program write stayed busy".into())),
-    )
-    .await
+impl crate::models::WriteConflict for ProgramError {
+    fn is_write_conflict(&self) -> bool {
+        matches!(self, Self::Database(error) if crate::models::is_write_conflict(error))
+    }
 }
 
 /// Trims a round name; an empty name becomes `None`.

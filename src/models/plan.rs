@@ -164,13 +164,15 @@ pub(crate) async fn sections_for_catalog_delete(
 }
 
 #[cfg(feature = "ssr")]
-pub(crate) fn is_retryable_write(error: &PlanError) -> bool {
-    match error {
-        PlanError::Database(database) => crate::models::is_write_conflict(database),
-        PlanError::Program(super::program::ProgramError::Database(database)) => {
-            crate::models::is_write_conflict(database)
+impl crate::models::WriteConflict for PlanError {
+    fn is_write_conflict(&self) -> bool {
+        match self {
+            Self::Database(error)
+            | Self::Program(super::program::ProgramError::Database(error)) => {
+                crate::models::is_write_conflict(error)
+            }
+            _ => false,
         }
-        _ => false,
     }
 }
 

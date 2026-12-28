@@ -21,7 +21,7 @@ pub async fn create_round(
             return Err(ProgramError::NotFound);
         }
     }
-    super::retry_program_write(|| async {
+    crate::models::retry_write(|| async {
         sqlx::query_as::<_, ProgramRound>(
             "INSERT INTO program_rounds (id, song_category_id, name, position)
              VALUES ($1, $2, $3, (
@@ -60,38 +60,37 @@ pub async fn rename_round(
 
 /// Deletes a round. Its entries fall back to "no round" behind the existing ones.
 pub async fn delete_round(pool: &PgPool, round_id: Uuid) -> Result<(), ProgramError> {
-    super::retry_program_write(|| delete_round_once(pool, round_id)).await
-}
+    crate::models::retry_write(|| async {
+        let mut transaction = crate::models::begin_serializable(pool).await?;
+        let category_id = sqlx::query_scalar::<_, Option<Uuid>>(
+            "SELECT song_category_id FROM program_rounds WHERE id = $1",
+        )
+        .bind(round_id)
+        .fetch_optional(&mut *transaction)
+        .await?
+        .ok_or(ProgramError::NotFound)?;
 
-async fn delete_round_once(pool: &PgPool, round_id: Uuid) -> Result<(), ProgramError> {
-    let mut transaction = crate::models::begin_serializable(pool).await?;
-    let category_id = sqlx::query_scalar::<_, Option<Uuid>>(
-        "SELECT song_category_id FROM program_rounds WHERE id = $1",
-    )
-    .bind(round_id)
-    .fetch_optional(&mut *transaction)
-    .await?
-    .ok_or(ProgramError::NotFound)?;
-
-    let offset = super::next_unassigned_position(&mut transaction, category_id).await?;
-    // Shift first so the entries keep their order once ON DELETE SET NULL clears the round.
-    for sql in [
-        "UPDATE wishlist_items SET program_position = program_position + $1 WHERE round_id = $2",
-        "UPDATE wishlist_medleys SET program_position = program_position + $1 WHERE round_id = $2",
-    ] {
-        sqlx::query(sql)
-            .bind(offset)
+        let offset = super::next_unassigned_position(&mut transaction, category_id).await?;
+        // Shift first so the entries keep their order once ON DELETE SET NULL clears the round.
+        for sql in [
+            "UPDATE wishlist_items SET program_position = program_position + $1 WHERE round_id = $2",
+            "UPDATE wishlist_medleys SET program_position = program_position + $1 WHERE round_id = $2",
+        ] {
+            sqlx::query(sql)
+                .bind(offset)
+                .bind(round_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        sqlx::query("DELETE FROM program_rounds WHERE id = $1")
             .bind(round_id)
             .execute(&mut *transaction)
             .await?;
-    }
-    sqlx::query("DELETE FROM program_rounds WHERE id = $1")
-        .bind(round_id)
-        .execute(&mut *transaction)
-        .await?;
-    renumber_rounds(&mut transaction, category_id).await?;
-    transaction.commit().await?;
-    Ok(())
+        renumber_rounds(&mut transaction, category_id).await?;
+        transaction.commit().await?;
+        Ok(())
+    })
+    .await
 }
 
 /// Stores the complete arrangement of one category: round order and, per round, its entries.
@@ -100,89 +99,84 @@ pub async fn save_layout(
     category_id: Option<Uuid>,
     rounds: &[ProgramRoundLayout],
 ) -> Result<(), ProgramError> {
-    super::retry_program_write(|| save_layout_once(pool, category_id, rounds)).await
-}
-
-async fn save_layout_once(
-    pool: &PgPool,
-    category_id: Option<Uuid>,
-    rounds: &[ProgramRoundLayout],
-) -> Result<(), ProgramError> {
-    let mut transaction = crate::models::begin_serializable(pool).await?;
-    let current_rounds: HashSet<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM program_rounds WHERE song_category_id IS NOT DISTINCT FROM $1",
-    )
-    .bind(category_id)
-    .fetch_all(&mut *transaction)
-    .await?
-    .into_iter()
-    .collect();
-    let current_entries = category_entries(&mut transaction, category_id).await?;
-
-    let submitted_rounds: Vec<Uuid> = rounds.iter().filter_map(|round| round.round_id).collect();
-    let submitted_round_set: HashSet<Uuid> = submitted_rounds.iter().copied().collect();
-    let submitted_entries: Vec<ProgramEntryRef> = rounds
-        .iter()
-        .flat_map(|round| round.entries.iter().copied())
+    crate::models::retry_write(|| async {
+        let mut transaction = crate::models::begin_serializable(pool).await?;
+        let current_rounds: HashSet<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM program_rounds WHERE song_category_id IS NOT DISTINCT FROM $1",
+        )
+        .bind(category_id)
+        .fetch_all(&mut *transaction)
+        .await?
+        .into_iter()
         .collect();
-    let unassigned_groups = rounds
-        .iter()
-        .filter(|round| round.round_id.is_none())
-        .count();
-    // Empty rounds may be omitted; they are deleted after the entries have moved.
-    if submitted_round_set.len() != submitted_rounds.len()
-        || !submitted_round_set.is_subset(&current_rounds)
-        || unassigned_groups > 1
-        || submitted_entries.iter().copied().collect::<HashSet<_>>() != current_entries
-        || submitted_entries.len() != current_entries.len()
-    {
-        return Err(ProgramError::LayoutMismatch);
-    }
+        let current_entries = category_entries(&mut transaction, category_id).await?;
 
-    let mut round_position = 0;
-    for round in rounds {
-        if let Some(round_id) = round.round_id {
-            sqlx::query("UPDATE program_rounds SET position = $1 WHERE id = $2")
-                .bind(round_position)
-                .bind(round_id)
-                .execute(&mut *transaction)
-                .await?;
-            round_position += 1;
+        let submitted_rounds: Vec<Uuid> = rounds.iter().filter_map(|round| round.round_id).collect();
+        let submitted_round_set: HashSet<Uuid> = submitted_rounds.iter().copied().collect();
+        let submitted_entries: Vec<ProgramEntryRef> = rounds
+            .iter()
+            .flat_map(|round| round.entries.iter().copied())
+            .collect();
+        let unassigned_groups = rounds
+            .iter()
+            .filter(|round| round.round_id.is_none())
+            .count();
+        // Empty rounds may be omitted; they are deleted after the entries have moved.
+        if submitted_round_set.len() != submitted_rounds.len()
+            || !submitted_round_set.is_subset(&current_rounds)
+            || unassigned_groups > 1
+            || submitted_entries.iter().copied().collect::<HashSet<_>>() != current_entries
+            || submitted_entries.len() != current_entries.len()
+        {
+            return Err(ProgramError::LayoutMismatch);
         }
-        for (position, entry) in round.entries.iter().enumerate() {
-            let (sql, id) = match entry {
-                ProgramEntryRef::Song(id) => (
-                    "UPDATE wishlist_items SET round_id = $1, program_position = $2 WHERE id = $3",
-                    id,
-                ),
-                ProgramEntryRef::Medley(id) => (
-                    "UPDATE wishlist_medleys SET round_id = $1, program_position = $2 WHERE id = $3",
-                    id,
-                ),
-            };
-            sqlx::query(sql)
-                .bind(round.round_id)
-                .bind(position as i32)
-                .bind(id)
-                .execute(&mut *transaction)
-                .await?;
+
+        let mut round_position = 0;
+        for round in rounds {
+            if let Some(round_id) = round.round_id {
+                sqlx::query("UPDATE program_rounds SET position = $1 WHERE id = $2")
+                    .bind(round_position)
+                    .bind(round_id)
+                    .execute(&mut *transaction)
+                    .await?;
+                round_position += 1;
+            }
+            for (position, entry) in round.entries.iter().enumerate() {
+                let (sql, id) = match entry {
+                    ProgramEntryRef::Song(id) => (
+                        "UPDATE wishlist_items SET round_id = $1, program_position = $2 WHERE id = $3",
+                        id,
+                    ),
+                    ProgramEntryRef::Medley(id) => (
+                        "UPDATE wishlist_medleys SET round_id = $1, program_position = $2 WHERE id = $3",
+                        id,
+                    ),
+                };
+                sqlx::query(sql)
+                    .bind(round.round_id)
+                    .bind(position as i32)
+                    .bind(id)
+                    .execute(&mut *transaction)
+                    .await?;
+            }
         }
-    }
-    sqlx::query(
-        "DELETE FROM program_rounds
-         WHERE song_category_id IS NOT DISTINCT FROM $1
-           AND NOT EXISTS (
-                SELECT 1 FROM wishlist_items WHERE round_id = program_rounds.id
-                UNION ALL
-                SELECT 1 FROM wishlist_medleys WHERE round_id = program_rounds.id
-           )",
-    )
-    .bind(category_id)
-    .execute(&mut *transaction)
-    .await?;
-    renumber_rounds(&mut transaction, category_id).await?;
-    transaction.commit().await?;
-    Ok(())
+        sqlx::query(
+            "DELETE FROM program_rounds
+             WHERE song_category_id IS NOT DISTINCT FROM $1
+               AND NOT EXISTS (
+                    SELECT 1 FROM wishlist_items WHERE round_id = program_rounds.id
+                    UNION ALL
+                    SELECT 1 FROM wishlist_medleys WHERE round_id = program_rounds.id
+               )",
+        )
+        .bind(category_id)
+        .execute(&mut *transaction)
+        .await?;
+        renumber_rounds(&mut transaction, category_id).await?;
+        transaction.commit().await?;
+        Ok(())
+    })
+    .await
 }
 
 async fn category_entries(

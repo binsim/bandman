@@ -12,11 +12,7 @@ pub mod wishlist;
 pub(crate) async fn begin_serializable(
     pool: &sqlx::PgPool,
 ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
-    let mut transaction = pool.begin().await?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
-        .execute(&mut *transaction)
-        .await?;
-    Ok(transaction)
+    pool.begin_with("BEGIN ISOLATION LEVEL SERIALIZABLE").await
 }
 
 #[cfg(feature = "ssr")]
@@ -37,18 +33,20 @@ pub(crate) fn is_write_conflict(error: &sqlx::Error) -> bool {
 }
 
 #[cfg(feature = "ssr")]
-pub(crate) async fn retry_on_conflict<T, E, F, Fut>(
-    mut operation: F,
-    is_conflict: impl Fn(&E) -> bool,
-    busy: impl Fn() -> E,
-) -> Result<T, E>
+pub(crate) trait WriteConflict {
+    fn is_write_conflict(&self) -> bool;
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) async fn retry_write<T, E, F, Fut>(mut operation: F) -> Result<T, E>
 where
+    E: WriteConflict + From<sqlx::Error>,
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, E>>,
 {
     for attempt in 0..24 {
         match operation().await {
-            Err(error) if is_conflict(&error) => {
+            Err(error) if error.is_write_conflict() => {
                 for _ in 0..attempt {
                     tokio::task::yield_now().await;
                 }
@@ -56,7 +54,7 @@ where
             result => return result,
         }
     }
-    Err(busy())
+    Err(sqlx::Error::Protocol("write stayed busy".into()).into())
 }
 
 #[cfg(feature = "ssr")]

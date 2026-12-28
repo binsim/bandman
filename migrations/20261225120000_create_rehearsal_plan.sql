@@ -15,7 +15,13 @@ CREATE TABLE rehearsal_plan_entries (
     CHECK (
         (wishlist_item_id IS NOT NULL AND medley_id IS NULL)
         OR (wishlist_item_id IS NULL AND medley_id IS NOT NULL)
-    )
+    ),
+    CONSTRAINT rehearsal_plan_section_position_unique
+        UNIQUE (section, position)
+        DEFERRABLE INITIALLY DEFERRED
 );
 
-CREATE INDEX idx_rehearsal_plan_entries_section ON rehearsal_plan_entries (section, position);
+ALTER TABLE program_rounds
+    ADD CONSTRAINT program_rounds_category_position_unique
+    UNIQUE NULLS NOT DISTINCT (song_category_id, position)
+    DEFERRABLE INITIALLY DEFERRED;

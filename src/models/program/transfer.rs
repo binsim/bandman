@@ -3,14 +3,13 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 pub async fn move_song(pool: &PgPool, item_id: Uuid) -> Result<(), ProgramError> {
-    super::retry_program_write(|| move_song_once(pool, item_id)).await
-}
-
-async fn move_song_once(pool: &PgPool, item_id: Uuid) -> Result<(), ProgramError> {
-    let mut transaction = crate::models::begin_serializable(pool).await?;
-    move_song_on(&mut transaction, item_id).await?;
-    transaction.commit().await?;
-    Ok(())
+    crate::models::retry_write(|| async {
+        let mut transaction = crate::models::begin_serializable(pool).await?;
+        move_song_on(&mut transaction, item_id).await?;
+        transaction.commit().await?;
+        Ok(())
+    })
+    .await
 }
 
 pub(crate) async fn move_song_on(
@@ -58,14 +57,13 @@ pub(crate) async fn move_song_on(
 }
 
 pub async fn move_medley(pool: &PgPool, medley_id: Uuid) -> Result<(), ProgramError> {
-    super::retry_program_write(|| move_medley_once(pool, medley_id)).await
-}
-
-async fn move_medley_once(pool: &PgPool, medley_id: Uuid) -> Result<(), ProgramError> {
-    let mut transaction = crate::models::begin_serializable(pool).await?;
-    move_medley_on(&mut transaction, medley_id).await?;
-    transaction.commit().await?;
-    Ok(())
+    crate::models::retry_write(|| async {
+        let mut transaction = crate::models::begin_serializable(pool).await?;
+        move_medley_on(&mut transaction, medley_id).await?;
+        transaction.commit().await?;
+        Ok(())
+    })
+    .await
 }
 
 pub(crate) async fn move_medley_on(

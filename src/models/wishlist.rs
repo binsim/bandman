@@ -160,6 +160,13 @@ pub enum WishlistError {
 }
 
 #[cfg(feature = "ssr")]
+impl crate::models::WriteConflict for WishlistError {
+    fn is_write_conflict(&self) -> bool {
+        matches!(self, Self::Database(error) if crate::models::is_write_conflict(error))
+    }
+}
+
+#[cfg(feature = "ssr")]
 impl<'r> FromRow<'r, PgRow> for WishlistItem {
     fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
         let category: String = row.try_get("category")?;
@@ -633,62 +640,52 @@ impl WishlistItem {
             return Err(WishlistError::InvalidMedleySelection);
         }
 
-        retry_wishlist_write(|| {
-            Self::create_medley_once(pool, item_ids, &name, member_id, category_id)
-        })
-        .await
-    }
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
+            check_medley_songs(&mut transaction, item_ids).await?;
+            ensure_items_in_wishlist(&mut *transaction, item_ids).await?;
+            let already_grouped: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = ANY($1))",
+            )
+            .bind(item_ids)
+            .fetch_one(&mut *transaction)
+            .await?;
+            if already_grouped {
+                return Err(WishlistError::SongAlreadyInMedley);
+            }
 
-    async fn create_medley_once(
-        pool: &PgPool,
-        item_ids: &[Uuid],
-        name: &str,
-        member_id: Uuid,
-        category_id: Option<Uuid>,
-    ) -> Result<Uuid, WishlistError> {
-        let mut transaction = crate::models::begin_serializable(pool).await?;
-        check_medley_songs(&mut transaction, item_ids).await?;
-        ensure_items_in_wishlist(&mut *transaction, item_ids).await?;
-        let already_grouped: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = ANY($1))",
-        )
-        .bind(item_ids)
-        .fetch_one(&mut *transaction)
-        .await?;
-        if already_grouped {
-            return Err(WishlistError::SongAlreadyInMedley);
-        }
-
-        let medley_id = Uuid::new_v4();
-        sqlx::query(
-            "INSERT INTO wishlist_medleys (id, created_by, name, song_category_id) VALUES ($1, $2, $3, $4)",
-        )
-            .bind(medley_id)
-            .bind(member_id)
-            .bind(name)
-            .bind(category_id)
-            .execute(&mut *transaction)
-            .await
-            .map_err(map_medley_unique_violation)?;
-        for (position, item_id) in item_ids.iter().enumerate() {
+            let medley_id = Uuid::new_v4();
             sqlx::query(
-                "INSERT INTO wishlist_medley_items (medley_id, wishlist_item_id, position) VALUES ($1, $2, $3)",
+                "INSERT INTO wishlist_medleys (id, created_by, name, song_category_id) VALUES ($1, $2, $3, $4)",
             )
             .bind(medley_id)
-            .bind(item_id)
-            .bind(position as i32)
+            .bind(member_id)
+            .bind(&name)
+            .bind(category_id)
             .execute(&mut *transaction)
             .await
             .map_err(map_medley_unique_violation)?;
-        }
-        sqlx::query("UPDATE wishlist_items SET song_category_id = $1 WHERE id = ANY($2)")
-            .bind(category_id)
-            .bind(item_ids)
-            .execute(&mut *transaction)
-            .await?;
-        crate::models::plan::remove_songs(&mut transaction, item_ids).await?;
-        transaction.commit().await?;
-        Ok(medley_id)
+            for (position, item_id) in item_ids.iter().enumerate() {
+                sqlx::query(
+                    "INSERT INTO wishlist_medley_items (medley_id, wishlist_item_id, position) VALUES ($1, $2, $3)",
+                )
+                .bind(medley_id)
+                .bind(item_id)
+                .bind(position as i32)
+                .execute(&mut *transaction)
+                .await
+                .map_err(map_medley_unique_violation)?;
+            }
+            sqlx::query("UPDATE wishlist_items SET song_category_id = $1 WHERE id = ANY($2)")
+                .bind(category_id)
+                .bind(item_ids)
+                .execute(&mut *transaction)
+                .await?;
+            crate::models::plan::remove_songs(&mut transaction, item_ids).await?;
+            transaction.commit().await?;
+            Ok(medley_id)
+        })
+        .await
     }
 
     pub async fn move_category(
@@ -697,56 +694,51 @@ impl WishlistItem {
         category_id: Option<Uuid>,
     ) -> Result<(), WishlistError> {
         validate_assignment(pool, category_id, &[]).await?;
-        retry_wishlist_write(|| Self::move_category_once(pool, item_id, category_id)).await
-    }
-
-    async fn move_category_once(
-        pool: &PgPool,
-        item_id: Uuid,
-        category_id: Option<Uuid>,
-    ) -> Result<(), WishlistError> {
-        let mut transaction = crate::models::begin_serializable(pool).await?;
-        ensure_items_in_wishlist(&mut *transaction, &[item_id]).await?;
-        let medley_id = sqlx::query_scalar::<_, Uuid>(
-            "SELECT medley_id FROM wishlist_medley_items WHERE wishlist_item_id = $1",
-        )
-        .bind(item_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
-
-        if let Some(medley_id) = medley_id {
-            let updated =
-                sqlx::query("UPDATE wishlist_medleys SET song_category_id = $1 WHERE id = $2")
-                    .bind(category_id)
-                    .bind(medley_id)
-                    .execute(&mut *transaction)
-                    .await?
-                    .rows_affected();
-            if updated == 0 {
-                return Err(WishlistError::NotFound);
-            }
-            sqlx::query(
-                "UPDATE wishlist_items SET song_category_id = $1 WHERE id IN (SELECT wishlist_item_id FROM wishlist_medley_items WHERE medley_id = $2)",
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
+            ensure_items_in_wishlist(&mut *transaction, &[item_id]).await?;
+            let medley_id = sqlx::query_scalar::<_, Uuid>(
+                "SELECT medley_id FROM wishlist_medley_items WHERE wishlist_item_id = $1",
             )
-            .bind(category_id)
-            .bind(medley_id)
-            .execute(&mut *transaction)
+            .bind(item_id)
+            .fetch_optional(&mut *transaction)
             .await?;
-        } else {
-            let updated =
-                sqlx::query("UPDATE wishlist_items SET song_category_id = $1 WHERE id = $2")
-                    .bind(category_id)
-                    .bind(item_id)
-                    .execute(&mut *transaction)
-                    .await?
-                    .rows_affected();
-            if updated == 0 {
-                return Err(WishlistError::NotFound);
-            }
-        }
 
-        transaction.commit().await?;
-        Ok(())
+            if let Some(medley_id) = medley_id {
+                let updated =
+                    sqlx::query("UPDATE wishlist_medleys SET song_category_id = $1 WHERE id = $2")
+                        .bind(category_id)
+                        .bind(medley_id)
+                        .execute(&mut *transaction)
+                        .await?
+                        .rows_affected();
+                if updated == 0 {
+                    return Err(WishlistError::NotFound);
+                }
+                sqlx::query(
+                    "UPDATE wishlist_items SET song_category_id = $1 WHERE id IN (SELECT wishlist_item_id FROM wishlist_medley_items WHERE medley_id = $2)",
+                )
+                .bind(category_id)
+                .bind(medley_id)
+                .execute(&mut *transaction)
+                .await?;
+            } else {
+                let updated =
+                    sqlx::query("UPDATE wishlist_items SET song_category_id = $1 WHERE id = $2")
+                        .bind(category_id)
+                        .bind(item_id)
+                        .execute(&mut *transaction)
+                        .await?
+                        .rows_affected();
+                if updated == 0 {
+                    return Err(WishlistError::NotFound);
+                }
+            }
+
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn update_medley_name(
@@ -779,7 +771,7 @@ impl WishlistItem {
         member_id: Uuid,
         is_admin: bool,
     ) -> Result<(), WishlistError> {
-        retry_wishlist_write(|| {
+        crate::models::retry_write(|| {
             Self::update_medley_inner(pool, medley_id, item_ids, name, member_id, is_admin, None)
         })
         .await
@@ -796,7 +788,7 @@ impl WishlistItem {
     ) -> Result<SongMetadataAssignment, WishlistError> {
         let label_ids =
             validate_assignment(pool, metadata.category_id, &metadata.label_ids).await?;
-        retry_wishlist_write(|| {
+        crate::models::retry_write(|| {
             Self::update_medley_inner(
                 pool,
                 medley_id,
@@ -939,62 +931,57 @@ impl WishlistItem {
         {
             return Err(WishlistError::InvalidMedleySelection);
         }
-        retry_wishlist_write(|| Self::add_medley_items_once(pool, medley_id, item_ids)).await
-    }
-
-    async fn add_medley_items_once(
-        pool: &PgPool,
-        medley_id: Uuid,
-        item_ids: &[Uuid],
-    ) -> Result<(), WishlistError> {
-        let mut transaction = crate::models::begin_serializable(pool).await?;
-        ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
-        ensure_items_in_wishlist(&mut *transaction, item_ids).await?;
-        let medley = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
-            "SELECT id, song_category_id FROM wishlist_medleys WHERE id = $1",
-        )
-        .bind(medley_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let Some((_, medley_category_id)) = medley else {
-            return Err(WishlistError::NotFound);
-        };
-        check_medley_songs(&mut transaction, item_ids).await?;
-        let already_grouped: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = ANY($1))",
-        )
-        .bind(item_ids)
-        .fetch_one(&mut *transaction)
-        .await?;
-        if already_grouped {
-            return Err(WishlistError::SongAlreadyInMedley);
-        }
-        let mut position: i32 = sqlx::query_scalar(
-            "SELECT COALESCE(MAX(position), -1) + 1 FROM wishlist_medley_items WHERE medley_id = $1",
-        )
-        .bind(medley_id)
-        .fetch_one(&mut *transaction)
-        .await?;
-        for item_id in item_ids {
-            sqlx::query(
-                "INSERT INTO wishlist_medley_items (medley_id, wishlist_item_id, position) VALUES ($1, $2, $3)",
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
+            ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
+            ensure_items_in_wishlist(&mut *transaction, item_ids).await?;
+            let medley = sqlx::query_as::<_, (Uuid, Option<Uuid>)>(
+                "SELECT id, song_category_id FROM wishlist_medleys WHERE id = $1",
             )
             .bind(medley_id)
-            .bind(item_id)
-            .bind(position)
-            .execute(&mut *transaction)
-            .await
-            .map_err(map_medley_unique_violation)?;
-            position += 1;
-        }
-        sqlx::query("UPDATE wishlist_items SET song_category_id = $1 WHERE id = ANY($2)")
-            .bind(medley_category_id)
-            .bind(item_ids)
-            .execute(&mut *transaction)
+            .fetch_optional(&mut *transaction)
             .await?;
-        crate::models::plan::remove_songs(&mut transaction, item_ids).await?;
-        transaction.commit().await?;
-        Ok(())
+            let Some((_, medley_category_id)) = medley else {
+                return Err(WishlistError::NotFound);
+            };
+            check_medley_songs(&mut transaction, item_ids).await?;
+            let already_grouped: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = ANY($1))",
+            )
+            .bind(item_ids)
+            .fetch_one(&mut *transaction)
+            .await?;
+            if already_grouped {
+                return Err(WishlistError::SongAlreadyInMedley);
+            }
+            let mut position: i32 = sqlx::query_scalar(
+                "SELECT COALESCE(MAX(position), -1) + 1 FROM wishlist_medley_items WHERE medley_id = $1",
+            )
+            .bind(medley_id)
+            .fetch_one(&mut *transaction)
+            .await?;
+            for item_id in item_ids {
+                sqlx::query(
+                    "INSERT INTO wishlist_medley_items (medley_id, wishlist_item_id, position) VALUES ($1, $2, $3)",
+                )
+                .bind(medley_id)
+                .bind(item_id)
+                .bind(position)
+                .execute(&mut *transaction)
+                .await
+                .map_err(map_medley_unique_violation)?;
+                position += 1;
+            }
+            sqlx::query("UPDATE wishlist_items SET song_category_id = $1 WHERE id = ANY($2)")
+                .bind(medley_category_id)
+                .bind(item_ids)
+                .execute(&mut *transaction)
+                .await?;
+            crate::models::plan::remove_songs(&mut transaction, item_ids).await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn remove_medley_item(
@@ -1002,78 +989,74 @@ impl WishlistItem {
         medley_id: Uuid,
         item_id: Uuid,
     ) -> Result<(), WishlistError> {
-        retry_wishlist_write(|| Self::remove_medley_item_once(pool, medley_id, item_id)).await
-    }
-
-    async fn remove_medley_item_once(
-        pool: &PgPool,
-        medley_id: Uuid,
-        item_id: Uuid,
-    ) -> Result<(), WishlistError> {
-        let mut transaction = crate::models::begin_serializable(pool).await?;
-        ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
-        let removed = sqlx::query(
-            "DELETE FROM wishlist_medley_items WHERE medley_id = $1 AND wishlist_item_id = $2",
-        )
-        .bind(medley_id)
-        .bind(item_id)
-        .execute(&mut *transaction)
-        .await?
-        .rows_affected();
-        if removed == 0 {
-            return Err(WishlistError::NotFound);
-        }
-        let remaining: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM wishlist_medley_items WHERE medley_id = $1")
-                .bind(medley_id)
-                .fetch_one(&mut *transaction)
-                .await?;
-        if remaining < 2 {
-            let sections = crate::models::plan::sections_for_catalog_delete(
-                &mut transaction,
-                None,
-                Some(medley_id),
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
+            ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
+            let removed = sqlx::query(
+                "DELETE FROM wishlist_medley_items WHERE medley_id = $1 AND wishlist_item_id = $2",
             )
-            .await?;
-            sqlx::query("DELETE FROM wishlist_medleys WHERE id = $1")
-                .bind(medley_id)
-                .execute(&mut *transaction)
-                .await?;
-            crate::models::plan::compact_sections(&mut transaction, sections).await?;
-        } else {
-            let offset: i32 = sqlx::query_scalar(
-                "SELECT COALESCE(MAX(position), 0) + 1 FROM wishlist_medley_items WHERE medley_id = $1",
+            .bind(medley_id)
+            .bind(item_id)
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
+            if removed == 0 {
+                return Err(WishlistError::NotFound);
+            }
+            let remaining: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM wishlist_medley_items WHERE medley_id = $1",
             )
             .bind(medley_id)
             .fetch_one(&mut *transaction)
             .await?;
-            sqlx::query(
-                "UPDATE wishlist_medley_items SET position = position + $1 WHERE medley_id = $2",
-            )
-            .bind(offset)
-            .bind(medley_id)
-            .execute(&mut *transaction)
-            .await?;
-            sqlx::query(
-                r#"
-                WITH ordered AS (
-                    SELECT wishlist_item_id,
-                        row_number() OVER (ORDER BY position) - 1 AS new_position
-                    FROM wishlist_medley_items
-                    WHERE medley_id = $1
+            if remaining < 2 {
+                let sections = crate::models::plan::sections_for_catalog_delete(
+                    &mut transaction,
+                    None,
+                    Some(medley_id),
                 )
-                UPDATE wishlist_medley_items AS membership
-                SET position = ordered.new_position::INTEGER
-                FROM ordered
-                WHERE membership.wishlist_item_id = ordered.wishlist_item_id
-                "#,
-            )
-            .bind(medley_id)
-            .execute(&mut *transaction)
-            .await?;
-        }
-        transaction.commit().await?;
-        Ok(())
+                .await?;
+                sqlx::query("DELETE FROM wishlist_medleys WHERE id = $1")
+                    .bind(medley_id)
+                    .execute(&mut *transaction)
+                    .await?;
+                crate::models::plan::compact_sections(&mut transaction, sections).await?;
+            } else {
+                let offset: i32 = sqlx::query_scalar(
+                    "SELECT COALESCE(MAX(position), 0) + 1 FROM wishlist_medley_items WHERE medley_id = $1",
+                )
+                .bind(medley_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+                sqlx::query(
+                    "UPDATE wishlist_medley_items SET position = position + $1 WHERE medley_id = $2",
+                )
+                .bind(offset)
+                .bind(medley_id)
+                .execute(&mut *transaction)
+                .await?;
+                sqlx::query(
+                    r#"
+                    WITH ordered AS (
+                        SELECT wishlist_item_id,
+                            row_number() OVER (ORDER BY position) - 1 AS new_position
+                        FROM wishlist_medley_items
+                        WHERE medley_id = $1
+                    )
+                    UPDATE wishlist_medley_items AS membership
+                    SET position = ordered.new_position::INTEGER
+                    FROM ordered
+                    WHERE membership.wishlist_item_id = ordered.wishlist_item_id
+                    "#,
+                )
+                .bind(medley_id)
+                .execute(&mut *transaction)
+                .await?;
+            }
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     pub async fn move_medley_item(
@@ -1086,54 +1069,45 @@ impl WishlistItem {
             return Err(WishlistError::InvalidMedleySelection);
         }
 
-        retry_wishlist_write(|| {
-            Self::move_medley_item_once(pool, medley_id, item_id, position_delta)
-        })
-        .await
-    }
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
+            ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
 
-    async fn move_medley_item_once(
-        pool: &PgPool,
-        medley_id: Uuid,
-        item_id: Uuid,
-        position_delta: i32,
-    ) -> Result<Vec<Uuid>, WishlistError> {
-        let mut transaction = crate::models::begin_serializable(pool).await?;
-        ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
-
-        let mut item_ids: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT wishlist_item_id FROM wishlist_medley_items WHERE medley_id = $1 ORDER BY position",
-        )
-        .bind(medley_id)
-        .fetch_all(&mut *transaction)
-        .await?;
-        let Some(current_position) = item_ids.iter().position(|id| *id == item_id) else {
-            return Err(WishlistError::NotFound);
-        };
-        let next_position = current_position as i32 + position_delta;
-        if next_position >= 0 && (next_position as usize) < item_ids.len() {
-            item_ids.swap(current_position, next_position as usize);
-            let offset = item_ids.len() as i32;
-            sqlx::query(
-                "UPDATE wishlist_medley_items SET position = position + $1 WHERE medley_id = $2",
+            let mut item_ids: Vec<Uuid> = sqlx::query_scalar(
+                "SELECT wishlist_item_id FROM wishlist_medley_items WHERE medley_id = $1 ORDER BY position",
             )
-            .bind(offset)
             .bind(medley_id)
-            .execute(&mut *transaction)
+            .fetch_all(&mut *transaction)
             .await?;
-            for (position, item_id) in item_ids.iter().enumerate() {
+            let Some(current_position) = item_ids.iter().position(|id| *id == item_id) else {
+                return Err(WishlistError::NotFound);
+            };
+            let next_position = current_position as i32 + position_delta;
+            if next_position >= 0 && (next_position as usize) < item_ids.len() {
+                item_ids.swap(current_position, next_position as usize);
+                let offset = item_ids.len() as i32;
                 sqlx::query(
-                    "UPDATE wishlist_medley_items SET position = $1 WHERE medley_id = $2 AND wishlist_item_id = $3",
+                    "UPDATE wishlist_medley_items SET position = position + $1 WHERE medley_id = $2",
                 )
-                .bind(position as i32)
+                .bind(offset)
                 .bind(medley_id)
-                .bind(item_id)
                 .execute(&mut *transaction)
                 .await?;
+                for (position, item_id) in item_ids.iter().enumerate() {
+                    sqlx::query(
+                        "UPDATE wishlist_medley_items SET position = $1 WHERE medley_id = $2 AND wishlist_item_id = $3",
+                    )
+                    .bind(position as i32)
+                    .bind(medley_id)
+                    .bind(item_id)
+                    .execute(&mut *transaction)
+                    .await?;
+                }
             }
-        }
-        transaction.commit().await?;
-        Ok(item_ids)
+            transaction.commit().await?;
+            Ok(item_ids)
+        })
+        .await
     }
 
     pub async fn disband_medley(
@@ -1142,48 +1116,41 @@ impl WishlistItem {
         member_id: Uuid,
         is_admin: bool,
     ) -> Result<(), WishlistError> {
-        retry_wishlist_write(|| Self::disband_medley_once(pool, medley_id, member_id, is_admin))
-            .await
-    }
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
+            ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
+            let sections = crate::models::plan::sections_for_catalog_delete(
+                &mut transaction,
+                None,
+                Some(medley_id),
+            )
+            .await?;
+            let deleted = sqlx::query_scalar::<_, Uuid>(
+                "DELETE FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) RETURNING id",
+            )
+            .bind(medley_id)
+            .bind(member_id)
+            .bind(is_admin)
+            .fetch_optional(&mut *transaction)
+            .await?;
+            if deleted.is_some() {
+                crate::models::plan::compact_sections(&mut transaction, sections).await?;
+                transaction.commit().await?;
+                return Ok(());
+            }
 
-    async fn disband_medley_once(
-        pool: &PgPool,
-        medley_id: Uuid,
-        member_id: Uuid,
-        is_admin: bool,
-    ) -> Result<(), WishlistError> {
-        let mut transaction = crate::models::begin_serializable(pool).await?;
-        ensure_medley_in_wishlist(&mut *transaction, medley_id).await?;
-        let sections = crate::models::plan::sections_for_catalog_delete(
-            &mut transaction,
-            None,
-            Some(medley_id),
-        )
-        .await?;
-        let deleted = sqlx::query_scalar::<_, Uuid>(
-            "DELETE FROM wishlist_medleys WHERE id = $1 AND (created_by = $2 OR $3) RETURNING id",
-        )
-        .bind(medley_id)
-        .bind(member_id)
-        .bind(is_admin)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        if deleted.is_some() {
-            crate::models::plan::compact_sections(&mut transaction, sections).await?;
-            transaction.commit().await?;
-            return Ok(());
-        }
-
-        let exists: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
-                .bind(medley_id)
-                .fetch_one(&mut *transaction)
-                .await?;
-        Err(if exists {
-            WishlistError::MedleyForbidden
-        } else {
-            WishlistError::NotFound
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
+                    .bind(medley_id)
+                    .fetch_one(&mut *transaction)
+                    .await?;
+            Err(if exists {
+                WishlistError::MedleyForbidden
+            } else {
+                WishlistError::NotFound
+            })
         })
+        .await
     }
 
     pub async fn set_feedback(
@@ -1249,149 +1216,111 @@ impl WishlistItem {
         member_id: Uuid,
         is_admin: bool,
     ) -> Result<(), WishlistError> {
-        crate::models::retry_on_conflict(
-            || async {
-                match Self::delete_once(pool, item_id, member_id, is_admin).await {
-                    Ok(DeleteAttempt::Done) => Ok(()),
-                    Ok(DeleteAttempt::Retry) => Err(WishlistError::Database(
-                        sqlx::Error::Protocol("wishlist delete raced".into()),
-                    )),
-                    Err(error) => Err(error),
-                }
-            },
-            |error| {
-                matches!(
-                    error,
-                    WishlistError::Database(database)
-                        if crate::models::is_write_conflict(database)
-                            || matches!(database, sqlx::Error::Protocol(message) if message == "wishlist delete raced")
-                )
-            },
-            || {
-                WishlistError::Database(sqlx::Error::Protocol(
-                    "wishlist write stayed busy".into(),
-                ))
-            },
-        )
-        .await
-    }
-
-    async fn delete_once(
-        pool: &PgPool,
-        item_id: Uuid,
-        member_id: Uuid,
-        is_admin: bool,
-    ) -> Result<DeleteAttempt, WishlistError> {
-        let mut transaction = crate::models::begin_serializable(pool).await?;
-        let peeked_medley: Option<Uuid> = sqlx::query_scalar(
-            "SELECT medley_id FROM wishlist_medley_items WHERE wishlist_item_id = $1",
-        )
-        .bind(item_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let row = sqlx::query_as::<_, (Option<Uuid>, bool)>(
-            r#"
-            SELECT membership.medley_id, item.plan_only
-            FROM wishlist_items AS item
-            LEFT JOIN wishlist_medley_items AS membership
-                ON membership.wishlist_item_id = item.id
-            WHERE item.id = $1 AND (item.proposed_by = $2 OR $3)
-            "#,
-        )
-        .bind(item_id)
-        .bind(member_id)
-        .bind(is_admin)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let Some((medley_id, plan_only)) = row else {
-            let exists: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_items WHERE id = $1)")
-                    .bind(item_id)
-                    .fetch_one(&mut *transaction)
-                    .await?;
-            return Err(if exists {
-                WishlistError::DeleteForbidden
-            } else {
-                WishlistError::NotFound
-            });
-        };
-        if medley_id != peeked_medley {
-            return Ok(DeleteAttempt::Retry);
-        }
-        if plan_only {
-            return Err(WishlistError::DeleteForbidden);
-        }
-        let sections = crate::models::plan::sections_for_catalog_delete(
-            &mut transaction,
-            Some(item_id),
-            medley_id,
-        )
-        .await?;
-
-        let deleted = sqlx::query_scalar::<_, Uuid>(
-            r#"
-            DELETE FROM wishlist_items
-            WHERE id = $1 AND (proposed_by = $2 OR $3)
-            RETURNING id
-            "#,
-        )
-        .bind(item_id)
-        .bind(member_id)
-        .bind(is_admin)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        if deleted.is_none() {
-            return Err(WishlistError::NotFound);
-        }
-
-        if let Some(medley_id) = medley_id {
-            let remaining: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM wishlist_medley_items WHERE medley_id = $1",
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
+            let row = sqlx::query_as::<_, (Option<Uuid>, bool)>(
+                r#"
+                SELECT membership.medley_id, item.plan_only
+                FROM wishlist_items AS item
+                LEFT JOIN wishlist_medley_items AS membership
+                    ON membership.wishlist_item_id = item.id
+                WHERE item.id = $1 AND (item.proposed_by = $2 OR $3)
+                "#,
             )
-            .bind(medley_id)
-            .fetch_one(&mut *transaction)
+            .bind(item_id)
+            .bind(member_id)
+            .bind(is_admin)
+            .fetch_optional(&mut *transaction)
             .await?;
-            if remaining < 2 {
-                sqlx::query("DELETE FROM wishlist_medleys WHERE id = $1")
-                    .bind(medley_id)
-                    .execute(&mut *transaction)
-                    .await?;
-            } else {
-                let offset: i32 = sqlx::query_scalar(
-                    "SELECT COALESCE(MAX(position), 0) + 1 FROM wishlist_medley_items WHERE medley_id = $1",
+            let Some((medley_id, plan_only)) = row else {
+                let exists: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM wishlist_items WHERE id = $1)",
+                )
+                .bind(item_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+                return Err(if exists {
+                    WishlistError::DeleteForbidden
+                } else {
+                    WishlistError::NotFound
+                });
+            };
+            if plan_only {
+                return Err(WishlistError::DeleteForbidden);
+            }
+            let sections = crate::models::plan::sections_for_catalog_delete(
+                &mut transaction,
+                Some(item_id),
+                medley_id,
+            )
+            .await?;
+
+            let deleted = sqlx::query_scalar::<_, Uuid>(
+                r#"
+                DELETE FROM wishlist_items
+                WHERE id = $1 AND (proposed_by = $2 OR $3)
+                RETURNING id
+                "#,
+            )
+            .bind(item_id)
+            .bind(member_id)
+            .bind(is_admin)
+            .fetch_optional(&mut *transaction)
+            .await?;
+            if deleted.is_none() {
+                return Err(WishlistError::NotFound);
+            }
+
+            if let Some(medley_id) = medley_id {
+                let remaining: i64 = sqlx::query_scalar(
+                    "SELECT COUNT(*) FROM wishlist_medley_items WHERE medley_id = $1",
                 )
                 .bind(medley_id)
                 .fetch_one(&mut *transaction)
                 .await?;
-                sqlx::query(
-                    "UPDATE wishlist_medley_items SET position = position + $1 WHERE medley_id = $2",
-                )
-                .bind(offset)
-                .bind(medley_id)
-                .execute(&mut *transaction)
-                .await?;
-                sqlx::query(
-                    r#"
-                    WITH ordered AS (
-                        SELECT wishlist_item_id,
-                            row_number() OVER (ORDER BY position) - 1 AS new_position
-                        FROM wishlist_medley_items
-                        WHERE medley_id = $1
+                if remaining < 2 {
+                    sqlx::query("DELETE FROM wishlist_medleys WHERE id = $1")
+                        .bind(medley_id)
+                        .execute(&mut *transaction)
+                        .await?;
+                } else {
+                    let offset: i32 = sqlx::query_scalar(
+                        "SELECT COALESCE(MAX(position), 0) + 1 FROM wishlist_medley_items WHERE medley_id = $1",
                     )
-                    UPDATE wishlist_medley_items AS membership
-                    SET position = ordered.new_position::INTEGER
-                    FROM ordered
-                    WHERE membership.wishlist_item_id = ordered.wishlist_item_id
-                    "#,
-                )
-                .bind(medley_id)
-                .execute(&mut *transaction)
-                .await?;
+                    .bind(medley_id)
+                    .fetch_one(&mut *transaction)
+                    .await?;
+                    sqlx::query(
+                        "UPDATE wishlist_medley_items SET position = position + $1 WHERE medley_id = $2",
+                    )
+                    .bind(offset)
+                    .bind(medley_id)
+                    .execute(&mut *transaction)
+                    .await?;
+                    sqlx::query(
+                        r#"
+                        WITH ordered AS (
+                            SELECT wishlist_item_id,
+                                row_number() OVER (ORDER BY position) - 1 AS new_position
+                            FROM wishlist_medley_items
+                            WHERE medley_id = $1
+                        )
+                        UPDATE wishlist_medley_items AS membership
+                        SET position = ordered.new_position::INTEGER
+                        FROM ordered
+                        WHERE membership.wishlist_item_id = ordered.wishlist_item_id
+                        "#,
+                    )
+                    .bind(medley_id)
+                    .execute(&mut *transaction)
+                    .await?;
+                }
             }
-        }
-        crate::models::plan::compact_sections(&mut transaction, sections).await?;
-        transaction.commit().await?;
-        Ok(DeleteAttempt::Done)
+            crate::models::plan::compact_sections(&mut transaction, sections).await?;
+            transaction.commit().await?;
+            Ok(())
+        })
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1714,130 +1643,95 @@ impl WishlistItem {
         let musical_key = validate_musical_key(details.musical_key)?;
         let label_ids = validate_assignment(pool, song_category_id, label_ids).await?;
 
-        retry_wishlist_write(|| {
-            Self::create_with_song_metadata_once(
-                pool,
-                WishlistSongDetails {
-                    title: &title,
-                    artist: artist.as_deref(),
-                    link: link.as_deref(),
-                    link_title: details.link_title,
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
+            let existing: Option<(Uuid, bool)> = sqlx::query_as(
+                r#"
+                SELECT id, plan_only
+                FROM wishlist_items
+                WHERE lower(btrim(title)) = lower($1)
+                  AND lower(btrim(coalesce(artist, ''))) = lower($2)
+                "#,
+            )
+            .bind(&title)
+            .bind(artist.as_deref().unwrap_or_default())
+            .fetch_optional(&mut *transaction)
+            .await?;
+            if let Some((existing_id, plan_only)) = existing {
+                if !plan_only {
+                    return Err(WishlistError::DuplicateSong);
+                }
+                return Self::promote_plan_only_song(
+                    transaction,
+                    existing_id,
+                    link.clone(),
+                    details.link_title,
                     tempo,
-                    musical_key: musical_key.as_deref(),
-                },
-                &targets,
-                category,
-                member_id,
-                member_name,
-                song_category_id,
-                &label_ids,
-            )
-        })
-        .await
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    async fn create_with_song_metadata_once(
-        pool: &PgPool,
-        details: WishlistSongDetails<'_>,
-        targets: &[String],
-        category: WishlistCategory,
-        member_id: Uuid,
-        member_name: &str,
-        song_category_id: Option<Uuid>,
-        label_ids: &[Uuid],
-    ) -> Result<Self, WishlistError> {
-        let title = details.title.to_string();
-        let artist = details.artist.map(str::to_string);
-        let link = details.link.map(str::to_string);
-        let tempo = details.tempo;
-        let musical_key = details.musical_key.map(str::to_string);
-        let mut transaction = crate::models::begin_serializable(pool).await?;
-        let existing: Option<(Uuid, bool)> = sqlx::query_as(
-            r#"
-            SELECT id, plan_only
-            FROM wishlist_items
-            WHERE lower(btrim(title)) = lower($1)
-              AND lower(btrim(coalesce(artist, ''))) = lower($2)
-            "#,
-        )
-        .bind(&title)
-        .bind(artist.as_deref().unwrap_or_default())
-        .fetch_optional(&mut *transaction)
-        .await?;
-        if let Some((existing_id, plan_only)) = existing {
-            if !plan_only {
-                return Err(WishlistError::DuplicateSong);
+                    musical_key.clone(),
+                    targets.clone(),
+                    category,
+                    song_category_id,
+                    &label_ids,
+                )
+                .await;
             }
-            return Self::promote_plan_only_song(
-                transaction,
-                existing_id,
-                link,
-                details.link_title,
-                tempo,
-                musical_key,
-                targets.to_vec(),
-                category,
-                song_category_id,
-                label_ids,
+
+            let mut item = sqlx::query_as::<_, Self>(
+                r#"
+                INSERT INTO wishlist_items
+                    (id, title, artist, link, link_title, tempo, musical_key, targets, category, proposed_by, proposed_by_name, song_category_id)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+                RETURNING id, proposed_by, title, artist, link, link_title, tempo, musical_key, targets, category,
+                    proposed_by_name, created_at, song_category_id,
+                    (SELECT name FROM wishlist_categories WHERE id = wishlist_items.song_category_id) AS song_category_name,
+                    NULL::UUID AS medley_category_id, NULL::TEXT AS medley_category_name, NULL::UUID AS medley_id,
+                    NULL::INTEGER AS medley_position,
+                    NULL::BIGINT AS medley_size, NULL::UUID AS medley_created_by, NULL::TEXT AS medley_created_by_name, NULL::TEXT AS medley_name,
+                    program_position, round_id, plan_only
+                "#,
             )
-            .await;
-        }
+            .bind(Uuid::new_v4())
+            .bind(&title)
+            .bind(&artist)
+            .bind(&link)
+            .bind(details.link_title)
+            .bind(tempo)
+            .bind(&musical_key)
+            .bind(&targets)
+            .bind(category.to_string())
+            .bind(member_id)
+            .bind(member_name)
+            .bind(song_category_id)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(map_wishlist_unique_violation)?;
 
-        let mut item = sqlx::query_as::<_, Self>(
-            r#"
-            INSERT INTO wishlist_items
-                (id, title, artist, link, link_title, tempo, musical_key, targets, category, proposed_by, proposed_by_name, song_category_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-            RETURNING id, proposed_by, title, artist, link, link_title, tempo, musical_key, targets, category,
-                proposed_by_name, created_at, song_category_id,
-                (SELECT name FROM wishlist_categories WHERE id = wishlist_items.song_category_id) AS song_category_name,
-                NULL::UUID AS medley_category_id, NULL::TEXT AS medley_category_name, NULL::UUID AS medley_id,
-                NULL::INTEGER AS medley_position,
-                NULL::BIGINT AS medley_size, NULL::UUID AS medley_created_by, NULL::TEXT AS medley_created_by_name, NULL::TEXT AS medley_name,
-                program_position, round_id, plan_only
-            "#,
-        )
-        .bind(Uuid::new_v4())
-        .bind(title)
-        .bind(artist)
-        .bind(link)
-        .bind(details.link_title)
-        .bind(tempo)
-        .bind(&musical_key)
-        .bind(targets)
-        .bind(category.to_string())
-        .bind(member_id)
-        .bind(member_name)
-        .bind(song_category_id)
-        .fetch_one(&mut *transaction)
-        .await
-        .map_err(map_wishlist_unique_violation)?;
-
-        for label_id in label_ids {
-            sqlx::query(
-                "INSERT INTO wishlist_item_labels (wishlist_item_id, label_id) VALUES ($1, $2)",
+            for label_id in &label_ids {
+                sqlx::query(
+                    "INSERT INTO wishlist_item_labels (wishlist_item_id, label_id) VALUES ($1, $2)",
+                )
+                .bind(item.id)
+                .bind(label_id)
+                .execute(&mut *transaction)
+                .await?;
+            }
+            item.labels = sqlx::query_as::<_, SongLabel>(
+                r#"
+                SELECT label.id, label.name, label.color
+                FROM wishlist_item_labels AS assignment
+                JOIN wishlist_labels AS label ON label.id = assignment.label_id
+                WHERE assignment.wishlist_item_id = $1
+                ORDER BY lower(label.name), label.name
+                "#,
             )
             .bind(item.id)
-            .bind(label_id)
-            .execute(&mut *transaction)
+            .fetch_all(&mut *transaction)
             .await?;
-        }
-        item.labels = sqlx::query_as::<_, SongLabel>(
-            r#"
-            SELECT label.id, label.name, label.color
-            FROM wishlist_item_labels AS assignment
-            JOIN wishlist_labels AS label ON label.id = assignment.label_id
-            WHERE assignment.wishlist_item_id = $1
-            ORDER BY lower(label.name), label.name
-            "#,
-        )
-        .bind(item.id)
-        .fetch_all(&mut *transaction)
-        .await?;
-        transaction.commit().await?;
+            transaction.commit().await?;
 
-        Ok(item)
+            Ok(item)
+        })
+        .await
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1969,31 +1863,6 @@ async fn ensure_unique_medley_name(
     } else {
         Ok(())
     }
-}
-
-#[cfg(feature = "ssr")]
-enum DeleteAttempt {
-    Done,
-    Retry,
-}
-
-#[cfg(feature = "ssr")]
-async fn retry_wishlist_write<T, F, Fut>(operation: F) -> Result<T, WishlistError>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<T, WishlistError>>,
-{
-    crate::models::retry_on_conflict(
-        operation,
-        |error| {
-            matches!(
-                error,
-                WishlistError::Database(database) if crate::models::is_write_conflict(database)
-            )
-        },
-        || WishlistError::Database(sqlx::Error::Protocol("wishlist write stayed busy".into())),
-    )
-    .await
 }
 
 #[cfg(feature = "ssr")]
