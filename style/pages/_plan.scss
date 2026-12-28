@@ -15,6 +15,20 @@
   grid-template-columns: 1fr;
 }
 
+@media (max-width: 899px) {
+  .plan-section[data-plan-section="next"] {
+    order: 1;
+  }
+
+  .plan-section[data-plan-section="repeat"] {
+    order: 2;
+  }
+
+  .plan-section[data-plan-section="preparing"] {
+    order: 3;
+  }
+}
+
 @media (min-width: 900px) {
   .plan-board {
     grid-template-columns: repeat(3, minmax(0, 1fr));

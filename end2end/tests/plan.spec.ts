@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_FILE, gotoHydrated } from "./helpers";
 import {
   addCatalogEntry,
@@ -11,6 +11,7 @@ import {
   dragPlanEntry,
   planEntry,
   planSection,
+  type PlanSectionName,
 } from "./plan-helpers";
 import {
   createCategory,
@@ -38,6 +39,7 @@ test("songs and special wishes can be planned for rehearsal", async ({
     await expect(planSection(page, "preparing")).toBeVisible();
     await expect(planSection(page, "next")).toBeVisible();
     await expect(planSection(page, "repeat")).toBeVisible();
+    await expectPlanSectionOrder(page, ["preparing", "next", "repeat"]);
 
     await addCatalogEntry(page, "preparing", songTitle);
     await addSpecialWish(page, "next", {
@@ -220,6 +222,16 @@ test("dropping a plan entry outside the board returns it home", async ({
     await deleteSongs(request, [song.id]);
   }
 });
+
+test(
+  "plan sections follow rehearsal priority on a phone",
+  { tag: "@mobile" },
+  async ({ page, isMobile }) => {
+    test.skip(!isMobile, "Stacked sections use the phone order");
+    await gotoHydrated(page, "/plan");
+    await expectPlanSectionOrder(page, ["next", "repeat", "preparing"]);
+  },
+);
 
 test(
   "plan entries can be moved with buttons on a phone",
@@ -743,3 +755,22 @@ test(
     }
   },
 );
+
+async function expectPlanSectionOrder(page: Page, expected: PlanSectionName[]) {
+  const positions = await Promise.all(
+    expected.map(async (section) => {
+      const box = await planSection(page, section).boundingBox();
+      expect(box).not.toBeNull();
+      return { section, y: box!.y, x: box!.x };
+    }),
+  );
+  const sameRow = positions.every(
+    (item) => Math.abs(item.y - positions[0].y) < 8,
+  );
+  const visualOrder = [...positions]
+    .sort((left, right) =>
+      sameRow ? left.x - right.x : left.y - right.y || left.x - right.x,
+    )
+    .map((item) => item.section);
+  expect(visualOrder).toEqual(expected);
+}
