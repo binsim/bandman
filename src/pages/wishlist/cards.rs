@@ -1,7 +1,27 @@
 use super::metadata::SongMetadataBadges;
-use crate::models::{SongMetadataAssignment, WishlistItem};
+use crate::models::{ProgramEntryRef, SongMetadataAssignment, WishlistItem};
 use leptos::prelude::*;
 use leptos_fluent::tr;
+
+/// Song or medley body used on the program and plan boards.
+#[component]
+pub(crate) fn CatalogEntryCard(
+    entry: ProgramEntryRef,
+    songs: Signal<Vec<WishlistItem>>,
+    href: String,
+) -> impl IntoView {
+    match entry {
+        ProgramEntryRef::Song(_) => view! {
+            <div class="wishlist-item-line">
+                {move || songs.get().into_iter().next().map(|song| view! {
+                    <SongCardBody item=song href=href.clone()/>
+                })}
+            </div>
+        }
+        .into_any(),
+        ProgramEntryRef::Medley(_) => view! { <MedleyCardInner songs href=href/> }.into_any(),
+    }
+}
 
 /// Title, artist and labels of one song, matching the wishlist board.
 #[component]

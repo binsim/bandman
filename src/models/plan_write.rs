@@ -1,9 +1,9 @@
 use super::plan::{
-    PlanEntry, PlanError, PlanSection, lock_plan_board, rewrite_positions, section_ids,
-    validate_note,
+    PlanEntry, PlanError, PlanSection, compact_section, lock_plan_board, rewrite_positions,
+    section_ids, validate_note,
 };
 use super::program::ProgramEntryRef;
-use super::wishlist::{self, WishlistError};
+use super::wishlist::{self, map_wishlist_unique_violation};
 use sqlx::{PgConnection, PgPool};
 
 use uuid::Uuid;
@@ -45,20 +45,14 @@ pub async fn add_entry(
         }
     };
     let position = next_position(&mut transaction, section).await?;
-    let inserted = sqlx::query_as::<_, PlanEntry>(
-        "INSERT INTO rehearsal_plan_entries
-            (id, wishlist_item_id, medley_id, section, position)
-         VALUES ($1, $2, $3, $4, $5)
-         RETURNING id, wishlist_item_id, medley_id, section, position, note",
+    let inserted = insert_plan_entry(
+        &mut transaction,
+        wishlist_item_id,
+        medley_id,
+        section,
+        position,
     )
-    .bind(Uuid::new_v4())
-    .bind(wishlist_item_id)
-    .bind(medley_id)
-    .bind(section.as_str())
-    .bind(position)
-    .fetch_one(&mut *transaction)
-    .await
-    .map_err(map_unique_violation)?;
+    .await?;
     transaction.commit().await?;
     Ok(inserted)
 }
@@ -72,9 +66,9 @@ pub async fn add_special(
     member_id: Uuid,
     member_name: &str,
 ) -> Result<PlanEntry, PlanError> {
-    let title = wishlist::validate_title(title).map_err(map_song_fields)?;
-    let artist = wishlist::validate_artist(artist).map_err(map_song_fields)?;
-    let link = wishlist::validate_link(link).map_err(map_song_fields)?;
+    let title = wishlist::validate_title(title)?;
+    let artist = wishlist::validate_artist(artist)?;
+    let link = wishlist::validate_link(link)?;
     let mut transaction = pool.begin().await?;
     let song_id = Uuid::new_v4();
     sqlx::query(
@@ -90,30 +84,10 @@ pub async fn add_special(
     .bind(member_name)
     .execute(&mut *transaction)
     .await
-    .map_err(|error| {
-        if error
-            .as_database_error()
-            .is_some_and(|database| database.is_unique_violation())
-        {
-            PlanError::DuplicateSong
-        } else {
-            PlanError::Database(error)
-        }
-    })?;
+    .map_err(map_wishlist_unique_violation)?;
     let position = next_position(&mut transaction, section).await?;
-    let inserted = sqlx::query_as::<_, PlanEntry>(
-        "INSERT INTO rehearsal_plan_entries
-            (id, wishlist_item_id, medley_id, section, position)
-         VALUES ($1, $2, NULL, $3, $4)
-         RETURNING id, wishlist_item_id, medley_id, section, position, note",
-    )
-    .bind(Uuid::new_v4())
-    .bind(song_id)
-    .bind(section.as_str())
-    .bind(position)
-    .fetch_one(&mut *transaction)
-    .await
-    .map_err(map_unique_violation)?;
+    let inserted =
+        insert_plan_entry(&mut transaction, Some(song_id), None, section, position).await?;
     transaction.commit().await?;
     Ok(inserted)
 }
@@ -151,8 +125,7 @@ pub async fn move_entry(
         .await?;
     rewrite_positions(&mut transaction, &target_ids).await?;
     if from != section {
-        let source_ids = section_ids(&mut transaction, from.as_str()).await?;
-        rewrite_positions(&mut transaction, &source_ids).await?;
+        compact_section(&mut transaction, from.as_str()).await?;
     }
     transaction.commit().await?;
     Ok(())
@@ -176,14 +149,27 @@ pub async fn set_entry_note(
     Ok(())
 }
 
-fn map_song_fields(error: WishlistError) -> PlanError {
-    match error {
-        WishlistError::InvalidTitle => PlanError::InvalidTitle,
-        WishlistError::InvalidArtist => PlanError::InvalidArtist,
-        WishlistError::InvalidLink => PlanError::InvalidLink,
-        WishlistError::DuplicateSong => PlanError::DuplicateSong,
-        other => PlanError::Wishlist(other),
-    }
+async fn insert_plan_entry(
+    connection: &mut PgConnection,
+    wishlist_item_id: Option<Uuid>,
+    medley_id: Option<Uuid>,
+    section: PlanSection,
+    position: i32,
+) -> Result<PlanEntry, PlanError> {
+    sqlx::query_as::<_, PlanEntry>(
+        "INSERT INTO rehearsal_plan_entries
+            (id, wishlist_item_id, medley_id, section, position)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, wishlist_item_id, medley_id, section, position, note",
+    )
+    .bind(Uuid::new_v4())
+    .bind(wishlist_item_id)
+    .bind(medley_id)
+    .bind(section.as_str())
+    .bind(position)
+    .fetch_one(connection)
+    .await
+    .map_err(map_unique_violation)
 }
 
 async fn next_position(

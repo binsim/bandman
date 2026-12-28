@@ -62,29 +62,18 @@ export async function addSpecialWish(
   ).toBeVisible();
 }
 
-export async function addPlanSong(
+export async function addPlanEntry(
   request: APIRequestContext,
-  songId: string,
+  entry: { song: string } | { medley: string },
   section: PlanSectionName,
 ): Promise<void> {
-  const response = await request.post("/api/plan_add_entry", {
-    form: { "entry[Song]": songId, section },
-  });
+  const form =
+    "song" in entry
+      ? { "entry[Song]": entry.song, section }
+      : { "entry[Medley]": entry.medley, section };
+  const response = await request.post("/api/plan_add_entry", { form });
   if (!response.ok()) {
-    throw new Error(`Could not add song to plan: ${await response.text()}`);
-  }
-}
-
-export async function addPlanMedley(
-  request: APIRequestContext,
-  medleyId: string,
-  section: PlanSectionName,
-): Promise<void> {
-  const response = await request.post("/api/plan_add_entry", {
-    form: { "entry[Medley]": medleyId, section },
-  });
-  if (!response.ok()) {
-    throw new Error(`Could not add medley to plan: ${await response.text()}`);
+    throw new Error(`Could not add entry to plan: ${await response.text()}`);
   }
 }
 
@@ -109,21 +98,6 @@ export async function addPlanSpecial(
     kind: { Song: string };
   };
   return { id: entry.id, songId: entry.kind.Song };
-}
-
-export async function disposePlanSong(
-  request: APIRequestContext,
-  songId: string,
-  deleteSong: boolean,
-): Promise<void> {
-  const response = await request.post("/api/plan_dispose_item", {
-    form: { item_id: songId, delete_song: deleteSong },
-  });
-  if (!response.ok()) {
-    throw new Error(
-      `Could not dispose plan song ${songId}: ${await response.text()}`,
-    );
-  }
 }
 
 export async function dragPlanEntry(
@@ -162,6 +136,21 @@ type PlanListSong = {
   plan_only: boolean;
 };
 
+export async function cleanupPlanSongs(
+  request: APIRequestContext,
+  songIds: string[],
+): Promise<void> {
+  for (const id of songIds) {
+    const disposed = await request.post("/api/plan_dispose_item", {
+      form: { item_id: id, delete_song: true },
+    });
+    if (disposed.ok()) {
+      continue;
+    }
+    await deleteSong(request, id);
+  }
+}
+
 export async function cleanupPlanEntries(
   request: APIRequestContext,
   titles: string[],
@@ -177,9 +166,20 @@ export async function cleanupPlanEntries(
   const songIds = data.catalog
     .filter((song) => song.plan_only && titleSet.has(song.title))
     .map((song) => song.id);
-  for (const id of songIds) {
-    await disposePlanSong(request, id, true);
-  }
+  await cleanupPlanSongs(request, songIds);
+}
+
+export async function expectProgramHasTitle(
+  request: APIRequestContext,
+  title: string,
+  present = true,
+): Promise<void> {
+  const program = await request.post("/api/program_list");
+  expect(program.ok()).toBeTruthy();
+  const programData = (await program.json()) as {
+    items: { title: string }[];
+  };
+  expect(programData.items.some((item) => item.title === title)).toBe(present);
 }
 
 export async function deleteSongs(

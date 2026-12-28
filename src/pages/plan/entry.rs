@@ -1,15 +1,15 @@
 use super::{
-    api::{plan_finish_entry, plan_remove_entry, plan_set_note},
-    catalog::{catalog_songs, detail_href, entry_in_program, entry_plan_only},
+    api::{plan_finish_entry, plan_set_note},
+    catalog::{
+        catalog_songs, detail_href, entry_in_program, entry_plan_only, section_entries,
+        section_index,
+    },
     drag::{PlanDrag, start_entry_drag},
 };
 use crate::{
     components::{icons::TrashIcon, order_buttons::OrderButtons},
-    models::{PlanEntry, PlanSection, ProgramEntryRef, WishlistItem},
-    pages::{
-        pointer_drag::click_target_is_interactive,
-        wishlist::cards::{MedleyCardInner, SongCardBody},
-    },
+    models::{PlanEntry, PlanSection, WishlistItem},
+    pages::{pointer_drag::click_target_is_interactive, wishlist::cards::CatalogEntryCard},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -20,6 +20,7 @@ pub(super) struct PlanEntryActions {
     pub move_by: Callback<(uuid::Uuid, i32)>,
     pub open_place: Callback<uuid::Uuid>,
     pub leave: Callback<uuid::Uuid>,
+    pub remove: Callback<uuid::Uuid>,
 }
 
 #[component]
@@ -53,17 +54,8 @@ pub(super) fn PlanEntryCard(
         Memo::new(move |_| section_index(&entries.get(), entry_id).is_some_and(|index| index > 0));
     let can_move_down = Memo::new(move |_| {
         let current = entries.get();
-        let Some(index) = section_index(&current, entry_id) else {
-            return false;
-        };
-        let Some(item) = current.iter().find(|item| item.id == entry_id) else {
-            return false;
-        };
-        let section_len = current
-            .iter()
-            .filter(|other| other.section == item.section)
-            .count();
-        index + 1 < section_len
+        section_index(&current, entry_id)
+            .is_some_and(|index| index + 1 < section_entries(&current, section).len())
     });
 
     let save_note = move || {
@@ -73,20 +65,6 @@ pub(super) fn PlanEntryCard(
                 save_error.set(Some(error.to_string()));
                 reload.run(());
             }
-        });
-    };
-
-    let remove = move || {
-        if pending.get_untracked() {
-            return;
-        }
-        pending.set(true);
-        leptos::task::spawn_local(async move {
-            match plan_remove_entry(entry_id).await {
-                Ok(()) => reload.run(()),
-                Err(error) => save_error.set(Some(error.to_string())),
-            }
-            pending.set(false);
         });
     };
 
@@ -126,22 +104,7 @@ pub(super) fn PlanEntryCard(
                 navigate(&detail_href(kind), Default::default());
             }
         >
-            {match kind {
-                ProgramEntryRef::Song(_) => {
-                    let href = detail_href(kind);
-                    view! {
-                        <div class="wishlist-item-line">
-                            {move || songs.get().into_iter().next().map(|song| view! {
-                                <SongCardBody item=song href=href.clone()/>
-                            })}
-                        </div>
-                    }.into_any()
-                }
-                ProgramEntryRef::Medley(_) => {
-                    let href = detail_href(kind);
-                    view! { <MedleyCardInner songs=songs.into() href=href/> }.into_any()
-                }
-            }}
+            <CatalogEntryCard entry=kind songs=songs.into() href=detail_href(kind)/>
             <label class="plan-entry-note">
                 <span class="sr-only">{move || tr!("plan-entry-note")}</span>
                 <input
@@ -182,13 +145,7 @@ pub(super) fn PlanEntryCard(
                     title=move || tr!("plan-entry-remove")
                     data-testid="plan-entry-remove"
                     disabled=move || pending.get()
-                    on:click=move |_| {
-                        if plan_only.get() {
-                            actions.leave.run(entry_id);
-                        } else {
-                            remove();
-                        }
-                    }
+                    on:click=move |_| actions.remove.run(entry_id)
                 >
                     <TrashIcon />
                 </button>
@@ -229,16 +186,6 @@ pub(super) fn PlanEntryCard(
             />
         </Show>
     }
-}
-
-fn section_index(entries: &[PlanEntry], entry_id: uuid::Uuid) -> Option<usize> {
-    let entry = entries.iter().find(|item| item.id == entry_id)?;
-    let mut ordered: Vec<_> = entries
-        .iter()
-        .filter(|item| item.section == entry.section)
-        .collect();
-    ordered.sort_by_key(|item| (item.position, item.id));
-    ordered.iter().position(|item| item.id == entry_id)
 }
 
 fn blur_button(event: &leptos::ev::MouseEvent) {

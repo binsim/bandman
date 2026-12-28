@@ -7,15 +7,16 @@ use crate::{
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
+/// Leave dialog for a plan-only song, used by the board and the detail page.
 #[component]
-pub(super) fn PlanSongLeaveDialog(
+pub(crate) fn PlanOnlySongDelete(
+    item_id: uuid::Uuid,
     name: Signal<String>,
-    pending: RwSignal<bool>,
-    error: RwSignal<Option<String>>,
-    on_delete: Callback<()>,
-    on_program: Callback<()>,
     on_cancel: Callback<()>,
+    on_done: Callback<()>,
 ) -> impl IntoView {
+    let pending = RwSignal::new(false);
+    let error = RwSignal::new(Option::<String>::None);
     view! {
         <ConfirmDeleteDialog
             popup_test_id="plan-song-leave-confirmation"
@@ -27,11 +28,15 @@ pub(super) fn PlanSongLeaveDialog(
             cancel_test_id="plan-song-leave-cancel"
             pending=pending.into()
             error=error.into()
-            on_confirm=on_delete
+            on_confirm=Callback::new(move |_| {
+                dispose_item(item_id, true, pending, error, move || on_done.run(()));
+            })
             on_cancel=on_cancel
             extra_label=Signal::derive(move || tr!("wishlist-move-to-program").to_string())
             extra_test_id="plan-song-leave-program"
-            on_extra=on_program
+            on_extra=Callback::new(move |_| {
+                dispose_item(item_id, false, pending, error, move || on_done.run(()));
+            })
         />
     }
 }
@@ -43,93 +48,32 @@ pub(super) fn PlanLeaveHost(
     catalog: RwSignal<Vec<WishlistItem>>,
     reload: Callback<()>,
 ) -> impl IntoView {
-    let pending = RwSignal::new(false);
-    let error = RwSignal::new(Option::<String>::None);
+    let song = Memo::new(move |_| {
+        let entry_id = leaving.get()?;
+        let entry = entries
+            .get()
+            .into_iter()
+            .find(|entry| entry.id == entry_id)?;
+        let ProgramEntryRef::Song(song_id) = entry.kind else {
+            return None;
+        };
+        Some((song_id, entry_title(&entry, &catalog.get())))
+    });
     view! {
-        <Show when=move || leaving.get().is_some()>
-            <PlanSongLeaveDialog
+        <Show when=move || song.get().is_some()>
+            <PlanOnlySongDelete
+                item_id=song.get().map(|(song_id, _)| song_id).unwrap_or_default()
                 name=Signal::derive(move || {
-                    let Some(entry_id) = leaving.get() else {
-                        return String::new();
-                    };
-                    entries
-                        .get()
-                        .into_iter()
-                        .find(|entry| entry.id == entry_id)
-                        .map(|entry| entry_title(&entry, &catalog.get()))
-                        .unwrap_or_default()
-                })
-                pending
-                error
-                on_delete=Callback::new(move |_| {
-                    dispose_leaving(leaving, entries, true, pending, error, reload);
-                })
-                on_program=Callback::new(move |_| {
-                    dispose_leaving(leaving, entries, false, pending, error, reload);
+                    song.get().map(|(_, title)| title).unwrap_or_default()
                 })
                 on_cancel=Callback::new(move |_| leaving.set(None))
+                on_done=Callback::new(move |_| {
+                    leaving.set(None);
+                    reload.run(());
+                })
             />
         </Show>
     }
-}
-
-/// Leave dialog for a plan-only song opened from its detail page.
-#[component]
-pub(crate) fn PlanOnlySongDelete(
-    item_id: uuid::Uuid,
-    name: Signal<String>,
-    open: RwSignal<bool>,
-    on_done: Callback<()>,
-) -> impl IntoView {
-    let pending = RwSignal::new(false);
-    let error = RwSignal::new(Option::<String>::None);
-    view! {
-        <Show when=move || open.get()>
-            <PlanSongLeaveDialog
-                name
-                pending
-                error
-                on_delete=Callback::new(move |_| {
-                    dispose_item(item_id, true, pending, error, move || {
-                        open.set(false);
-                        on_done.run(());
-                    });
-                })
-                on_program=Callback::new(move |_| {
-                    dispose_item(item_id, false, pending, error, move || {
-                        open.set(false);
-                        on_done.run(());
-                    });
-                })
-                on_cancel=Callback::new(move |_| open.set(false))
-            />
-        </Show>
-    }
-}
-
-fn dispose_leaving(
-    leaving: RwSignal<Option<uuid::Uuid>>,
-    entries: RwSignal<Vec<PlanEntry>>,
-    delete_song: bool,
-    pending: RwSignal<bool>,
-    error: RwSignal<Option<String>>,
-    reload: Callback<()>,
-) {
-    let Some(entry_id) = leaving.get_untracked() else {
-        return;
-    };
-    let Some(ProgramEntryRef::Song(song_id)) = entries
-        .get_untracked()
-        .into_iter()
-        .find(|entry| entry.id == entry_id)
-        .map(|entry| entry.kind)
-    else {
-        return;
-    };
-    dispose_item(song_id, delete_song, pending, error, move || {
-        leaving.set(None);
-        reload.run(());
-    });
 }
 
 fn dispose_item(

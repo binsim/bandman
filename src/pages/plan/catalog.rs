@@ -1,4 +1,21 @@
-use crate::models::{PlanEntry, ProgramEntryRef, WishlistItem};
+use crate::models::{PlanEntry, PlanSection, ProgramEntryRef, WishlistItem};
+
+pub(super) fn section_entries(entries: &[PlanEntry], section: PlanSection) -> Vec<PlanEntry> {
+    let mut items: Vec<_> = entries
+        .iter()
+        .filter(|entry| entry.section == section)
+        .cloned()
+        .collect();
+    items.sort_by_key(|entry| (entry.position, entry.id));
+    items
+}
+
+pub(super) fn section_index(entries: &[PlanEntry], entry_id: uuid::Uuid) -> Option<usize> {
+    let entry = entries.iter().find(|item| item.id == entry_id)?;
+    section_entries(entries, entry.section)
+        .iter()
+        .position(|item| item.id == entry_id)
+}
 
 pub(super) fn catalog_songs(
     reference: ProgramEntryRef,

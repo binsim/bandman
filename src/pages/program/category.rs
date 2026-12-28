@@ -4,7 +4,7 @@ use super::{
     round::{ProgramNewRoundDrop, ProgramRoundSection},
 };
 use crate::models::{ProgramEntryRef, ProgramRound, WishlistItem};
-use crate::pages::wishlist::cards::{MedleyCardInner, SongCardBody};
+use crate::pages::wishlist::cards::CatalogEntryCard;
 use leptos::prelude::*;
 
 #[component]
@@ -68,20 +68,7 @@ pub(super) fn program_detail_href(entry: ProgramEntryRef) -> String {
 /// Song or medley card, using the same layout as the wishlist.
 #[component]
 pub(super) fn ProgramEntryView(entry: ProgramEntryRef, songs: Vec<WishlistItem>) -> impl IntoView {
-    let href = program_detail_href(entry);
-    match entry {
-        ProgramEntryRef::Song(_) => {
-            let song = songs.into_iter().next().unwrap_or_else(|| unreachable!());
-            view! {
-                <div class="wishlist-item-line">
-                    <SongCardBody item=song href=href/>
-                </div>
-            }
-            .into_any()
-        }
-        ProgramEntryRef::Medley(_) => {
-            let songs = RwSignal::new(songs);
-            view! { <MedleyCardInner songs=songs.into() href=href/> }.into_any()
-        }
+    view! {
+        <CatalogEntryCard entry songs=RwSignal::new(songs).into() href=program_detail_href(entry)/>
     }
 }

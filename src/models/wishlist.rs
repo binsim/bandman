@@ -634,15 +634,7 @@ impl WishlistItem {
         }
 
         let mut transaction = pool.begin().await?;
-        let existing: Vec<(Uuid, bool)> = sqlx::query_as(
-            "SELECT id, plan_only FROM wishlist_items WHERE id = ANY($1) FOR UPDATE",
-        )
-        .bind(item_ids)
-        .fetch_all(&mut *transaction)
-        .await?;
-        if existing.len() != item_ids.len() || existing.iter().any(|(_, plan_only)| *plan_only) {
-            return Err(WishlistError::InvalidMedleySelection);
-        }
+        lock_medley_songs(&mut transaction, item_ids).await?;
         ensure_items_in_wishlist(&mut *transaction, item_ids).await?;
         let already_grouped: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = ANY($1))",
@@ -835,17 +827,7 @@ impl WishlistItem {
         }
         let metadata = if can_manage { metadata } else { None };
 
-        let existing_songs: Vec<(Uuid, bool)> = sqlx::query_as(
-            "SELECT id, plan_only FROM wishlist_items WHERE id = ANY($1) ORDER BY id FOR UPDATE",
-        )
-        .bind(item_ids)
-        .fetch_all(&mut *transaction)
-        .await?;
-        if existing_songs.len() != item_ids.len()
-            || existing_songs.iter().any(|(_, plan_only)| *plan_only)
-        {
-            return Err(WishlistError::InvalidMedleySelection);
-        }
+        lock_medley_songs(&mut transaction, item_ids).await?;
         let belongs_to_another_medley: bool = sqlx::query_scalar(
             r#"
             SELECT EXISTS (
@@ -944,17 +926,7 @@ impl WishlistItem {
         let Some((_, medley_category_id)) = medley else {
             return Err(WishlistError::NotFound);
         };
-        let existing_ids: Vec<(Uuid, bool)> = sqlx::query_as(
-            "SELECT id, plan_only FROM wishlist_items WHERE id = ANY($1) FOR UPDATE",
-        )
-        .bind(item_ids)
-        .fetch_all(&mut *transaction)
-        .await?;
-        if existing_ids.len() != item_ids.len()
-            || existing_ids.iter().any(|(_, plan_only)| *plan_only)
-        {
-            return Err(WishlistError::InvalidMedleySelection);
-        }
+        lock_medley_songs(&mut transaction, item_ids).await?;
         let already_grouped: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = ANY($1))",
         )
@@ -1810,7 +1782,7 @@ impl WishlistItem {
 }
 
 #[cfg(feature = "ssr")]
-fn map_wishlist_unique_violation(error: sqlx::Error) -> WishlistError {
+pub(crate) fn map_wishlist_unique_violation(error: sqlx::Error) -> WishlistError {
     match &error {
         sqlx::Error::Database(database_error)
             if database_error.constraint() == Some("idx_wishlist_items_title_artist_unique") =>
@@ -1864,6 +1836,23 @@ async fn ensure_unique_medley_name(
     } else {
         Ok(())
     }
+}
+
+#[cfg(feature = "ssr")]
+async fn lock_medley_songs(
+    connection: &mut sqlx::PgConnection,
+    item_ids: &[Uuid],
+) -> Result<(), WishlistError> {
+    let existing: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT id, plan_only FROM wishlist_items WHERE id = ANY($1) ORDER BY id FOR UPDATE",
+    )
+    .bind(item_ids)
+    .fetch_all(&mut *connection)
+    .await?;
+    if existing.len() != item_ids.len() || existing.iter().any(|(_, plan_only)| *plan_only) {
+        return Err(WishlistError::InvalidMedleySelection);
+    }
+    Ok(())
 }
 
 #[cfg(feature = "ssr")]

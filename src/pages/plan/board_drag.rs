@@ -84,43 +84,14 @@ pub(super) fn install_plan_drag(
     reload: Callback<()>,
     queue: PlanMoveQueue,
 ) {
-    use super::{
-        api::plan_remove_entry,
-        catalog::entry_plan_only,
-        drag::{drop_target_at, over_remove_target, preview_dragged_item},
-    };
+    use super::drag::{drop_target_at, over_remove_target, preview_dragged_item};
     use crate::pages::drag_session::listen_pointer_drag;
 
     let snapshot = StoredValue::new(None::<Vec<PlanEntry>>);
     let remove_hot = RwSignal::new(false);
     provide_context(remove_hot);
     let persist_remove = move |entry_id: uuid::Uuid| {
-        let plan_only = entries
-            .get_untracked()
-            .into_iter()
-            .find(|entry| entry.id == entry_id)
-            .is_some_and(|entry| entry_plan_only(&entry, &catalog.get_untracked()));
-        if plan_only {
-            leaving.set(Some(entry_id));
-            return;
-        }
-        entries.update(|entries| {
-            let section = entries
-                .iter()
-                .find(|entry| entry.id == entry_id)
-                .map(|entry| entry.section);
-            entries.retain(|entry| entry.id != entry_id);
-            if let Some(section) = section {
-                super::board::reindex_section(entries, section);
-            }
-        });
-        save_error.set(None);
-        leptos::task::spawn_local(async move {
-            if let Err(error) = plan_remove_entry(entry_id).await {
-                save_error.set(Some(error.to_string()));
-                reload.run(());
-            }
-        });
+        super::board::request_remove(entry_id, entries, catalog, leaving, save_error, reload);
     };
     listen_pointer_drag(
         drag,

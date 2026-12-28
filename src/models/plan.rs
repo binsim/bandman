@@ -70,16 +70,8 @@ pub enum PlanError {
     SongInMedley,
     #[error("This song exists only on the plan")]
     PlanOnlySong,
-    #[error("A song with this title and artist already exists")]
-    DuplicateSong,
     #[error(transparent)]
     Wishlist(#[from] super::wishlist::WishlistError),
-    #[error("Song title must be 1-120 characters and contain no control characters")]
-    InvalidTitle,
-    #[error("Artist must be at most 120 characters and contain no control characters")]
-    InvalidArtist,
-    #[error("Link must be a valid HTTP or HTTPS URL")]
-    InvalidLink,
     #[error("Note must be at most {0} characters")]
     InvalidNote(usize),
     #[error(transparent)]

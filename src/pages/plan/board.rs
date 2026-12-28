@@ -1,6 +1,8 @@
 use super::{
     add_dialog::PlanAddDialog,
+    api::plan_remove_entry,
     board_drag::{create_move_queue, install_plan_drag, persist_move},
+    catalog::{entry_plan_only, section_entries},
     dispose::PlanLeaveHost,
     drag::PlanDrag,
     entry::{PlanEntryActions, PlanEntryCard},
@@ -14,16 +16,6 @@ use crate::{
 use leptos::portal::Portal;
 use leptos::prelude::*;
 use leptos_fluent::tr;
-
-fn section_entries(entries: &[PlanEntry], section: PlanSection) -> Vec<PlanEntry> {
-    let mut items: Vec<_> = entries
-        .iter()
-        .filter(|entry| entry.section == section)
-        .cloned()
-        .collect();
-    items.sort_by_key(|entry| entry.position);
-    items
-}
 
 pub(super) fn reindex_section(entries: &mut [PlanEntry], section: PlanSection) {
     let mut ids: Vec<_> = entries
@@ -104,6 +96,9 @@ pub(super) fn PlanBoard(
         }),
         open_place: Callback::new(move |entry_id| placing.set(Some(entry_id))),
         leave: Callback::new(move |entry_id| leaving.set(Some(entry_id))),
+        remove: Callback::new(move |entry_id| {
+            request_remove(entry_id, entries, catalog, leaving, save_error, reload);
+        }),
     });
 
     install_plan_drag(
@@ -187,6 +182,42 @@ fn PlanSectionColumn(
             </div>
         </section>
     }
+}
+
+pub(super) fn request_remove(
+    entry_id: uuid::Uuid,
+    entries: RwSignal<Vec<PlanEntry>>,
+    catalog: RwSignal<Vec<WishlistItem>>,
+    leaving: RwSignal<Option<uuid::Uuid>>,
+    save_error: RwSignal<Option<String>>,
+    reload: Callback<()>,
+) {
+    let plan_only = entries
+        .get_untracked()
+        .into_iter()
+        .find(|entry| entry.id == entry_id)
+        .is_some_and(|entry| entry_plan_only(&entry, &catalog.get_untracked()));
+    if plan_only {
+        leaving.set(Some(entry_id));
+        return;
+    }
+    entries.update(|entries| {
+        let section = entries
+            .iter()
+            .find(|entry| entry.id == entry_id)
+            .map(|entry| entry.section);
+        entries.retain(|entry| entry.id != entry_id);
+        if let Some(section) = section {
+            reindex_section(entries, section);
+        }
+    });
+    save_error.set(None);
+    leptos::task::spawn_local(async move {
+        if let Err(error) = plan_remove_entry(entry_id).await {
+            save_error.set(Some(error.to_string()));
+            reload.run(());
+        }
+    });
 }
 
 #[component]

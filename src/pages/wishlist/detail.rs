@@ -406,21 +406,30 @@ fn WishlistDetailLoaded(
                     </Show>
                 </aside>
             </div>
-            <Show when=move || confirm_delete.get() && !item.get().plan_only>
-                <DeleteConfirmationForm
-                    item_id=id
-                    item_name=item.get().title
-                    confirm_delete
-                    on_deleted
-                />
-            </Show>
-            <Show when=move || confirm_delete.get() && item.get().plan_only>
-                <crate::pages::plan::PlanOnlySongDelete
-                    item_id=id
-                    name=Signal::derive(move || item.get().title)
-                    open=confirm_delete
-                    on_done=Callback::new(move |_| on_deleted.run(id))
-                />
+            <Show when=move || confirm_delete.get()>
+                {move || {
+                    if item.get().plan_only {
+                        view! {
+                            <crate::pages::plan::PlanOnlySongDelete
+                                item_id=id
+                                name=Signal::derive(move || item.get().title)
+                                on_cancel=Callback::new(move |_| confirm_delete.set(false))
+                                on_done=Callback::new(move |_| on_deleted.run(id))
+                            />
+                        }
+                        .into_any()
+                    } else {
+                        view! {
+                            <DeleteConfirmationForm
+                                item_id=id
+                                item_name=item.get().title
+                                confirm_delete
+                                on_deleted
+                            />
+                        }
+                        .into_any()
+                    }
+                }}
             </Show>
         }
         .into_any()

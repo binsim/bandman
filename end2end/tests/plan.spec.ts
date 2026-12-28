@@ -2,18 +2,20 @@ import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_FILE, gotoHydrated } from "./helpers";
 import {
   addCatalogEntry,
-  addPlanMedley,
-  addPlanSong,
+  addPlanEntry,
   addPlanSpecial,
   addSpecialWish,
   cleanupPlanEntries,
+  cleanupPlanSongs,
   deleteSongs,
   dragPlanEntry,
+  expectProgramHasTitle,
   planEntry,
   planSection,
   type PlanSectionName,
 } from "./plan-helpers";
 import {
+  cleanupProgramFixture,
   createCategory,
   createMedley,
   moveSongToCategory,
@@ -157,7 +159,7 @@ test("plan entries can be dragged between sections", async ({
   const songTitle = `Plan song drag ${testRunId}`;
   const song = await createSong(request, { title: songTitle });
   try {
-    await addPlanSong(request, song.id, "preparing");
+    await addPlanEntry(request, { song: song.id }, "preparing");
     await gotoHydrated(page, "/plan");
     await expect(
       planEntry(page, songTitle).getByTestId("plan-entry-up"),
@@ -193,7 +195,7 @@ test("dropping a plan entry outside the board returns it home", async ({
   const songTitle = `Plan song outside ${testRunId}`;
   const song = await createSong(request, { title: songTitle });
   try {
-    await addPlanSong(request, song.id, "repeat");
+    await addPlanEntry(request, { song: song.id }, "repeat");
     await gotoHydrated(page, "/plan");
     const source = planEntry(page, songTitle);
     await source.evaluate((element) =>
@@ -245,8 +247,8 @@ test(
       createSong(request, { title: secondTitle }),
     ]);
     try {
-      await addPlanSong(request, first.id, "preparing");
-      await addPlanSong(request, second.id, "preparing");
+      await addPlanEntry(request, { song: first.id }, "preparing");
+      await addPlanEntry(request, { song: second.id }, "preparing");
       await gotoHydrated(page, "/plan");
       const heading = planSection(page, "preparing").getByRole("heading", {
         name: "In preparation",
@@ -331,11 +333,11 @@ test(
     const songTitle = `Plan song mobile remove ${testRunId}`;
     const specialTitle = `Plan special mobile remove ${testRunId}`;
     const song = await createSong(request, { title: songTitle });
+    const special = await addPlanSpecial(request, "preparing", {
+      title: specialTitle,
+    });
     try {
-      await Promise.all([
-        addPlanSong(request, song.id, "preparing"),
-        addPlanSpecial(request, "preparing", { title: specialTitle }),
-      ]);
+      await addPlanEntry(request, { song: song.id }, "preparing");
       await gotoHydrated(page, "/plan");
       await Promise.all([
         page.waitForResponse((response) =>
@@ -356,7 +358,7 @@ test(
       ]);
       await expect(planEntry(page, specialTitle)).toHaveCount(0);
     } finally {
-      await cleanupPlanEntries(request, [specialTitle]);
+      await cleanupPlanSongs(request, [special.songId]);
       await deleteSongs(request, [song.id]);
     }
   },
@@ -371,7 +373,7 @@ test("plan entries can be removed by dropping them on the trash", async ({
   const songTitle = `Plan song remove ${testRunId}`;
   const song = await createSong(request, { title: songTitle });
   try {
-    await addPlanSong(request, song.id, "preparing");
+    await addPlanEntry(request, { song: song.id }, "preparing");
     await gotoHydrated(page, "/plan");
     await dragPlanEntry(
       page,
@@ -392,7 +394,7 @@ test("finishing a wishlist song moves it into the program", async ({
   const songTitle = `Plan song finish ${testRunId}`;
   const song = await createSong(request, { title: songTitle });
   try {
-    await addPlanSong(request, song.id, "repeat");
+    await addPlanEntry(request, { song: song.id }, "repeat");
     await gotoHydrated(page, "/plan");
     await planEntry(page, songTitle).getByTestId("plan-entry-finish").click();
     await expect(page.getByTestId("plan-finish-dialog")).toBeVisible();
@@ -403,15 +405,7 @@ test("finishing a wishlist song moves it into the program", async ({
       page.getByTestId("plan-confirm-finish").click(),
     ]);
     await expect(planEntry(page, songTitle)).toHaveCount(0);
-
-    const program = await request.post("/api/program_list");
-    expect(program.ok()).toBeTruthy();
-    const programData = (await program.json()) as {
-      items: { title: string }[];
-    };
-    expect(programData.items.some((item) => item.title === songTitle)).toBe(
-      true,
-    );
+    await expectProgramHasTitle(request, songTitle);
   } finally {
     await deleteSongs(request, [song.id]);
   }
@@ -423,11 +417,11 @@ test("finishing a special wish asks whether to delete it or move it to the progr
 }) => {
   const deletedTitle = `Plan special finish ${testRunId}`;
   const programmedTitle = `Plan special program ${testRunId}`;
+  const [deleted, programmed] = await Promise.all([
+    addPlanSpecial(request, "repeat", { title: deletedTitle }),
+    addPlanSpecial(request, "repeat", { title: programmedTitle }),
+  ]);
   try {
-    await Promise.all([
-      addPlanSpecial(request, "repeat", { title: deletedTitle }),
-      addPlanSpecial(request, "repeat", { title: programmedTitle }),
-    ]);
     await gotoHydrated(page, "/plan");
     await planEntry(page, deletedTitle)
       .getByTestId("plan-entry-finish")
@@ -451,32 +445,10 @@ test("finishing a special wish asks whether to delete it or move it to the progr
       page.getByTestId("plan-song-leave-program").click(),
     ]);
     await expect(planEntry(page, programmedTitle)).toHaveCount(0);
-
-    const program = await request.post("/api/program_list");
-    expect(program.ok()).toBeTruthy();
-    const programData = (await program.json()) as {
-      items: { title: string }[];
-    };
-    expect(programData.items.some((item) => item.title === deletedTitle)).toBe(
-      false,
-    );
-    expect(
-      programData.items.some((item) => item.title === programmedTitle),
-    ).toBe(true);
+    await expectProgramHasTitle(request, deletedTitle, false);
+    await expectProgramHasTitle(request, programmedTitle);
   } finally {
-    await cleanupPlanEntries(request, [deletedTitle, programmedTitle]);
-    const listed = await request.post("/api/wishlist_detail_list");
-    if (listed.ok()) {
-      const data = (await listed.json()) as {
-        items: { id: string; title: string }[];
-      };
-      await deleteSongs(
-        request,
-        data.items
-          .filter((item) => item.title === programmedTitle)
-          .map((item) => item.id),
-      );
-    }
+    await cleanupPlanSongs(request, [deleted.songId, programmed.songId]);
   }
 });
 
@@ -498,7 +470,7 @@ test("a planned song leaves the plan when it joins a medley", async ({
       moveSongToCategory(request, first.id, categoryId),
       moveSongToCategory(request, second.id, categoryId),
     ]);
-    await addPlanSong(request, first.id, "preparing");
+    await addPlanEntry(request, { song: first.id }, "preparing");
     await createMedley(request, [first.id, second.id], medleyName, categoryId);
     await gotoHydrated(page, "/plan");
     await expect(planEntry(page, firstTitle)).toHaveCount(0);
@@ -514,18 +486,10 @@ test("a planned song leaves the plan when it joins a medley", async ({
     ).toBeVisible();
     await page.getByTestId("plan-add-close").click();
   } finally {
-    await deleteSongs(request, [first.id, second.id]);
-    const deletedCategory = await request.post(
-      "/api/admin_delete_song_category",
-      {
-        form: { id: categoryId },
-      },
-    );
-    if (!deletedCategory.ok()) {
-      throw new Error(
-        `Could not delete test category ${categoryName}: ${await deletedCategory.text()}`,
-      );
-    }
+    await cleanupProgramFixture(request, categoryId, categoryName, [
+      first.id,
+      second.id,
+    ]);
   }
 });
 
@@ -561,9 +525,9 @@ test("plan cards open song details and return to the plan", async ({
     );
     await moveSongToProgram(request, programSong.id);
     await Promise.all([
-      addPlanSong(request, wishlistSong.id, "preparing"),
-      addPlanSong(request, programSong.id, "preparing"),
-      addPlanMedley(request, medleyId, "preparing"),
+      addPlanEntry(request, { song: wishlistSong.id }, "preparing"),
+      addPlanEntry(request, { song: programSong.id }, "preparing"),
+      addPlanEntry(request, { medley: medleyId }, "preparing"),
     ]);
     await gotoHydrated(page, "/plan");
 
@@ -603,18 +567,12 @@ test("plan cards open song details and return to the plan", async ({
     await page.getByTestId("wishlist-detail-back").click();
     await expect(page).toHaveURL(/\/plan$/);
   } finally {
-    await deleteSongs(request, createdSongIds);
-    const deletedCategory = await request.post(
-      "/api/admin_delete_song_category",
-      {
-        form: { id: categoryId },
-      },
+    await cleanupProgramFixture(
+      request,
+      categoryId,
+      categoryName,
+      createdSongIds,
     );
-    if (!deletedCategory.ok()) {
-      throw new Error(
-        `Could not delete test category ${categoryName}: ${await deletedCategory.text()}`,
-      );
-    }
   }
 });
 
@@ -625,7 +583,7 @@ test("wishlist songs can move into the program and stay on the plan", async ({
   const songTitle = `Plan song to program ${testRunId}`;
   const song = await createSong(request, { title: songTitle });
   try {
-    await addPlanSong(request, song.id, "preparing");
+    await addPlanEntry(request, { song: song.id }, "preparing");
     await gotoHydrated(page, "/plan");
     await expect(
       planEntry(page, songTitle).getByTestId("plan-entry-program"),
@@ -648,15 +606,7 @@ test("wishlist songs can move into the program and stay on the plan", async ({
     await expect(
       planSection(page, "preparing").getByText(songTitle, { exact: true }),
     ).toBeVisible();
-
-    const program = await request.post("/api/program_list");
-    expect(program.ok()).toBeTruthy();
-    const programData = (await program.json()) as {
-      items: { title: string }[];
-    };
-    expect(programData.items.some((item) => item.title === songTitle)).toBe(
-      true,
-    );
+    await expectProgramHasTitle(request, songTitle);
     const wishlist = await request.post("/api/wishlist_list");
     expect(wishlist.ok()).toBeTruthy();
     const wishlistData = (await wishlist.json()) as {
@@ -679,7 +629,7 @@ test(
     const song = await createSong(request, { title: songTitle });
     try {
       await moveSongToProgram(request, song.id);
-      await addPlanSong(request, song.id, "next");
+      await addPlanEntry(request, { song: song.id }, "next");
       await gotoHydrated(page, `/wishlist/song/${song.id}?from=plan`);
       const heading = page.locator(".wishlist-issue-heading");
       const labels = page.getByTestId("wishlist-song-labels-panel");
@@ -717,12 +667,12 @@ test(
   async ({ page, request, isMobile }) => {
     test.skip(!isMobile, "The stacked detail layout is used on small screens");
     const specialTitle = `Plan special detail line ${testRunId}`;
+    const special = await addPlanSpecial(request, "next", {
+      title: specialTitle,
+      artist: "Guest Band",
+      link: "https://example.com/special-line",
+    });
     try {
-      const special = await addPlanSpecial(request, "next", {
-        title: specialTitle,
-        artist: "Guest Band",
-        link: "https://example.com/special-line",
-      });
       await gotoHydrated(page, `/wishlist/song/${special.songId}?from=plan`);
       await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
       await expect(page.getByTestId("wishlist-move-to-program")).toHaveCount(0);
@@ -751,7 +701,7 @@ test(
       await expect(page.getByTestId("wishlist-song-edit-form")).toBeVisible();
       await expect(page.getByTestId("plan-special-form")).toHaveCount(0);
     } finally {
-      await cleanupPlanEntries(request, [specialTitle]);
+      await cleanupPlanSongs(request, [special.songId]);
     }
   },
 );

@@ -1,5 +1,6 @@
 use super::*;
 use crate::models::program::{self, ProgramEntryRef};
+use crate::models::wishlist::WishlistError;
 use crate::models::{Member, WishlistCategory, WishlistItem, WishlistSongDetails};
 
 async fn admin(pool: &PgPool) -> Member {
@@ -424,7 +425,7 @@ async fn special_wishes_are_plan_only_songs(pool: PgPool) {
             &member.name
         )
         .await,
-        Err(PlanError::InvalidTitle)
+        Err(PlanError::Wishlist(WishlistError::InvalidTitle))
     ));
     assert!(matches!(
         add_special(
@@ -437,7 +438,7 @@ async fn special_wishes_are_plan_only_songs(pool: PgPool) {
             &member.name
         )
         .await,
-        Err(PlanError::InvalidLink)
+        Err(PlanError::Wishlist(WishlistError::InvalidLink))
     ));
 
     move_entry(&pool, entry.id, PlanSection::Repeat, 0)
