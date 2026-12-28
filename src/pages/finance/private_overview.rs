@@ -7,21 +7,29 @@ use leptos_router::components::A;
 
 pub fn finance_private_overview_resource(
     year: RwSignal<i32>,
-) -> Resource<Result<PrivateOverview, ServerFnError>> {
+    private_tab: RwSignal<bool>,
+) -> Resource<Result<Option<PrivateOverview>, ServerFnError>> {
     Resource::new(
-        move || year.get(),
-        |year| async move { finance_private_overview(year).await },
+        move || (year.get(), private_tab.get()),
+        |(year, private_tab)| async move {
+            if private_tab {
+                finance_private_overview(year).await.map(Some)
+            } else {
+                Ok(None)
+            }
+        },
     )
 }
 
 #[component]
 pub fn FinancePrivatePanel(
-    overview: Resource<Result<PrivateOverview, ServerFnError>>,
+    overview: Resource<Result<Option<PrivateOverview>, ServerFnError>>,
 ) -> impl IntoView {
     view! {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("finance-loading")}</p> }>
             {move || match overview.get() {
-                Some(Ok(data)) => view! { <PrivateLoaded data/> }.into_any(),
+                Some(Ok(Some(data))) => view! { <PrivateLoaded data/> }.into_any(),
+                Some(Ok(None)) => ().into_any(),
                 Some(Err(error)) => super::detail::finance_fetch_view(error),
                 None => ().into_any(),
             }}

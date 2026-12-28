@@ -30,7 +30,6 @@ pub struct OpenExpense {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GigCost {
-    pub id: Uuid,
     pub description: String,
     pub amount_cents: i64,
     pub paid_by: Option<Uuid>,
@@ -140,7 +139,6 @@ pub struct FinanceExpenseRow {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FinanceOverview {
-    pub year: i32,
     pub years: Vec<i32>,
     pub income_cents: i64,
     pub expense_cents: i64,
@@ -243,9 +241,6 @@ impl FinanceGig {
             finance_write::lock_gig(&mut transaction, id).await?;
             finance_write::ensure_settlement_unchanged_after_payouts(&mut transaction, id, draft)
                 .await?;
-            if draft.fee_cents.is_none() {
-                finance_write::ensure_fee_can_be_removed(&mut transaction, id).await?;
-            }
             sqlx::query(
                 "UPDATE finance_gigs SET name = $1, played_on = $2, fee_cents = $3 WHERE id = $4",
             )

@@ -1,9 +1,9 @@
 use super::api::{finance_delete_gig, finance_gig, finance_save_gig_payouts};
 use super::detail::FinanceDeleteDialog;
 use super::detail::{
-    FinanceDetailHeader, FinanceFormError, finance_error_message, finance_route_id,
-    spawn_finance_delete,
+    FinanceDetailHeader, FinanceFormError, finance_error_message, spawn_finance_delete_to,
 };
+use super::form::{FinanceIdPage, finance_resource_view};
 use super::gig_settlement::{ClaimGroup, GbrPot};
 use super::money::{input_amount, money, parse_money, signed_money};
 use crate::models::{GigCost, GigDetail, GigPayoutDraft};
@@ -14,14 +14,8 @@ use uuid::Uuid;
 
 #[component]
 pub fn FinanceGigDetailPage() -> impl IntoView {
-    let gig_id = finance_route_id();
     view! {
-        <super::FinanceGate>
-            {move || match gig_id.get() {
-                Some(id) => view! { <GigDetailLoader gig_id=id/> }.into_any(),
-                None => view! { <super::FinanceNotFound/> }.into_any(),
-            }}
-        </super::FinanceGate>
+        <FinanceIdPage view=Callback::new(|id| view! { <GigDetailLoader gig_id=id/> }.into_any())/>
     }
 }
 
@@ -34,11 +28,7 @@ fn GigDetailLoader(gig_id: Uuid) -> impl IntoView {
     );
     view! {
         <Transition fallback=|| view! { <super::detail::FinanceDetailLoading/> }>
-            {move || match gig.get() {
-                Some(Ok(detail)) => view! { <GigDetailView detail version/> }.into_any(),
-                Some(Err(error)) => super::detail::finance_fetch_view(error),
-                None => ().into_any(),
-            }}
+            {move || finance_resource_view(gig.get(), |detail| view! { <GigDetailView detail version/> }.into_any())}
         </Transition>
     }
 }
@@ -103,12 +93,17 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
     let delete = Callback::new({
         let navigate = navigate.clone();
         move |_| {
-            spawn_finance_delete(delete_pending, delete_error, navigate.clone(), move || {
-                finance_delete_gig(gig_id)
-            });
+            spawn_finance_delete_to(
+                delete_pending,
+                delete_error,
+                navigate.clone(),
+                "/finance",
+                move || finance_delete_gig(gig_id),
+            );
         }
     });
-    let save_payouts = move |_| {
+    let save_payouts = move |event: leptos::ev::SubmitEvent| {
+        event.prevent_default();
         let mut drafts = Vec::new();
         for (member_id, amount) in payouts.get() {
             if amount.trim().is_empty() {
@@ -146,7 +141,6 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
                 edit_href=format!("/finance/gig/{gig_id}/edit")
                 edit_test_id="finance-edit-gig"
                 delete_test_id="finance-delete-gig"
-                icon_actions=true
                 status_key=status_key
                 status_class=status_class
                 on_delete=Callback::new(move |_| {
@@ -157,42 +151,45 @@ fn GigDetailView(detail: GigDetail, version: RwSignal<i32>) -> impl IntoView {
             {if let Some(fee_cents) = fee_cents {
                 view! {
                     <GigFeeSummary fee_cents costs=costs.clone() sum_cents/>
-                    <div
-                        class=if has_members { "finance-gig-split has-members" } else { "finance-gig-split" }
-                        data-testid="finance-claims"
-                    >
-                        <div class="finance-gig-gbr" data-testid="finance-gig-gbr">
-                            <section class="card finance-statement">
-                                <header>
-                                    <h2>{move || tr!("finance-claims-gbr")}</h2>
-                                </header>
-                                <GbrPot gbr_share_cents gbr_cents repayments/>
-                            </section>
-                            <section class="card finance-statement" data-testid="finance-gig-payouts">
-                                <header>
-                                    <h2>{move || tr!("finance-payouts")}</h2>
-                                </header>
-                                <ClaimGroup test_id="finance-claims-gbr" claims=gbr_claims payouts/>
-                            </section>
+                    <form class="finance-form" on:submit=save_payouts>
+                        <fieldset class="finance-form-fields" disabled=move || pending.get()>
+                        <div
+                            class=if has_members { "finance-gig-split has-members" } else { "finance-gig-split" }
+                            data-testid="finance-claims"
+                        >
+                            <div class="finance-gig-gbr" data-testid="finance-gig-gbr">
+                                <section class="card finance-statement">
+                                    <header>
+                                        <h2>{move || tr!("finance-claims-gbr")}</h2>
+                                    </header>
+                                    <GbrPot gbr_share_cents gbr_cents repayments/>
+                                </section>
+                                <section class="card finance-statement" data-testid="finance-gig-payouts">
+                                    <header>
+                                        <h2>{move || tr!("finance-payouts")}</h2>
+                                    </header>
+                                    <ClaimGroup test_id="finance-claims-gbr" claims=gbr_claims payouts/>
+                                </section>
+                            </div>
+                            {has_members.then(|| view! {
+                                <section class="card finance-statement finance-gig-members" data-testid="finance-gig-members">
+                                    <header>
+                                        <h2>{move || tr!("finance-claims-members")}</h2>
+                                        <strong>{move || money(member_share_cents)}</strong>
+                                    </header>
+                                    <ClaimGroup test_id="finance-claims-members" claims=member_claims payouts/>
+                                </section>
+                            })}
                         </div>
-                        {has_members.then(|| view! {
-                            <section class="card finance-statement finance-gig-members" data-testid="finance-gig-members">
-                                <header>
-                                    <h2>{move || tr!("finance-claims-members")}</h2>
-                                    <strong>{move || money(member_share_cents)}</strong>
-                                </header>
-                                <ClaimGroup test_id="finance-claims-members" claims=member_claims payouts/>
-                            </section>
-                        })}
-                    </div>
-                    <div class="form-actions finance-form-actions">
-                        <FinanceFormError error/>
-                        <button class="btn btn-primary" type="button" data-testid="finance-save-payouts"
-                            disabled=move || pending.get()
-                            on:click=save_payouts>
-                            {move || if pending.get() { tr!("finance-saving") } else { tr!("finance-save-payouts") }}
-                        </button>
-                    </div>
+                        </fieldset>
+                        <div class="form-actions finance-form-actions">
+                            <FinanceFormError error/>
+                            <button class="btn btn-primary" type="submit" data-testid="finance-save-payouts"
+                                disabled=move || pending.get()>
+                                {move || if pending.get() { tr!("finance-saving") } else { tr!("finance-save-payouts") }}
+                            </button>
+                        </div>
+                    </form>
                 }.into_any()
             } else {
                 view! {

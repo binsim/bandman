@@ -1,6 +1,9 @@
 use super::api::{finance_gig_form, finance_save_gig};
-use super::detail::{FinanceField, localize_finance_error, strip_server_error};
-use super::form::{FinanceFormActions, FinanceFormChrome, invalid_attr, use_form_alive};
+use super::detail::FinanceField;
+use super::form::{
+    FinanceFormActions, FinanceFormLoad, FinanceIdPage, FormStatus, field_error_is,
+    field_error_signal, form_error_callbacks, invalid_attr, spawn_finance_save, use_form_alive,
+};
 use super::gig_form_errors::{GigShareCheck, client_gig_errors, gig_error_at};
 use super::gig_form_fields::{CostRow, GigCostFields, GigMemberShare, GigRepaymentFields};
 use super::money::{input_amount, parse_money, today};
@@ -8,9 +11,6 @@ use crate::models::{GigCostDraft, GigDraft, GigFormData, GigRepaymentDraft, Memb
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
-use std::collections::HashSet;
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use uuid::Uuid;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -27,14 +27,7 @@ pub(super) enum GigErrorAt {
 }
 
 pub(super) type GigFormErrors = Vec<(GigErrorAt, String)>;
-
-#[derive(Clone, Copy)]
-pub(super) struct GigFormStatus {
-    pub errors: RwSignal<GigFormErrors>,
-    pub server_errors: RwSignal<GigFormErrors>,
-    pub submitted: RwSignal<bool>,
-    pub touched: RwSignal<HashSet<GigErrorAt>>,
-}
+pub(super) type GigFormStatus = FormStatus<GigErrorAt>;
 
 #[component]
 pub fn FinanceGigNewPage() -> impl IntoView {
@@ -53,22 +46,16 @@ pub fn FinanceGigNewPage() -> impl IntoView {
 
 #[component]
 pub fn FinanceGigEditPage() -> impl IntoView {
-    let gig_id = super::detail::finance_route_id();
     view! {
-        <super::FinanceGate>
-            {move || match gig_id.get() {
-                Some(id) => view! {
-                    <GigFormLoader
-                        gig_id=Some(id)
-                        test_id="finance-gig-edit"
-                        title_key="finance-edit-gig"
-                        back_href=format!("/finance/gig/{id}")
-                        back_label_key="finance-back"
-                    />
-                }.into_any(),
-                None => view! { <super::FinanceNotFound/> }.into_any(),
-            }}
-        </super::FinanceGate>
+        <FinanceIdPage view=Callback::new(|id| view! {
+            <GigFormLoader
+                gig_id=Some(id)
+                test_id="finance-gig-edit"
+                title_key="finance-edit-gig"
+                back_href=format!("/finance/gig/{id}")
+                back_label_key="finance-back"
+            />
+        }.into_any())/>
     }
 }
 
@@ -84,30 +71,16 @@ pub(super) fn GigFormLoader(
         move || gig_id,
         |gig_id| async move { finance_gig_form(gig_id).await },
     );
-    let back_href = StoredValue::new(back_href);
     view! {
-        <Suspense fallback=move || view! {
-            <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key=back_label_key.unwrap_or("finance-back") gig=true>
-                <p class="muted">{move || tr!("finance-loading")}</p>
-            </FinanceFormChrome>
-        }>
-            {move || match data.get() {
-                Some(Ok(data)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key=back_label_key.unwrap_or("finance-back") gig=true>
-                        <GigForm data/>
-                    </FinanceFormChrome>
-                }.into_any(),
-                Some(Err(error)) if super::detail::finance_missing(&error) => {
-                    view! { <super::FinanceNotFound/> }.into_any()
-                }
-                Some(Err(error)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key=back_label_key.unwrap_or("finance-back") gig=true>
-                        <p class="form-error" role="alert">{super::detail::finance_error_message(error)}</p>
-                    </FinanceFormChrome>
-                }.into_any(),
-                None => ().into_any(),
-            }}
-        </Suspense>
+        <FinanceFormLoad
+            data
+            test_id
+            title_key
+            back_href
+            back_label_key=back_label_key.unwrap_or("finance-back")
+            gig=true
+            view=Callback::new(|data| view! { <GigForm data/> }.into_any())
+        />
     }
 }
 
@@ -188,12 +161,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
     let snapshot_member_ids = StoredValue::new(snapshot_member_ids);
     let current_member_ids = StoredValue::new(current_member_ids);
     let pending = RwSignal::new(false);
-    let status = GigFormStatus {
-        errors: RwSignal::new(GigFormErrors::new()),
-        server_errors: RwSignal::new(GigFormErrors::new()),
-        submitted: RwSignal::new(false),
-        touched: RwSignal::new(HashSet::new()),
-    };
+    let status = GigFormStatus::new();
     let cost_people = data.people.clone();
     let people = StoredValue::new(data.people);
     let partner_ids = StoredValue::new(data.partner_ids);
@@ -207,150 +175,43 @@ fn GigForm(data: GigFormData) -> impl IntoView {
     let navigate = use_navigate();
     let alive = use_form_alive();
 
-    let refresh_client_errors = Callback::new({
-        let alive = Arc::clone(&alive);
-        move |()| {
-            if !alive.load(Ordering::Relaxed) {
-                return;
-            }
-            status.server_errors.set(Vec::new());
-            if status.submitted.get_untracked()
-                || status.touched.with_untracked(|fields| !fields.is_empty())
-            {
-                status.errors.set(open_amounts.with_value(|open_amounts| {
-                    people.with_value(|people| {
-                        partner_ids.with_value(|partner_ids| {
-                            let member_ids = share_member_ids(
-                                members_share.get_untracked(),
-                                snapshot_member_ids,
-                                current_member_ids,
-                            );
-                            client_gig_errors(
-                                &name.get_untracked(),
-                                &played_on.get_untracked(),
-                                &fee.get_untracked(),
-                                &costs.get_untracked(),
-                                &repayments.get_untracked(),
-                                open_amounts,
-                                GigShareCheck {
-                                    member_ids: &member_ids,
-                                    people,
-                                    partner_ids,
-                                },
-                            )
-                        })
-                    })
-                }));
-            }
-        }
-    });
-    let mark_field = Callback::new({
-        let alive = Arc::clone(&alive);
-        move |at: GigErrorAt| {
-            if !alive.load(Ordering::Relaxed) {
-                return;
-            }
-            status.touched.update(|fields| {
-                fields.insert(at);
-            });
-            refresh_client_errors.run(());
-        }
-    });
+    let inputs = GigFormInputs {
+        gig_id,
+        name,
+        played_on,
+        fee,
+        costs,
+        repayments,
+        members_share,
+        snapshot_member_ids,
+        current_member_ids,
+        people,
+        partner_ids,
+        open_amounts,
+    };
+    let (refresh_client_errors, mark) =
+        form_error_callbacks(status, alive, move || gig_client_errors(inputs));
 
     let save = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
         status.submitted.set(true);
-        let client_errors = open_amounts.with_value(|open_amounts| {
-            people.with_value(|people| {
-                partner_ids.with_value(|partner_ids| {
-                    let member_ids = share_member_ids(
-                        members_share.get(),
-                        snapshot_member_ids,
-                        current_member_ids,
-                    );
-                    client_gig_errors(
-                        &name.get(),
-                        &played_on.get(),
-                        &fee.get(),
-                        &costs.get(),
-                        &repayments.get(),
-                        open_amounts,
-                        GigShareCheck {
-                            member_ids: &member_ids,
-                            people,
-                            partner_ids,
-                        },
-                    )
-                })
-            })
-        });
+        let client_errors = gig_client_errors(inputs);
         if !client_errors.is_empty() {
             status.errors.set(client_errors);
             status.server_errors.set(Vec::new());
             return;
         }
-        let fee_cents = parse_optional_money(&fee.get());
-        let Ok(played_on) = played_on.get().parse() else {
+        let Some(draft) = gig_draft(inputs) else {
             return;
         };
-        let mut cost_drafts = Vec::new();
-        for cost in costs.get() {
-            let Some(amount_cents) = parse_money(&cost.amount) else {
-                return;
-            };
-            cost_drafts.push(GigCostDraft {
-                description: cost.description,
-                amount_cents,
-                paid_by: Uuid::parse_str(&cost.paid_by).ok(),
-            });
-        }
-        let mut repayment_drafts = Vec::new();
-        for (expense_id, amount) in repayments.get() {
-            if amount.trim().is_empty() {
-                continue;
-            }
-            let Some(amount_cents) = parse_money(&amount) else {
-                return;
-            };
-            repayment_drafts.push(GigRepaymentDraft {
-                expense_id,
-                amount_cents,
-            });
-        }
-        pending.set(true);
-        status.errors.set(Vec::new());
-        status.server_errors.set(Vec::new());
-        let navigate = navigate.clone();
-        let member_ids = share_member_ids(
-            members_share.get_untracked(),
-            snapshot_member_ids,
-            current_member_ids,
+        spawn_finance_save(
+            status,
+            pending,
+            navigate.clone(),
+            |id| format!("/finance/gig/{id}"),
+            gig_error_at,
+            move || finance_save_gig(draft),
         );
-        leptos::task::spawn_local(async move {
-            match finance_save_gig(GigDraft {
-                id: gig_id,
-                name: name.get_untracked(),
-                played_on,
-                fee_cents,
-                member_ids,
-                costs: cost_drafts,
-                repayments: repayment_drafts,
-            })
-            .await
-            {
-                Ok(id) => {
-                    navigate(&format!("/finance/gig/{id}"), Default::default());
-                    return;
-                }
-                Err(message) => {
-                    let raw = strip_server_error(&message.to_string()).to_string();
-                    status
-                        .server_errors
-                        .set(vec![(gig_error_at(&raw), localize_finance_error(&raw))]);
-                }
-            }
-            pending.set(false);
-        });
     };
 
     let has_members = members.iter().any(|person| person.active)
@@ -359,50 +220,51 @@ fn GigForm(data: GigFormData) -> impl IntoView {
 
     view! {
         <form class="finance-form" novalidate on:submit=save>
+            <fieldset class="finance-form-fields" disabled=move || pending.get()>
             <div class="finance-detail-header finance-edit-identity">
-                <FinanceField error=gig_error_signal(status, GigErrorAt::Name)>
-                    <label>
-                        <span>{move || tr!("finance-name")}</span>
+                <FinanceField error=field_error_signal(status, GigErrorAt::Name)>
+                    <label class="field">
+                        <span class="field-label">{move || tr!("finance-name")}</span>
                         <input class="input finance-edit-title" data-testid="finance-gig-name" maxlength="80"
-                            aria-invalid=move || invalid_attr(error_is(status, GigErrorAt::Name))
+                            aria-invalid=move || invalid_attr(field_error_is(status, GigErrorAt::Name))
                             prop:value=move || name.get()
                             on:input=move |event| {
                                 name.set(event_target_value(&event));
-                                mark_field.run(GigErrorAt::Name);
+                                mark.run(GigErrorAt::Name);
                             }
-                            on:blur=move |_| mark_field.run(GigErrorAt::Name)/>
+                            on:blur=move |_| mark.run(GigErrorAt::Name)/>
                     </label>
                 </FinanceField>
-                <FinanceField error=gig_error_signal(status, GigErrorAt::Date)>
-                    <label>
-                        <span>{move || tr!("finance-date")}</span>
+                <FinanceField error=field_error_signal(status, GigErrorAt::Date)>
+                    <label class="field">
+                        <span class="field-label">{move || tr!("finance-date")}</span>
                         <input class="input finance-edit-date" data-testid="finance-gig-date" type="date"
-                            aria-invalid=move || invalid_attr(error_is(status, GigErrorAt::Date))
+                            aria-invalid=move || invalid_attr(field_error_is(status, GigErrorAt::Date))
                             prop:value=move || played_on.get()
                             on:input=move |event| {
                                 played_on.set(event_target_value(&event));
-                                mark_field.run(GigErrorAt::Date);
+                                mark.run(GigErrorAt::Date);
                             }
-                            on:blur=move |_| mark_field.run(GigErrorAt::Date)/>
+                            on:blur=move |_| mark.run(GigErrorAt::Date)/>
                     </label>
                 </FinanceField>
             </div>
             <section class="card finance-statement">
-                <label class="finance-edit-amount">
-                    <span>{move || tr!("finance-fee")}</span>
-                    <FinanceField error=gig_error_signal(status, GigErrorAt::Fee)>
+                <FinanceField error=field_error_signal(status, GigErrorAt::Fee)>
+                    <label class="field finance-edit-amount">
+                        <span class="field-label">{move || tr!("finance-fee")}</span>
                         <input class="input" data-testid="finance-gig-fee" inputmode="decimal"
-                            aria-invalid=move || invalid_attr(error_is(status, GigErrorAt::Fee))
+                            aria-invalid=move || invalid_attr(field_error_is(status, GigErrorAt::Fee))
                             prop:value=move || fee.get()
                             on:input=move |event| {
                                 fee.set(event_target_value(&event));
-                                mark_field.run(GigErrorAt::Fee);
+                                mark.run(GigErrorAt::Fee);
                             }
-                            on:blur=move |_| mark_field.run(GigErrorAt::Fee)/>
-                    </FinanceField>
-                </label>
-                <GigCostFields costs next_key people=cost_people status mark_field refresh_client_errors/>
-                <FinanceField error=gig_error_signal(status, GigErrorAt::Costs)/>
+                            on:blur=move |_| mark.run(GigErrorAt::Fee)/>
+                    </label>
+                </FinanceField>
+                <GigCostFields costs next_key people=cost_people status mark refresh_client_errors/>
+                <FinanceField error=field_error_signal(status, GigErrorAt::Costs)/>
             </section>
             <div
                 class=if has_members && has_open_expenses {
@@ -416,7 +278,7 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                         <header>
                             <h2>{move || tr!("finance-repayments")}</h2>
                         </header>
-                        <GigRepaymentFields expenses=open_expenses repayments status mark_field/>
+                        <GigRepaymentFields expenses=open_expenses repayments status mark/>
                     </section>
                 })}
                 {has_members.then(|| view! {
@@ -428,42 +290,94 @@ fn GigForm(data: GigFormData) -> impl IntoView {
                     </section>
                 })}
             </div>
+            </fieldset>
             <FinanceFormActions
                 pending
                 cancel_href=gig_id.map(|id| format!("/finance/gig/{id}")).unwrap_or_else(|| "/finance".to_string())
                 save_test_id="finance-save-gig"
-                error=gig_error_signal(status, GigErrorAt::Form)
+                error=field_error_signal(status, GigErrorAt::Form)
             />
         </form>
     }
 }
 
-pub(super) fn current_errors(status: GigFormStatus) -> GigFormErrors {
-    let client = status.errors.get();
-    if client.is_empty() {
-        status.server_errors.get()
-    } else {
-        client
-    }
+#[derive(Clone, Copy)]
+struct GigFormInputs {
+    gig_id: Option<Uuid>,
+    name: RwSignal<String>,
+    played_on: RwSignal<String>,
+    fee: RwSignal<String>,
+    costs: RwSignal<Vec<CostRow>>,
+    repayments: RwSignal<Vec<(Uuid, String)>>,
+    members_share: RwSignal<bool>,
+    snapshot_member_ids: StoredValue<Vec<Uuid>>,
+    current_member_ids: StoredValue<Vec<Uuid>>,
+    people: StoredValue<Vec<crate::models::FinancePerson>>,
+    partner_ids: StoredValue<Vec<Uuid>>,
+    open_amounts: StoredValue<Vec<(Uuid, i64)>>,
 }
 
-pub(super) fn field_visible(status: GigFormStatus, at: GigErrorAt) -> bool {
-    status.submitted.get() || status.touched.with(|fields| fields.contains(&at))
-}
-
-pub(super) fn gig_error_signal(status: GigFormStatus, at: GigErrorAt) -> Signal<Option<String>> {
-    Signal::derive(move || {
-        field_visible(status, at).then(|| {
-            current_errors(status)
-                .into_iter()
-                .find(|(field, _)| *field == at)
-                .map(|(_, message)| message)
-        })?
+fn gig_client_errors(inputs: GigFormInputs) -> Vec<(GigErrorAt, String)> {
+    inputs.open_amounts.with_value(|open_amounts| {
+        inputs.people.with_value(|people| {
+            inputs.partner_ids.with_value(|partner_ids| {
+                let member_ids = share_member_ids(
+                    inputs.members_share.get_untracked(),
+                    inputs.snapshot_member_ids,
+                    inputs.current_member_ids,
+                );
+                client_gig_errors(
+                    &inputs.name.get_untracked(),
+                    &inputs.played_on.get_untracked(),
+                    &inputs.fee.get_untracked(),
+                    &inputs.costs.get_untracked(),
+                    &inputs.repayments.get_untracked(),
+                    open_amounts,
+                    GigShareCheck {
+                        member_ids: &member_ids,
+                        people,
+                        partner_ids,
+                    },
+                )
+            })
+        })
     })
 }
 
-pub(super) fn error_is(status: GigFormStatus, at: GigErrorAt) -> bool {
-    field_visible(status, at) && current_errors(status).iter().any(|(field, _)| *field == at)
+fn gig_draft(inputs: GigFormInputs) -> Option<GigDraft> {
+    let fee_cents = parse_optional_money(&inputs.fee.get_untracked());
+    let played_on = inputs.played_on.get_untracked().parse().ok()?;
+    let mut cost_drafts = Vec::new();
+    for cost in inputs.costs.get_untracked() {
+        cost_drafts.push(GigCostDraft {
+            description: cost.description,
+            amount_cents: parse_money(&cost.amount)?,
+            paid_by: Uuid::parse_str(&cost.paid_by).ok(),
+        });
+    }
+    let mut repayment_drafts = Vec::new();
+    for (expense_id, amount) in inputs.repayments.get_untracked() {
+        if amount.trim().is_empty() {
+            continue;
+        }
+        repayment_drafts.push(GigRepaymentDraft {
+            expense_id,
+            amount_cents: parse_money(&amount)?,
+        });
+    }
+    Some(GigDraft {
+        id: inputs.gig_id,
+        name: inputs.name.get_untracked(),
+        played_on,
+        fee_cents,
+        member_ids: share_member_ids(
+            inputs.members_share.get_untracked(),
+            inputs.snapshot_member_ids,
+            inputs.current_member_ids,
+        ),
+        costs: cost_drafts,
+        repayments: repayment_drafts,
+    })
 }
 
 fn parse_optional_money(value: &str) -> Option<i64> {

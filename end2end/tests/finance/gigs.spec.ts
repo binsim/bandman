@@ -75,7 +75,11 @@ test.describe("GbR gigs", () => {
         .filter({ hasText: gigName })
         .getByTestId("finance-unpaid-hint"),
     ).toBeVisible();
+  });
 
+  test("a fully repaid expense is marked repaid on the overview", async ({
+    page,
+  }, testInfo) => {
     const repaidName = financeEntryName("expense repaid", testInfo.workerIndex);
     const repaidId = await createExpense(
       page.request,

@@ -35,8 +35,10 @@ pub fn finance_label(key: &str) -> String {
 }
 
 pub fn finance_missing(error: &ServerFnError) -> bool {
-    let message = finance_error_message(error.clone());
-    message.contains("not found") || message.contains("nicht gefunden")
+    matches!(
+        strip_server_error(&error.to_string()),
+        "Gig not found" | "Expense not found"
+    )
 }
 
 pub fn finance_fetch_view(error: ServerFnError) -> AnyView {
@@ -49,11 +51,24 @@ pub fn finance_fetch_view(error: ServerFnError) -> AnyView {
     }
 }
 
+fn finance_detail_shell_class() -> &'static str {
+    let path = leptos_router::hooks::use_location()
+        .pathname
+        .get_untracked();
+    if path.starts_with("/finance/gig") {
+        "finance-detail finance-gig-detail"
+    } else if path.starts_with("/finance/expense") || path.starts_with("/finance/private") {
+        "finance-detail finance-expense-detail"
+    } else {
+        "finance-detail"
+    }
+}
+
 #[component]
 pub fn FinanceStatusPage(children: Children) -> impl IntoView {
     let private = finance_home_href() == PRIVATE_HOME;
     view! {
-        <section class="finance-detail">
+        <section class=finance_detail_shell_class()>
             <FinanceBackLink
                 href=if private { PRIVATE_HOME.to_string() } else { "/finance".to_string() }
                 label_key=if private { "finance-back-to-private" } else { "finance-back-to-overview" }
@@ -67,7 +82,7 @@ pub fn FinanceStatusPage(children: Children) -> impl IntoView {
 #[component]
 pub fn FinanceLoading() -> impl IntoView {
     view! {
-        <section>
+        <section class="finance-page">
             <h1>{move || tr!("nav-finance")}</h1>
             <p class="muted">{move || tr!("finance-loading")}</p>
         </section>
@@ -128,7 +143,6 @@ pub fn localize_finance_error(message: &str) -> String {
         "A repayment cannot be higher than the open amount" => {
             tr!("finance-error-repayment-over-open")
         }
-        "The fee cannot be removed after payouts are saved" => tr!("finance-error-fee-locked"),
         "This gig cannot change after payouts are saved" => tr!("finance-error-gig-locked"),
         "Choose who paid this cost" => tr!("finance-error-cost-payer"),
         "Enter an amount greater than zero" => tr!("finance-error-amount-positive"),
@@ -142,7 +156,7 @@ pub fn localize_finance_error(message: &str) -> String {
         }
         "Choose a PDF file" => tr!("finance-error-receipt-pdf"),
         "The PDF file must be 10 MB or smaller" => tr!("finance-error-receipt-size"),
-        "Gig not found" | "Expense not found" | "Private expense not found" => {
+        "Gig not found" | "Expense not found" => {
             tr!("finance-not-found")
         }
         other => other.to_string(),
@@ -154,19 +168,6 @@ pub fn finance_route_id() -> Memo<Option<Uuid>> {
     Memo::new(move |_| {
         params.with(|params| params.get("id").and_then(|id| Uuid::parse_str(&id).ok()))
     })
-}
-
-pub fn spawn_finance_delete<N, F, Fut>(
-    pending: RwSignal<bool>,
-    error: RwSignal<Option<String>>,
-    navigate: N,
-    delete: F,
-) where
-    N: Fn(&str, leptos_router::NavigateOptions) + Clone + 'static,
-    F: FnOnce() -> Fut + 'static,
-    Fut: std::future::Future<Output = Result<(), ServerFnError>> + 'static,
-{
-    spawn_finance_delete_to(pending, error, navigate, "/finance", delete);
 }
 
 pub fn spawn_finance_delete_to<N, F, Fut>(
@@ -274,10 +275,8 @@ pub fn FinanceDetailHeader(
     date: NaiveDate,
     edit_href: String,
     edit_test_id: &'static str,
-    delete_test_id: &'static str,
-    on_delete: Callback<()>,
-    #[prop(optional)] hide_delete: bool,
-    #[prop(optional)] icon_actions: bool,
+    #[prop(optional)] delete_test_id: Option<&'static str>,
+    #[prop(optional)] on_delete: Option<Callback<()>>,
     #[prop(optional)] status_key: Option<&'static str>,
     #[prop(optional)] status_class: &'static str,
     #[prop(optional)] payer_name: Option<String>,
@@ -309,26 +308,21 @@ pub fn FinanceDetailHeader(
                 </p>
             </div>
             <div class="finance-detail-actions">
-                <a class="btn btn-ghost btn-sm" href=edit_href data-testid=edit_test_id
+                <a class="wishlist-icon-button" href=edit_href data-testid=edit_test_id
                     aria-label=move || tr!("finance-edit")
                     title=move || tr!("finance-edit")>
-                    {if icon_actions {
-                        view! { <EditIcon/> }.into_any()
-                    } else {
-                        view! { {move || tr!("finance-edit")} }.into_any()
-                    }}
+                    <EditIcon/>
                 </a>
-                {(!hide_delete).then(|| view! {
-                    <button class="btn btn-ghost btn-danger btn-sm" type="button" data-testid=delete_test_id
-                        aria-label=move || tr!("finance-delete")
-                        title=move || tr!("finance-delete")
-                        on:click=move |_| on_delete.run(())>
-                        {if icon_actions {
-                            view! { <TrashIcon/> }.into_any()
-                        } else {
-                            view! { {move || tr!("finance-delete")} }.into_any()
-                        }}
-                    </button>
+                {on_delete.map(|on_delete| {
+                    let delete_test_id = delete_test_id.unwrap_or("finance-delete");
+                    view! {
+                        <button class="wishlist-icon-button is-danger" type="button" data-testid=delete_test_id
+                            aria-label=move || tr!("finance-delete")
+                            title=move || tr!("finance-delete")
+                            on:click=move |_| on_delete.run(())>
+                            <TrashIcon/>
+                        </button>
+                    }
                 })}
             </div>
         </div>

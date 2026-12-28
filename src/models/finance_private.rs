@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 #[cfg(feature = "ssr")]
-use super::finance_expense::{FinanceExpenseError, validate_description};
+use super::finance_expense::{FinanceExpenseError, validate_amount, validate_description};
 #[cfg(feature = "ssr")]
 use sqlx::PgPool;
 
@@ -34,7 +34,6 @@ pub struct PrivateExpenseDraft {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrivateOverview {
-    pub year: i32,
     pub years: Vec<i32>,
     pub total_cents: i64,
     pub expenses: Vec<PrivateExpenseRow>,
@@ -64,7 +63,6 @@ impl FinancePrivate {
         .await?;
         let total_cents = expenses.iter().map(|item| item.amount_cents).sum();
         Ok(PrivateOverview {
-            year,
             years: crate::models::finance_load::load_years(pool, year, member_id).await?,
             total_cents,
             expenses: expenses
@@ -111,11 +109,7 @@ impl FinancePrivate {
         draft: &PrivateExpenseDraft,
     ) -> Result<Uuid, FinanceExpenseError> {
         let description = validate_description(&draft.description)?;
-        if draft.amount_cents <= 0 {
-            return Err(FinanceExpenseError::Invalid(
-                "Enter an amount greater than zero",
-            ));
-        }
+        validate_amount(draft.amount_cents)?;
 
         if let Some(id) = draft.id {
             let updated = sqlx::query(

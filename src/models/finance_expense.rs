@@ -134,11 +134,7 @@ impl FinanceExpense {
 
     pub async fn save(pool: &PgPool, draft: &ExpenseDraft) -> Result<Uuid, FinanceExpenseError> {
         let description = validate_description(&draft.description)?;
-        if draft.amount_cents <= 0 {
-            return Err(FinanceExpenseError::Invalid(
-                "Enter an amount greater than zero",
-            ));
-        }
+        validate_amount(draft.amount_cents)?;
 
         let mut transaction = pool.begin().await?;
         crate::models::finance_write::lock_books(&mut transaction).await?;
@@ -215,6 +211,17 @@ pub(crate) fn validate_description(value: &str) -> Result<String, FinanceExpense
     super::member::trimmed_short_text(value).ok_or(FinanceExpenseError::Invalid(
         "Enter a description with 1 to 80 characters",
     ))
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) fn validate_amount(amount_cents: i64) -> Result<(), FinanceExpenseError> {
+    if amount_cents <= 0 {
+        Err(FinanceExpenseError::Invalid(
+            "Enter an amount greater than zero",
+        ))
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(feature = "ssr")]

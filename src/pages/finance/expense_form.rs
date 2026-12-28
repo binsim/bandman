@@ -2,18 +2,17 @@ use super::api::{
     finance_expense_form, finance_private_expense, finance_save_expense,
     finance_save_private_expense,
 };
-use super::detail::{FinanceField, PRIVATE_HOME, localize_finance_error, strip_server_error};
+use super::detail::{FinanceField, PRIVATE_HOME};
 use super::form::{
-    ExpenseErrorAt, FinanceFormActions, FinanceFormChrome, client_expense_errors, expense_error_at,
-    field_error_is, field_error_signal, invalid_attr, use_form_alive,
+    ExpenseErrorAt, FinanceFormActions, FinanceFormLoad, FinanceIdPage, FormStatus,
+    client_expense_errors, expense_error_at, field_error_is, field_error_signal,
+    form_error_callbacks, invalid_attr, spawn_finance_save, use_form_alive,
 };
 use super::money::{input_amount, parse_money, today};
 use crate::models::{ExpenseDraft, ExpenseFormData, Member, PrivateExpenseDraft};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
-use std::sync::Arc;
-use std::sync::atomic::Ordering;
 use uuid::Uuid;
 
 #[component]
@@ -40,24 +39,21 @@ pub fn FinanceExpenseNewPage() -> impl IntoView {
 
 #[component]
 pub fn FinanceExpenseEditPage() -> impl IntoView {
-    let expense_id = super::detail::finance_route_id();
     let member = expect_context::<Resource<Option<Member>>>();
     view! {
-        <super::FinanceGate>
-            {move || match (expense_id.get(), member.get().flatten()) {
-                (Some(id), Some(member)) => view! {
-                    <ExpenseFormLoader
-                        expense_id=Some(id)
-                        current_member=member
-                        test_id="finance-expense-edit"
-                        title_key="finance-edit-expense"
-                        back_href=format!("/finance/expense/{id}")
-                        back_label_key="finance-back"
-                    />
-                }.into_any(),
-                _ => view! { <super::FinanceNotFound/> }.into_any(),
-            }}
-        </super::FinanceGate>
+        <FinanceIdPage view=Callback::new(move |id| match member.get().flatten() {
+            Some(member) => view! {
+                <ExpenseFormLoader
+                    expense_id=Some(id)
+                    current_member=member
+                    test_id="finance-expense-edit"
+                    title_key="finance-edit-expense"
+                    back_href=format!("/finance/expense/{id}")
+                    back_label_key="finance-back"
+                />
+            }.into_any(),
+            None => view! { <super::FinanceNotFound/> }.into_any(),
+        })/>
     }
 }
 
@@ -74,31 +70,18 @@ fn ExpenseFormLoader(
         move || expense_id,
         |expense_id| async move { finance_expense_form(expense_id).await },
     );
-    let back_href = StoredValue::new(back_href);
     let current_member = StoredValue::new(current_member);
     view! {
-        <Suspense fallback=move || view! {
-            <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key=back_label_key.unwrap_or("finance-back")>
-                <p class="muted">{move || tr!("finance-loading")}</p>
-            </FinanceFormChrome>
-        }>
-            {move || match data.get() {
-                Some(Ok(data)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key=back_label_key.unwrap_or("finance-back")>
-                        <ExpenseForm data current_member=current_member.get_value()/>
-                    </FinanceFormChrome>
-                }.into_any(),
-                Some(Err(error)) if super::detail::finance_missing(&error) => {
-                    view! { <super::FinanceNotFound/> }.into_any()
-                }
-                Some(Err(error)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=back_href.get_value() back_label_key=back_label_key.unwrap_or("finance-back")>
-                        <p class="form-error" role="alert">{super::detail::finance_error_message(error)}</p>
-                    </FinanceFormChrome>
-                }.into_any(),
-                None => ().into_any(),
-            }}
-        </Suspense>
+        <FinanceFormLoad
+            data
+            test_id
+            title_key
+            back_href
+            back_label_key=back_label_key.unwrap_or("finance-back")
+            view=Callback::new(move |data| view! {
+                <ExpenseForm data current_member=current_member.get_value()/>
+            }.into_any())
+        />
     }
 }
 
@@ -148,40 +131,27 @@ pub(super) fn PrivateExpenseForm(
             }
         },
     );
-    let chrome_back = StoredValue::new(back_href);
     view! {
-        <Suspense fallback=move || view! {
-            <FinanceFormChrome test_id title_key back_href=chrome_back.get_value() back_label_key=back_label_key.unwrap_or("finance-back")>
-                <p class="muted">{move || tr!("finance-loading")}</p>
-            </FinanceFormChrome>
-        }>
-            {move || match data.get() {
-                Some(Ok(detail)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=chrome_back.get_value() back_label_key=back_label_key.unwrap_or("finance-back")>
-                        <SharedExpenseForm
-                            expense_id
-                            private=true
-                            description=detail.as_ref().map(|item| item.description.clone()).unwrap_or_default()
-                            amount_cents=detail.as_ref().map(|item| item.amount_cents)
-                            spent_on=detail.as_ref().map(|item| item.spent_on.to_string())
-                            paid_by=RwSignal::new(Uuid::nil())
-                            payer_locked=false
-                            people=Vec::new()
-                            cancel_href=expense_id.map(|id| format!("/finance/private/{id}")).unwrap_or_else(|| PRIVATE_HOME.to_string())
-                        />
-                    </FinanceFormChrome>
-                }.into_any(),
-                Some(Err(error)) if super::detail::finance_missing(&error) => {
-                    view! { <super::FinanceNotFound/> }.into_any()
-                }
-                Some(Err(error)) => view! {
-                    <FinanceFormChrome test_id title_key back_href=chrome_back.get_value() back_label_key=back_label_key.unwrap_or("finance-back")>
-                        <p class="form-error" role="alert">{super::detail::finance_error_message(error)}</p>
-                    </FinanceFormChrome>
-                }.into_any(),
-                None => ().into_any(),
-            }}
-        </Suspense>
+        <FinanceFormLoad
+            data
+            test_id
+            title_key
+            back_href
+            back_label_key=back_label_key.unwrap_or("finance-back")
+            view=Callback::new(move |detail: Option<crate::models::PrivateExpenseDetail>| view! {
+                <SharedExpenseForm
+                    expense_id
+                    private=true
+                    description=detail.as_ref().map(|item| item.description.clone()).unwrap_or_default()
+                    amount_cents=detail.as_ref().map(|item| item.amount_cents)
+                    spent_on=detail.as_ref().map(|item| item.spent_on.to_string())
+                    paid_by=RwSignal::new(Uuid::nil())
+                    payer_locked=false
+                    people=Vec::new()
+                    cancel_href=expense_id.map(|id| format!("/finance/private/{id}")).unwrap_or_else(|| PRIVATE_HOME.to_string())
+                />
+            }.into_any())
+        />
     }
 }
 
@@ -201,12 +171,7 @@ fn SharedExpenseForm(
     let amount = RwSignal::new(amount_cents.map(input_amount).unwrap_or_default());
     let spent_on = RwSignal::new(spent_on.unwrap_or_else(|| today().to_string()));
     let pending = RwSignal::new(false);
-    let errors = RwSignal::new(Vec::<(ExpenseErrorAt, String)>::new());
-    let server_error = RwSignal::new(None::<(ExpenseErrorAt, String)>);
-    let submitted = RwSignal::new(false);
-    let description_touched = RwSignal::new(false);
-    let date_touched = RwSignal::new(false);
-    let amount_touched = RwSignal::new(false);
+    let status = FormStatus::<ExpenseErrorAt>::new();
     let navigate = use_navigate();
     let alive = use_form_alive();
     let description_id = if private {
@@ -230,45 +195,22 @@ fn SharedExpenseForm(
         "finance-save-expense"
     };
 
-    let refresh_client_errors = Callback::new({
-        let alive = Arc::clone(&alive);
-        move |()| {
-            if !alive.load(Ordering::Relaxed) {
-                return;
-            }
-            server_error.set(None);
-            if submitted.get_untracked()
-                || description_touched.get_untracked()
-                || date_touched.get_untracked()
-                || amount_touched.get_untracked()
-            {
-                errors.set(client_expense_errors(
-                    &description.get_untracked(),
-                    &spent_on.get_untracked(),
-                    &amount.get_untracked(),
-                ));
-            }
-        }
-    });
-    let mark_touched = Callback::new({
-        let alive = Arc::clone(&alive);
-        move |touched: RwSignal<bool>| {
-            if !alive.load(Ordering::Relaxed) {
-                return;
-            }
-            touched.set(true);
-            refresh_client_errors.run(());
-        }
+    let (_, mark) = form_error_callbacks(status, alive, move || {
+        client_expense_errors(
+            &description.get_untracked(),
+            &spent_on.get_untracked(),
+            &amount.get_untracked(),
+        )
     });
 
     let save = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
-        submitted.set(true);
+        status.submitted.set(true);
         let client_errors =
             client_expense_errors(&description.get(), &spent_on.get(), &amount.get());
         if !client_errors.is_empty() {
-            errors.set(client_errors);
-            server_error.set(None);
+            status.errors.set(client_errors);
+            status.server_errors.set(Vec::new());
             return;
         }
         let Some(amount_cents) = parse_money(&amount.get()) else {
@@ -277,120 +219,116 @@ fn SharedExpenseForm(
         let Ok(spent_on) = spent_on.get().parse() else {
             return;
         };
-        pending.set(true);
-        errors.set(Vec::new());
-        server_error.set(None);
-        let navigate = navigate.clone();
-        leptos::task::spawn_local(async move {
-            let result = if private {
-                finance_save_private_expense(PrivateExpenseDraft {
-                    id: expense_id,
-                    description: description.get_untracked(),
-                    amount_cents,
-                    spent_on,
-                })
-                .await
-            } else {
-                finance_save_expense(ExpenseDraft {
-                    id: expense_id,
-                    description: description.get_untracked(),
-                    amount_cents,
-                    spent_on,
-                    paid_by: paid_by.get_untracked(),
-                })
-                .await
-            };
-            match result {
-                Ok(id) => {
-                    let href = if private {
-                        format!("/finance/private/{id}")
-                    } else {
-                        format!("/finance/expense/{id}")
-                    };
-                    navigate(&href, Default::default());
-                    return;
+        spawn_finance_save(
+            status,
+            pending,
+            navigate.clone(),
+            move |id| {
+                if private {
+                    format!("/finance/private/{id}")
+                } else {
+                    format!("/finance/expense/{id}")
                 }
-                Err(message) => {
-                    let raw = strip_server_error(&message.to_string()).to_string();
-                    server_error.set(Some((expense_error_at(&raw), localize_finance_error(&raw))));
+            },
+            expense_error_at,
+            move || async move {
+                if private {
+                    finance_save_private_expense(PrivateExpenseDraft {
+                        id: expense_id,
+                        description: description.get_untracked(),
+                        amount_cents,
+                        spent_on,
+                    })
+                    .await
+                } else {
+                    finance_save_expense(ExpenseDraft {
+                        id: expense_id,
+                        description: description.get_untracked(),
+                        amount_cents,
+                        spent_on,
+                        paid_by: paid_by.get_untracked(),
+                    })
+                    .await
                 }
-            }
-            pending.set(false);
-        });
+            },
+        );
     };
 
     view! {
         <form class="finance-form" novalidate on:submit=save>
+            <fieldset class="finance-form-fields" disabled=move || pending.get()>
             <div class="finance-detail-header finance-edit-identity">
-                <FinanceField error=field_error_signal(errors, server_error, submitted, description_touched, ExpenseErrorAt::Description)>
-                    <label>
-                        <span>{move || tr!("finance-description")}</span>
+                <FinanceField error=field_error_signal(status, ExpenseErrorAt::Description)>
+                    <label class="field">
+                        <span class="field-label">{move || tr!("finance-description")}</span>
                         <input class="input finance-edit-title" data-testid=description_id maxlength="80"
-                            aria-invalid=move || invalid_attr(field_error_is(errors, server_error, submitted, description_touched, ExpenseErrorAt::Description))
+                            aria-invalid=move || invalid_attr(field_error_is(status, ExpenseErrorAt::Description))
                             prop:value=move || description.get()
                             on:input=move |event| {
                                 description.set(event_target_value(&event));
-                                mark_touched.run(description_touched);
+                                mark.run(ExpenseErrorAt::Description);
                             }
-                            on:blur=move |_| mark_touched.run(description_touched)/>
+                            on:blur=move |_| mark.run(ExpenseErrorAt::Description)/>
                     </label>
                 </FinanceField>
-                <FinanceField error=field_error_signal(errors, server_error, submitted, date_touched, ExpenseErrorAt::Date)>
-                    <label>
-                        <span>{move || tr!("finance-date")}</span>
+                <FinanceField error=field_error_signal(status, ExpenseErrorAt::Date)>
+                    <label class="field">
+                        <span class="field-label">{move || tr!("finance-date")}</span>
                         <input class="input finance-edit-date" data-testid=date_id type="date"
-                            aria-invalid=move || invalid_attr(field_error_is(errors, server_error, submitted, date_touched, ExpenseErrorAt::Date))
+                            aria-invalid=move || invalid_attr(field_error_is(status, ExpenseErrorAt::Date))
                             prop:value=move || spent_on.get()
                             on:input=move |event| {
                                 spent_on.set(event_target_value(&event));
-                                mark_touched.run(date_touched);
+                                mark.run(ExpenseErrorAt::Date);
                             }
-                            on:blur=move |_| mark_touched.run(date_touched)/>
+                            on:blur=move |_| mark.run(ExpenseErrorAt::Date)/>
                     </label>
                 </FinanceField>
             </div>
             <section class="card finance-statement">
-                <label class="finance-edit-amount">
-                    <span>{move || tr!("finance-amount")}</span>
-                    <FinanceField error=field_error_signal(errors, server_error, submitted, amount_touched, ExpenseErrorAt::Amount)>
+                <FinanceField error=field_error_signal(status, ExpenseErrorAt::Amount)>
+                    <label class="field finance-edit-amount">
+                        <span class="field-label">{move || tr!("finance-amount")}</span>
                         <input class="input" data-testid=amount_id inputmode="decimal"
-                            aria-invalid=move || invalid_attr(field_error_is(errors, server_error, submitted, amount_touched, ExpenseErrorAt::Amount))
+                            aria-invalid=move || invalid_attr(field_error_is(status, ExpenseErrorAt::Amount))
                             prop:value=move || amount.get()
                             on:input=move |event| {
                                 amount.set(event_target_value(&event));
-                                mark_touched.run(amount_touched);
+                                mark.run(ExpenseErrorAt::Amount);
                             }
-                            on:blur=move |_| mark_touched.run(amount_touched)/>
-                    </FinanceField>
-                </label>
-                {(!private).then(|| view! {
-                    <label class="finance-edit-paid-by">
-                        <span>{move || tr!("finance-paid-by")}</span>
-                        <select class="select" data-testid="finance-expense-paid-by"
-                            prop:value=move || paid_by.get().to_string()
-                            disabled=payer_locked
-                            on:change=move |event| {
-                                if let Ok(id) = event_target_value(&event).parse() {
-                                    paid_by.set(id);
-                                }
-                            }>
-                            {people.into_iter().map(|person| view! {
-                                <option value=person.id.to_string()>{person.name}</option>
-                            }).collect_view()}
-                        </select>
+                            on:blur=move |_| mark.run(ExpenseErrorAt::Amount)/>
                     </label>
+                </FinanceField>
+                {(!private).then(|| view! {
+                    <FinanceField error=field_error_signal(status, ExpenseErrorAt::PaidBy)>
+                        <label class="field finance-edit-paid-by">
+                            <span class="field-label">{move || tr!("finance-paid-by")}</span>
+                            <select class="select" data-testid="finance-expense-paid-by"
+                                aria-invalid=move || invalid_attr(field_error_is(status, ExpenseErrorAt::PaidBy))
+                                prop:value=move || paid_by.get().to_string()
+                                disabled=payer_locked
+                                on:change=move |event| {
+                                    if let Ok(id) = event_target_value(&event).parse() {
+                                        paid_by.set(id);
+                                    }
+                                }>
+                                {people.into_iter().map(|person| view! {
+                                    <option value=person.id.to_string()>{person.name}</option>
+                                }).collect_view()}
+                            </select>
+                        </label>
+                    </FinanceField>
                     {payer_locked.then(|| view! {
                         <p class="muted" data-testid="finance-payer-locked">{move || tr!("finance-error-payer-locked")}</p>
                     })}
                 })}
             </section>
+            </fieldset>
             <FinanceFormActions
                 pending
                 cancel_href
                 save_test_id=save_id
-                error=Signal::derive(move || {
-                    server_error.get().and_then(|(at, message)| (at == ExpenseErrorAt::Form).then_some(message))
-                })
+                error=field_error_signal(status, ExpenseErrorAt::Form)
             />
         </form>
     }

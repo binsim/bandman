@@ -59,7 +59,7 @@ pub(super) async fn load_form_gig(
     .bind(id)
     .fetch_all(pool)
     .await?;
-    let costs = load_cost_rows(pool, Some(id)).await?;
+    let costs = load_cost_rows_on(pool, Some(id)).await?;
     let repayments = sqlx::query_as::<_, (Uuid, i64)>(
         "SELECT expense_id, amount_cents FROM finance_repayments WHERE gig_id = $1",
     )
@@ -175,7 +175,7 @@ pub(super) async fn load_records(
     )
     .fetch_all(&mut **transaction)
     .await?;
-    let costs = load_cost_rows_on(&mut *transaction, None).await?;
+    let costs = load_cost_rows_on(&mut **transaction, None).await?;
     let repayments = sqlx::query_as::<_, RepaymentDetailRow>(
         r#"
         SELECT r.gig_id, r.expense_id, e.description, m.name AS paid_by_name, r.amount_cents, e.paid_by
@@ -331,18 +331,16 @@ fn map_open_expenses(rows: Vec<OpenExpenseRow>) -> Vec<OpenExpense> {
         .collect()
 }
 
-async fn load_cost_rows(pool: &PgPool, gig_id: Option<Uuid>) -> Result<Vec<CostRow>, sqlx::Error> {
-    let mut connection = pool.acquire().await?;
-    load_cost_rows_on(&mut connection, gig_id).await
-}
-
-async fn load_cost_rows_on(
-    connection: &mut sqlx::PgConnection,
+async fn load_cost_rows_on<'e, E>(
+    connection: E,
     gig_id: Option<Uuid>,
-) -> Result<Vec<CostRow>, sqlx::Error> {
+) -> Result<Vec<CostRow>, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
     let sql = if gig_id.is_some() {
         r#"
-        SELECT c.gig_id, c.id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
+        SELECT c.gig_id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
         FROM finance_gig_costs c
         LEFT JOIN members m ON m.id = c.paid_by
         WHERE c.gig_id = $1
@@ -350,7 +348,7 @@ async fn load_cost_rows_on(
         "#
     } else {
         r#"
-        SELECT c.gig_id, c.id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
+        SELECT c.gig_id, c.description, c.amount_cents, c.paid_by, m.name AS paid_by_name
         FROM finance_gig_costs c
         LEFT JOIN members m ON m.id = c.paid_by
         ORDER BY c.description, c.id
@@ -365,7 +363,6 @@ async fn load_cost_rows_on(
 
 fn cost_from_row(row: CostRow) -> GigCost {
     GigCost {
-        id: row.id,
         description: row.description,
         amount_cents: row.amount_cents,
         paid_by: row.paid_by,
@@ -408,7 +405,6 @@ struct ExpenseListRow {
 #[derive(Clone, sqlx::FromRow)]
 struct CostRow {
     gig_id: Uuid,
-    id: Uuid,
     description: String,
     amount_cents: i64,
     paid_by: Option<Uuid>,

@@ -12,7 +12,7 @@ pub fn GbrPot(
     repayments: Vec<GigRepayment>,
 ) -> impl IntoView {
     view! {
-        <div class="finance-statement-block">
+        <div>
             <table class="finance-statement-table">
                 <tbody>
                     <tr>

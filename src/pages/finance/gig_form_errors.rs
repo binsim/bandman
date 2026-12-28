@@ -1,8 +1,7 @@
-use super::form::short_text_ok;
 use super::gig_form_fields::CostRow;
 use super::money::parse_money;
-use crate::models::FinancePerson;
 use crate::models::finance_split::{SplitCost, SplitPerson, partner_pot_cents};
+use crate::models::{FinancePerson, short_text_ok};
 use leptos_fluent::tr;
 use uuid::Uuid;
 
@@ -142,9 +141,7 @@ pub(super) fn client_gig_errors(
 pub(super) fn gig_error_at(message: &str) -> super::gig_form::GigErrorAt {
     match message {
         "Enter a name with 1 to 80 characters" => super::gig_form::GigErrorAt::Name,
-        "The fee cannot be negative"
-        | "The fee is too large"
-        | "The fee cannot be removed after payouts are saved" => super::gig_form::GigErrorAt::Fee,
+        "The fee cannot be negative" | "The fee is too large" => super::gig_form::GigErrorAt::Fee,
         "Enter a description with 1 to 80 characters"
         | "Enter a cost greater than zero"
         | "Choose who paid this cost" => super::gig_form::GigErrorAt::Costs,

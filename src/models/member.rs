@@ -331,7 +331,10 @@ fn map_member_delete_error(error: sqlx::Error) -> MemberError {
     }
 }
 
-#[cfg(feature = "ssr")]
+pub fn short_text_ok(value: &str) -> bool {
+    trimmed_short_text(value).is_some()
+}
+
 pub(crate) fn trimmed_short_text(value: &str) -> Option<String> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 80 || value.chars().any(char::is_control) {

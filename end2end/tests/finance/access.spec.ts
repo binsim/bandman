@@ -49,11 +49,19 @@ test.describe("Finance access", () => {
       expect(receipt.ok()).toBeFalsy();
     });
 
-    test("members cannot open nested finance pages", async ({ page }) => {
+    test("members cannot open the new gig page", async ({ page }) => {
       await gotoHydrated(page, "/finance/gig/new");
       await expect(page.getByTestId("finance-access-denied")).toBeVisible();
+    });
+
+    test("members cannot open the new expense page", async ({ page }) => {
       await gotoHydrated(page, "/finance/expense/new");
       await expect(page.getByTestId("finance-access-denied")).toBeVisible();
+    });
+
+    test("members cannot open the new private expense page", async ({
+      page,
+    }) => {
       await gotoHydrated(page, "/finance/private/new");
       await expect(page.getByTestId("finance-access-denied")).toBeVisible();
     });

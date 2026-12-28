@@ -12,6 +12,7 @@ pub fn ExpenseReceiptPanel(
     let receipt_name = RwSignal::new(initial_name);
     let receipt_input = NodeRef::<leptos::html::Input>::new();
     let pending = RwSignal::new(false);
+    let confirming = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
 
     let upload = move |_| {
@@ -33,23 +34,26 @@ pub fn ExpenseReceiptPanel(
         });
     };
 
-    let remove = move |_| {
+    let remove = Callback::new(move |_| {
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
             match delete_receipt(expense_id, private).await {
-                Ok(()) => receipt_name.set(None),
+                Ok(()) => {
+                    receipt_name.set(None);
+                    confirming.set(false);
+                }
                 Err(message) => error.set(Some(localize_finance_error(&message))),
             }
             pending.set(false);
         });
-    };
+    });
 
     view! {
-        <section class="finance-receipt-panel" data-testid="finance-expense-receipt-panel">
+        <section class="wishlist-issue-sidebar-section finance-receipt-panel" data-testid="finance-expense-receipt-panel">
             <header>
                 <h2>{move || tr!("finance-receipt")}</h2>
-                <label class="btn btn-ghost btn-sm finance-receipt-add" data-testid="finance-expense-receipt-add">
+                <label class="btn btn-ghost btn-sm" data-testid="finance-expense-receipt-add">
                     {move || if receipt_name.get().is_some() {
                         tr!("finance-receipt-replace")
                     } else {
@@ -68,21 +72,36 @@ pub fn ExpenseReceiptPanel(
                         data-testid="finance-expense-receipt-link">{name}</a>
                 }.into_any(),
                 None => view! {
-                    <p class="wishlist-empty">{move || tr!("finance-receipt-empty")}</p>
+                    <p class="muted">{move || tr!("finance-receipt-empty")}</p>
                 }.into_any(),
             }}
             {move || error.get().map(|message| view! {
                 <p class="form-error" role="alert">{message}</p>
             })}
             <Show when=move || receipt_name.get().is_some()>
-                <button class="btn btn-ghost btn-danger btn-sm finance-receipt-remove" type="button"
+                <button class="btn btn-ghost btn-danger btn-sm" type="button"
                     data-testid="finance-expense-receipt-remove"
                     disabled=move || pending.get()
-                    on:click=remove>
+                    on:click=move |_| {
+                        error.set(None);
+                        confirming.set(true);
+                    }>
                     {move || tr!("finance-receipt-remove")}
                 </button>
             </Show>
         </section>
+        <crate::components::confirm_dialog::ConfirmDeleteDialog
+            open=confirming
+            pending
+            title=Signal::derive(move || tr!("finance-receipt-remove-title"))
+            message=Signal::derive(move || tr!("finance-receipt-remove-confirm"))
+            confirm_label=Signal::derive(move || tr!("finance-receipt-remove"))
+            error=Signal::derive(move || error.get())
+            on_confirm=remove
+            dialog_test_id="finance-receipt-delete-dialog"
+            confirm_test_id="finance-confirm-receipt-delete"
+            cancel_test_id="finance-cancel-receipt-delete"
+        />
     }
 }
 

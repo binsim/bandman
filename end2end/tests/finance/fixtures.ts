@@ -55,11 +55,7 @@ function isoDate(date: Date): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-export function financeEntryName(
-  kind: string,
-  workerIndex: number,
-  bag?: FinanceBag,
-): string {
+export function financeEntryName(kind: string, workerIndex: number): string {
   return `${FINANCE_TEST_PREFIX}${kind} ${testRunId} w${workerIndex} ${Date.now()}`;
 }
 
@@ -139,6 +135,21 @@ export async function memberIdFromGigForm(
   return member.id;
 }
 
+async function saveFinanceDraft(
+  request: APIRequestContext,
+  path: string,
+  draft: Record<string, unknown>,
+  label: string,
+): Promise<string> {
+  const response = await request.post(path, {
+    data: { draft: { id: null, ...draft } },
+  });
+  if (!response.ok()) {
+    throw new Error(`Could not create ${label}: ${await response.text()}`);
+  }
+  return (await response.json()) as string;
+}
+
 export async function createExpense(
   request: APIRequestContext,
   expense: {
@@ -149,13 +160,12 @@ export async function createExpense(
   },
   bag?: FinanceBag,
 ): Promise<string> {
-  const response = await request.post("/api/finance_save_expense", {
-    data: { draft: { id: null, ...expense } },
-  });
-  if (!response.ok()) {
-    throw new Error(`Could not create expense: ${await response.text()}`);
-  }
-  const id = (await response.json()) as string;
+  const id = await saveFinanceDraft(
+    request,
+    "/api/finance_save_expense",
+    expense,
+    "expense",
+  );
   bag?.expenses.push(id);
   return id;
 }
@@ -169,15 +179,12 @@ export async function createPrivateExpense(
   },
   bag?: FinanceBag,
 ): Promise<string> {
-  const response = await request.post("/api/finance_save_private_expense", {
-    data: { draft: { id: null, ...expense } },
-  });
-  if (!response.ok()) {
-    throw new Error(
-      `Could not create private expense: ${await response.text()}`,
-    );
-  }
-  const id = (await response.json()) as string;
+  const id = await saveFinanceDraft(
+    request,
+    "/api/finance_save_private_expense",
+    expense,
+    "private expense",
+  );
   bag?.privateExpenses.push(id);
   return id;
 }
@@ -198,23 +205,19 @@ export async function createGig(
   },
   bag?: FinanceBag,
 ): Promise<string> {
-  const response = await request.post("/api/finance_save_gig", {
-    data: {
-      draft: {
-        id: null,
-        name: gig.name,
-        played_on: gig.played_on,
-        fee_cents: gig.fee_cents,
-        member_ids: gig.member_ids ?? [],
-        costs: gig.costs ?? [],
-        repayments: gig.repayments ?? [],
-      },
+  const id = await saveFinanceDraft(
+    request,
+    "/api/finance_save_gig",
+    {
+      name: gig.name,
+      played_on: gig.played_on,
+      fee_cents: gig.fee_cents,
+      member_ids: gig.member_ids ?? [],
+      costs: gig.costs ?? [],
+      repayments: gig.repayments ?? [],
     },
-  });
-  if (!response.ok()) {
-    throw new Error(`Could not create gig: ${await response.text()}`);
-  }
-  const id = (await response.json()) as string;
+    "gig",
+  );
   bag?.gigs.push(id);
   return id;
 }
@@ -287,32 +290,44 @@ export async function deleteGig(
   }
 }
 
-export async function deleteExpense(
+async function deleteFinanceEntry(
   request: APIRequestContext,
+  path: string,
   expenseId: string,
+  label: string,
 ): Promise<void> {
-  const response = await request.post("/api/finance_delete_expense", {
+  const response = await request.post(path, {
     form: { expense_id: expenseId },
   });
   if (!response.ok()) {
     throw new Error(
-      `Could not delete expense ${expenseId}: ${await response.text()}`,
+      `Could not delete ${label} ${expenseId}: ${await response.text()}`,
     );
   }
+}
+
+export async function deleteExpense(
+  request: APIRequestContext,
+  expenseId: string,
+): Promise<void> {
+  await deleteFinanceEntry(
+    request,
+    "/api/finance_delete_expense",
+    expenseId,
+    "expense",
+  );
 }
 
 export async function deletePrivateExpense(
   request: APIRequestContext,
   expenseId: string,
 ): Promise<void> {
-  const response = await request.post("/api/finance_delete_private_expense", {
-    form: { expense_id: expenseId },
-  });
-  if (!response.ok()) {
-    throw new Error(
-      `Could not delete private expense ${expenseId}: ${await response.text()}`,
-    );
-  }
+  await deleteFinanceEntry(
+    request,
+    "/api/finance_delete_private_expense",
+    expenseId,
+    "private expense",
+  );
 }
 
 async function ignoreMissing(deleteEntry: () => Promise<void>): Promise<void> {
@@ -329,15 +344,19 @@ export async function cleanupFinanceBag(
   request: APIRequestContext,
   bag: FinanceBag,
 ): Promise<void> {
-  for (const gigId of bag.gigs) {
-    await ignoreMissing(() => deleteGig(request, gigId));
-  }
-  for (const expenseId of bag.expenses) {
-    await ignoreMissing(() => deleteExpense(request, expenseId));
-  }
-  for (const expenseId of bag.privateExpenses) {
-    await ignoreMissing(() => deletePrivateExpense(request, expenseId));
-  }
+  await Promise.all(
+    bag.gigs.map((gigId) => ignoreMissing(() => deleteGig(request, gigId))),
+  );
+  await Promise.all(
+    bag.expenses.map((expenseId) =>
+      ignoreMissing(() => deleteExpense(request, expenseId)),
+    ),
+  );
+  await Promise.all(
+    bag.privateExpenses.map((expenseId) =>
+      ignoreMissing(() => deletePrivateExpense(request, expenseId)),
+    ),
+  );
   bag.gigs.length = 0;
   bag.expenses.length = 0;
   bag.privateExpenses.length = 0;
@@ -391,11 +410,32 @@ export async function cleanupFinanceTestData(
     }
   }
 
+  const privateExpenseIds = new Set<string>();
+  const firstPrivate = await loadPrivateOverview(request, currentYear);
+  const privateYears = options?.allYears ? firstPrivate.years : [currentYear];
+  const collectPrivate = (data: PrivateOverview) => {
+    for (const expense of data.expenses) {
+      if (matches(expense.description)) {
+        privateExpenseIds.add(expense.id);
+      }
+    }
+  };
+  collectPrivate(firstPrivate);
+  for (const year of privateYears) {
+    if (year !== currentYear) {
+      collectPrivate(await loadPrivateOverview(request, year));
+    }
+  }
+
   await Promise.all([...gigIds].map((gigId) => deleteGig(request, gigId)));
   await Promise.all(
     [...expenseIds].map((expenseId) => deleteExpense(request, expenseId)),
   );
-  await cleanupPrivateTestData(request, names, options);
+  await Promise.all(
+    [...privateExpenseIds].map((expenseId) =>
+      deletePrivateExpense(request, expenseId),
+    ),
+  );
 }
 
 async function loadPrivateOverview(
@@ -411,38 +451,4 @@ async function loadPrivateOverview(
     );
   }
   return (await response.json()) as PrivateOverview;
-}
-
-async function cleanupPrivateTestData(
-  request: APIRequestContext,
-  names?: string[],
-  options?: { allYears?: boolean },
-): Promise<void> {
-  const currentYear = new Date().getFullYear();
-  const first = await loadPrivateOverview(request, currentYear);
-  const years = options?.allYears ? first.years : [currentYear];
-  const expenseIds = new Set<string>();
-  const matches = (value: string) =>
-    names ? names.includes(value) : value.startsWith(FINANCE_TEST_PREFIX);
-
-  const collect = (data: PrivateOverview) => {
-    for (const expense of data.expenses) {
-      if (matches(expense.description)) {
-        expenseIds.add(expense.id);
-      }
-    }
-  };
-
-  collect(first);
-  for (const year of years) {
-    if (year !== currentYear) {
-      collect(await loadPrivateOverview(request, year));
-    }
-  }
-
-  await Promise.all(
-    [...expenseIds].map((expenseId) =>
-      deletePrivateExpense(request, expenseId),
-    ),
-  );
 }

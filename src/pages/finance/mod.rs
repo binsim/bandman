@@ -16,6 +16,7 @@ mod private_overview;
 mod receipt;
 
 use crate::models::Member;
+use chrono::Datelike;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::{use_navigate, use_query_map};
@@ -31,32 +32,18 @@ pub use private_form::{FinancePrivateEditPage, FinancePrivateNewPage};
 
 #[component]
 pub fn FinancePage() -> impl IntoView {
-    let member = expect_context::<Resource<Option<Member>>>();
-    let year = RwSignal::new(
-        chrono::Local::now()
-            .format("%Y")
-            .to_string()
-            .parse()
-            .unwrap_or(2026),
-    );
+    let year = RwSignal::new(chrono::Local::now().year());
     let years = RwSignal::new(vec![year.get_untracked()]);
     let query = use_query_map();
     let private_tab =
         RwSignal::new(query.with_untracked(|query| query.get("tab").as_deref() == Some("private")));
     let overview = finance_overview_resource(year);
-    let private_overview = finance_private_overview_resource(year);
+    let private_overview = finance_private_overview_resource(year, private_tab);
 
     view! {
-        <Suspense fallback=|| view! { <detail::FinanceLoading/> }>
-            {move || match member.get().flatten() {
-                Some(member) if member.role.can_access_finance() => {
-                    view! {
-                        <FinanceOverviewPage year years private_tab overview private_overview/>
-                    }.into_any()
-                }
-                _ => view! { <FinanceAccessDenied/> }.into_any(),
-            }}
-        </Suspense>
+        <FinanceGate>
+            <FinanceOverviewPage year years private_tab overview private_overview/>
+        </FinanceGate>
     }
 }
 
@@ -80,14 +67,14 @@ fn FinanceOverviewPage(
     years: RwSignal<Vec<i32>>,
     private_tab: RwSignal<bool>,
     overview: Resource<Result<crate::models::FinanceOverview, ServerFnError>>,
-    private_overview: Resource<Result<crate::models::PrivateOverview, ServerFnError>>,
+    private_overview: Resource<Result<Option<crate::models::PrivateOverview>, ServerFnError>>,
 ) -> impl IntoView {
     let navigate = use_navigate();
     Effect::new(move |_| {
         let mut merged = Vec::new();
         if let Some(Ok(data)) = overview.get() {
             merged = data.years;
-        } else if let Some(Ok(data)) = private_overview.get() {
+        } else if let Some(Ok(Some(data))) = private_overview.get() {
             merged = data.years;
         }
         if !merged.is_empty() {
@@ -149,7 +136,7 @@ pub use detail::FinanceNotFound;
 #[component]
 pub fn FinanceAccessDenied() -> impl IntoView {
     view! {
-        <section>
+        <section class="finance-page">
             <h1>{move || tr!("nav-finance")}</h1>
             <p class="form-error" role="alert" data-testid="finance-access-denied">{move || tr!("finance-access-denied")}</p>
             <a class="btn btn-primary" href=move || crate::auth::login_href("/finance")>{move || tr!("nav-login")}</a>

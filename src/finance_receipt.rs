@@ -35,10 +35,28 @@ async fn download_receipt(
     jar: CookieJar,
     Path(expense_id): Path<Uuid>,
 ) -> Response {
-    if let Err(status) = require_finance(&state, &jar).await {
-        return status.into_response();
-    }
-    match load_receipt(&state.pool, expense_id).await {
+    download(state, jar, expense_id, false).await
+}
+
+async fn download_private_receipt(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(expense_id): Path<Uuid>,
+) -> Response {
+    download(state, jar, expense_id, true).await
+}
+
+async fn download(state: AppState, jar: CookieJar, expense_id: Uuid, private: bool) -> Response {
+    let member = match require_finance_member(&state, &jar).await {
+        Ok(member) => member,
+        Err(status) => return status.into_response(),
+    };
+    let loaded = if private {
+        load_private_receipt(&state.pool, member.id, expense_id).await
+    } else {
+        load_receipt(&state.pool, expense_id).await
+    };
+    match loaded {
         Ok((name, bytes)) => pdf_response(name, bytes),
         Err(error) => receipt_error(error),
     }
@@ -50,12 +68,37 @@ async fn upload_receipt(
     Path(expense_id): Path<Uuid>,
     multipart: Multipart,
 ) -> Response {
-    if let Err(status) = require_finance(&state, &jar).await {
-        return status.into_response();
-    }
+    upload(state, jar, expense_id, multipart, false).await
+}
+
+async fn upload_private_receipt(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Path(expense_id): Path<Uuid>,
+    multipart: Multipart,
+) -> Response {
+    upload(state, jar, expense_id, multipart, true).await
+}
+
+async fn upload(
+    state: AppState,
+    jar: CookieJar,
+    expense_id: Uuid,
+    multipart: Multipart,
+    private: bool,
+) -> Response {
+    let member = match require_finance_member(&state, &jar).await {
+        Ok(member) => member,
+        Err(status) => return status.into_response(),
+    };
     match read_receipt_upload(multipart).await {
         Ok((filename, bytes)) => {
-            match save_receipt(&state.pool, expense_id, &filename, &bytes).await {
+            let saved = if private {
+                save_private_receipt(&state.pool, member.id, expense_id, &filename, &bytes).await
+            } else {
+                save_receipt(&state.pool, expense_id, &filename, &bytes).await
+            };
+            match saved {
                 Ok(_) => StatusCode::NO_CONTENT.into_response(),
                 Err(error) => receipt_error(error),
             }
@@ -69,50 +112,7 @@ async fn remove_receipt(
     jar: CookieJar,
     Path(expense_id): Path<Uuid>,
 ) -> Response {
-    if let Err(status) = require_finance(&state, &jar).await {
-        return status.into_response();
-    }
-    match delete_receipt(&state.pool, expense_id).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(error) => receipt_error(error),
-    }
-}
-
-async fn download_private_receipt(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Path(expense_id): Path<Uuid>,
-) -> Response {
-    let member = match require_finance_member(&state, &jar).await {
-        Ok(member) => member,
-        Err(status) => return status.into_response(),
-    };
-    match load_private_receipt(&state.pool, member.id, expense_id).await {
-        Ok((name, bytes)) => pdf_response(name, bytes),
-        Err(error) => receipt_error(error),
-    }
-}
-
-async fn upload_private_receipt(
-    State(state): State<AppState>,
-    jar: CookieJar,
-    Path(expense_id): Path<Uuid>,
-    multipart: Multipart,
-) -> Response {
-    let member = match require_finance_member(&state, &jar).await {
-        Ok(member) => member,
-        Err(status) => return status.into_response(),
-    };
-    match read_receipt_upload(multipart).await {
-        Ok((filename, bytes)) => {
-            match save_private_receipt(&state.pool, member.id, expense_id, &filename, &bytes).await
-            {
-                Ok(_) => StatusCode::NO_CONTENT.into_response(),
-                Err(error) => receipt_error(error),
-            }
-        }
-        Err(error) => upload_error(error),
-    }
+    remove(state, jar, expense_id, false).await
 }
 
 async fn remove_private_receipt(
@@ -120,18 +120,23 @@ async fn remove_private_receipt(
     jar: CookieJar,
     Path(expense_id): Path<Uuid>,
 ) -> Response {
+    remove(state, jar, expense_id, true).await
+}
+
+async fn remove(state: AppState, jar: CookieJar, expense_id: Uuid, private: bool) -> Response {
     let member = match require_finance_member(&state, &jar).await {
         Ok(member) => member,
         Err(status) => return status.into_response(),
     };
-    match delete_private_receipt(&state.pool, member.id, expense_id).await {
+    let deleted = if private {
+        delete_private_receipt(&state.pool, member.id, expense_id).await
+    } else {
+        delete_receipt(&state.pool, expense_id).await
+    };
+    match deleted {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => receipt_error(error),
     }
-}
-
-async fn require_finance(state: &AppState, jar: &CookieJar) -> Result<(), StatusCode> {
-    require_finance_member(state, jar).await.map(|_| ())
 }
 
 async fn require_finance_member(

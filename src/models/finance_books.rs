@@ -68,7 +68,6 @@ pub(super) async fn overview(
         .sum::<i64>();
     let expense_cents = deduction_cents + band_expense_cents;
     Ok(FinanceOverview {
-        year,
         years,
         income_cents,
         expense_cents,

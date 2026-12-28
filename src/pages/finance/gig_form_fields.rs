@@ -1,8 +1,6 @@
 use super::detail::FinanceField;
-use super::form::invalid_attr;
-use super::gig_form::{
-    GigErrorAt, GigFormStatus, current_errors, error_is, field_visible, gig_error_signal,
-};
+use super::form::{field_error_is, field_error_signal, field_visible, invalid_attr};
+use super::gig_form::{GigErrorAt, GigFormStatus};
 use crate::models::{FinancePerson, OpenExpense};
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -21,17 +19,14 @@ fn repayment_invalid(
     repayments: RwSignal<Vec<(Uuid, String)>>,
     expense_id: Uuid,
 ) -> bool {
-    if !field_visible(status, GigErrorAt::Repayment(expense_id)) && !status.submitted.get() {
-        return false;
-    }
-    current_errors(status).iter().any(|(field, _)| match field {
-        GigErrorAt::Repayment(id) => *id == expense_id,
-        GigErrorAt::Repayments => repayments
-            .get()
-            .into_iter()
-            .any(|(id, amount)| id == expense_id && !amount.trim().is_empty()),
-        _ => false,
-    })
+    field_error_is(status, GigErrorAt::Repayment(expense_id))
+        || (status.submitted.get()
+            && field_error_is(status, GigErrorAt::Repayments)
+            && repayments.with(|items| {
+                items
+                    .iter()
+                    .any(|(id, amount)| *id == expense_id && !amount.trim().is_empty())
+            }))
 }
 
 fn repayment_error(
@@ -39,28 +34,20 @@ fn repayment_error(
     repayments: RwSignal<Vec<(Uuid, String)>>,
     expense_id: Uuid,
 ) -> Option<String> {
-    let errors = current_errors(status);
     if field_visible(status, GigErrorAt::Repayment(expense_id))
-        && let Some((_, message)) = errors
-            .iter()
-            .find(|(field, _)| *field == GigErrorAt::Repayment(expense_id))
+        && let Some(message) = field_error_signal(status, GigErrorAt::Repayment(expense_id)).get()
     {
-        return Some(message.clone());
+        return Some(message);
     }
     if status.submitted.get()
-        && errors
-            .iter()
-            .any(|(field, _)| *field == GigErrorAt::Repayments)
-        && repayments
-            .get()
-            .into_iter()
-            .find(|(_, amount)| !amount.trim().is_empty())
-            .is_some_and(|(id, _)| id == expense_id)
+        && repayments.with(|items| {
+            items
+                .iter()
+                .find(|(_, amount)| !amount.trim().is_empty())
+                .is_some_and(|(id, _)| *id == expense_id)
+        })
     {
-        return errors
-            .into_iter()
-            .find(|(field, _)| *field == GigErrorAt::Repayments)
-            .map(|(_, message)| message);
+        return field_error_signal(status, GigErrorAt::Repayments).get();
     }
     None
 }
@@ -94,7 +81,7 @@ pub(super) fn GigRepaymentFields(
     expenses: Vec<OpenExpense>,
     repayments: RwSignal<Vec<(Uuid, String)>>,
     status: GigFormStatus,
-    mark_field: Callback<GigErrorAt>,
+    mark: Callback<GigErrorAt>,
 ) -> impl IntoView {
     view! {
         <div class="finance-repayments" data-testid="finance-repayments">
@@ -115,9 +102,9 @@ pub(super) fn GigRepaymentFields(
                                 prop:value=move || repayment_amount(repayments, expense_id)
                                 on:input=move |event| {
                                     set_repayment(repayments, expense_id, event_target_value(&event));
-                                    mark_field.run(GigErrorAt::Repayment(expense_id));
+                                    mark.run(GigErrorAt::Repayment(expense_id));
                                 }
-                                on:blur=move |_| mark_field.run(GigErrorAt::Repayment(expense_id))/>
+                                on:blur=move |_| mark.run(GigErrorAt::Repayment(expense_id))/>
                         </FinanceField>
                     </label>
                 }
@@ -132,7 +119,7 @@ pub(super) fn GigCostFields(
     next_key: RwSignal<usize>,
     people: Vec<FinancePerson>,
     status: GigFormStatus,
-    mark_field: Callback<GigErrorAt>,
+    mark: Callback<GigErrorAt>,
     refresh_client_errors: Callback<()>,
 ) -> impl IntoView {
     view! {
@@ -159,32 +146,32 @@ pub(super) fn GigCostFields(
                 let people = people.clone();
                 view! {
                     <div class="finance-cost-row" data-testid="finance-cost-row">
-                        <FinanceField error=gig_error_signal(status, GigErrorAt::CostDescription(key))>
+                        <FinanceField error=field_error_signal(status, GigErrorAt::CostDescription(key))>
                             <input class="input" data-testid="finance-cost-description" placeholder=move || tr!("finance-description")
                                 aria-label=move || tr!("finance-description")
                                 aria-invalid=move || invalid_attr(cost_invalid(status, GigErrorAt::CostDescription(key)))
                                 prop:value=cost.description
                                 on:input=move |event| {
                                     update_cost(costs, key, |row| row.description = event_target_value(&event));
-                                    mark_field.run(GigErrorAt::CostDescription(key));
+                                    mark.run(GigErrorAt::CostDescription(key));
                                 }
-                                on:blur=move |_| mark_field.run(GigErrorAt::CostDescription(key))/>
+                                on:blur=move |_| mark.run(GigErrorAt::CostDescription(key))/>
                         </FinanceField>
-                        <FinanceField error=gig_error_signal(status, GigErrorAt::CostAmount(key))>
+                        <FinanceField error=field_error_signal(status, GigErrorAt::CostAmount(key))>
                             <input class="input" data-testid="finance-cost-amount" inputmode="decimal" placeholder=move || tr!("finance-amount")
                                 aria-label=move || tr!("finance-amount")
                                 aria-invalid=move || invalid_attr(cost_invalid(status, GigErrorAt::CostAmount(key)))
                                 prop:value=cost.amount
                                 on:input=move |event| {
                                     update_cost(costs, key, |row| row.amount = event_target_value(&event));
-                                    mark_field.run(GigErrorAt::CostAmount(key));
+                                    mark.run(GigErrorAt::CostAmount(key));
                                 }
-                                on:blur=move |_| mark_field.run(GigErrorAt::CostAmount(key))/>
+                                on:blur=move |_| mark.run(GigErrorAt::CostAmount(key))/>
                         </FinanceField>
-                        <FinanceField error=gig_error_signal(status, GigErrorAt::Costs)>
+                        <FinanceField error=field_error_signal(status, GigErrorAt::Costs)>
                             <select class="select" data-testid="finance-cost-paid-by"
                                 aria-label=move || tr!("finance-paid-by")
-                                aria-invalid=move || invalid_attr(status.submitted.get() && error_is(status, GigErrorAt::Costs))
+                                aria-invalid=move || invalid_attr(status.submitted.get() && field_error_is(status, GigErrorAt::Costs))
                                 prop:value=cost.paid_by
                                 on:change=move |event| {
                                     update_cost(costs, key, |row| row.paid_by = event_target_value(&event));
@@ -213,7 +200,8 @@ pub(super) fn GigCostFields(
 }
 
 fn cost_invalid(status: GigFormStatus, at: GigErrorAt) -> bool {
-    error_is(status, at) || (status.submitted.get() && error_is(status, GigErrorAt::Costs))
+    field_error_is(status, at)
+        || (status.submitted.get() && field_error_is(status, GigErrorAt::Costs))
 }
 
 fn update_cost(costs: RwSignal<Vec<CostRow>>, key: usize, update: impl FnOnce(&mut CostRow)) {

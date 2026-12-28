@@ -231,24 +231,6 @@ pub(super) async fn lock_gig(
     found.map(|_| ()).ok_or(FinanceGigError::NotFound)
 }
 
-pub(super) async fn ensure_fee_can_be_removed(
-    transaction: &mut Transaction<'_, Postgres>,
-    gig_id: Uuid,
-) -> Result<(), FinanceGigError> {
-    let has_payouts: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM finance_gig_payouts WHERE gig_id = $1)")
-            .bind(gig_id)
-            .fetch_one(&mut **transaction)
-            .await?;
-    if has_payouts {
-        Err(FinanceGigError::Invalid(
-            "The fee cannot be removed after payouts are saved",
-        ))
-    } else {
-        Ok(())
-    }
-}
-
 pub(super) async fn ensure_settlement_unchanged_after_payouts(
     transaction: &mut Transaction<'_, Postgres>,
     gig_id: Uuid,

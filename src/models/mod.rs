@@ -40,7 +40,7 @@ pub use finance_private::FinancePrivate;
 pub use finance_private::{
     PrivateExpenseDetail, PrivateExpenseDraft, PrivateExpenseRow, PrivateOverview,
 };
-pub use member::{Member, MemberRole};
+pub use member::{Member, MemberRole, short_text_ok};
 pub use program::{ProgramData, ProgramEntryRef, ProgramRound, ProgramRoundLayout};
 pub use song_metadata::{
     SONG_LABEL_COLORS, SongCategory, SongLabel, SongMetadataAssignment, SongMetadataOptions,
