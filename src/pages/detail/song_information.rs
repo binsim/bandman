@@ -1,4 +1,4 @@
-use super::song_save::apply_saved_song;
+use super::chrome::apply_saved_song;
 use crate::{
     components::{
         dismissible::listen_dismiss,
@@ -165,7 +165,21 @@ pub(super) fn SongInformationPanel(
                         }
                     }
                 >
-                    <SongInfoInputs link tempo musical_key pending/>
+                    <label class="field">
+                        <span class="field-label">{move || tr!("wishlist-link-label")}</span>
+                        <input class="input" data-testid="wishlist-link" type="url" maxlength="2048" prop:value=move || link.get() on:input=move |event| link.set(event_target_value(&event)) disabled=move || pending.get()/>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">{move || tr!("wishlist-tempo-label")}</span>
+                        <input class="input" data-testid="wishlist-tempo" type="number" min="20" max="300" prop:value=move || tempo.get() on:input=move |event| tempo.set(event_target_value(&event)) disabled=move || pending.get()/>
+                    </label>
+                    <label class="field">
+                        <span class="field-label">{move || tr!("wishlist-key-label")}</span>
+                        <select class="input" data-testid="wishlist-key" prop:value=move || musical_key.get() on:change=move |event| musical_key.set(event_target_value(&event)) disabled=move || pending.get()>
+                            <option value="">{move || tr!("wishlist-key-unknown")}</option>
+                            {WISHLIST_MUSICAL_KEYS.iter().map(|key| view! { <option value=*key>{*key}</option> }).collect_view()}
+                        </select>
+                    </label>
                 </div>
             </Show>
             <Show when=move || !adding.get()>
@@ -268,31 +282,5 @@ pub(super) fn SongInformationPanel(
                 <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
         </section>
-    }
-}
-
-#[component]
-fn SongInfoInputs(
-    link: RwSignal<String>,
-    tempo: RwSignal<String>,
-    musical_key: RwSignal<String>,
-    pending: RwSignal<bool>,
-) -> impl IntoView {
-    view! {
-        <label class="field">
-            <span class="field-label">{move || tr!("wishlist-link-label")}</span>
-            <input class="input" data-testid="wishlist-link" type="url" maxlength="2048" prop:value=move || link.get() on:input=move |event| link.set(event_target_value(&event)) disabled=move || pending.get()/>
-        </label>
-        <label class="field">
-            <span class="field-label">{move || tr!("wishlist-tempo-label")}</span>
-            <input class="input" data-testid="wishlist-tempo" type="number" min="20" max="300" prop:value=move || tempo.get() on:input=move |event| tempo.set(event_target_value(&event)) disabled=move || pending.get()/>
-        </label>
-        <label class="field">
-            <span class="field-label">{move || tr!("wishlist-key-label")}</span>
-            <select class="input" data-testid="wishlist-key" prop:value=move || musical_key.get() on:change=move |event| musical_key.set(event_target_value(&event)) disabled=move || pending.get()>
-                <option value="">{move || tr!("wishlist-key-unknown")}</option>
-                {WISHLIST_MUSICAL_KEYS.iter().map(|key| view! { <option value=*key>{*key}</option> }).collect_view()}
-            </select>
-        </label>
     }
 }

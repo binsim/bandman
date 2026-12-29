@@ -266,7 +266,7 @@ pub(super) fn WishlistMedley(
             }
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
-                if !crate::pages::pointer_drag::click_target_is_interactive(&event) {
+                if !crate::pages::drag_session::click_target_is_interactive(&event) {
                     navigate(&format!("/medley/{id}"), Default::default());
                 }
             }

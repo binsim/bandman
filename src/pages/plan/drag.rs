@@ -1,4 +1,4 @@
-use crate::pages::{drag_session::PointerDrag, pointer_drag::start_item_drag};
+use crate::pages::drag_session::{PointerDrag, start_item_drag};
 use leptos::prelude::*;
 
 pub(super) const ENTRY_ATTR: &str = "data-plan-entry";

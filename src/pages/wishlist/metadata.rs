@@ -28,23 +28,6 @@ pub(crate) fn SongMetadataBadges(assignment: Signal<SongMetadataAssignment>) -> 
 }
 
 #[component]
-pub(super) fn SongMetadataFields(
-    label_ids: RwSignal<Vec<uuid::Uuid>>,
-    disabled: Signal<bool>,
-    #[prop(optional)] compact_trigger: bool,
-    #[prop(optional)] on_change: Option<Callback<Vec<uuid::Uuid>>>,
-) -> impl IntoView {
-    let picker = if let Some(on_change) = on_change {
-        view! { <SongLabelPicker label_ids disabled compact_trigger on_change/> }.into_any()
-    } else {
-        view! { <SongLabelPicker label_ids disabled compact_trigger/> }.into_any()
-    };
-    view! {
-        <div class="wishlist-metadata-fields">{picker}</div>
-    }
-}
-
-#[component]
 pub(super) fn SongLabelPicker(
     label_ids: RwSignal<Vec<uuid::Uuid>>,
     disabled: Signal<bool>,

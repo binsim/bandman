@@ -11,9 +11,8 @@ use super::{
 use crate::pages::drag_session::listen_pointer_drag;
 use crate::{
     models::{Member, SongMetadataOptions, WishlistItem},
-    pages::{
-        drag_session::PointerDrag,
-        pointer_drag::{drag_disabled, follow_transform, pointer_target_is_interactive},
+    pages::drag_session::{
+        PointerDrag, drag_disabled, follow_transform, pointer_target_is_interactive,
     },
 };
 use leptos::prelude::*;
@@ -234,11 +233,19 @@ pub(super) fn WishlistListing(
                                         when=move || !group_entries.get().is_empty()
                                         fallback=|| view! { <p class="wishlist-column-empty">{move || tr!("wishlist-column-empty")}</p> }
                                     >
-                                        <WishlistItemList
-                                            items
-                                            entries=group_entries
-                                            current_member=member_store.read_value().clone()
-                                            selecting_medley
+                                        <For
+                                            each=move || group_entries.get()
+                                            key=WishlistDisplayEntry::key
+                                            children=move |entry| {
+                                                view! {
+                                                    <WishlistListEntry
+                                                        entry
+                                                        items
+                                                        current_member=member_store.read_value().clone()
+                                                        selecting_medley
+                                                    />
+                                                }.into_any()
+                                            }
                                         />
                                     </Show>
                                 </div>
@@ -257,32 +264,6 @@ pub(super) fn WishlistListing(
                 />
             </div>
         </section>
-    }
-    .into_any()
-}
-
-#[component]
-fn WishlistItemList(
-    items: RwSignal<Vec<WishlistItem>>,
-    entries: Memo<Vec<WishlistDisplayEntry>>,
-    current_member: Member,
-    selecting_medley: RwSignal<bool>,
-) -> AnyView {
-    view! {
-        <For
-            each=move || entries.get()
-            key=WishlistDisplayEntry::key
-            children=move |entry| {
-                view! {
-                    <WishlistListEntry
-                        entry
-                        items
-                        current_member=current_member.clone()
-                        selecting_medley
-                    />
-                }.into_any()
-            }
-        />
     }
     .into_any()
 }
@@ -362,7 +343,7 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
                 event.stop_propagation();
-                if !crate::pages::pointer_drag::click_target_is_interactive(&event) {
+                if !crate::pages::drag_session::click_target_is_interactive(&event) {
                     navigate(&format!("/song/{item_id}"), Default::default());
                 }
             }

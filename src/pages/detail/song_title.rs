@@ -1,4 +1,4 @@
-use super::song_save::apply_saved_song;
+use super::chrome::apply_saved_song;
 use crate::{
     components::{
         dismissible::listen_dismiss,

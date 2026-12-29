@@ -1,10 +1,10 @@
 use super::{
-    category::program_detail_href,
     drag::{ProgramDrag, ProgramDragKind, entry_key, start_entry_drag},
     layout::{can_move_entry, category_rounds, entry_category, entry_round_id, item_matches_entry},
+    listing::program_detail_href,
     listing::{PlaceTarget, ProgramEntryActions},
 };
-use crate::pages::pointer_drag::click_target_is_interactive;
+use crate::pages::drag_session::click_target_is_interactive;
 use crate::{
     components::{icons::PlusIcon, order_buttons::OrderButtons},
     models::{ProgramEntryRef, ProgramRound, WishlistItem},

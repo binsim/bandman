@@ -2,12 +2,13 @@ use super::api::{program_create_round, program_save_layout};
 use super::drag::ENTRY_ATTR;
 use super::listing_drag::{dissolve_and_save, install_program_drag};
 use super::{
-    category::ProgramCategory,
-    drag::{ProgramDrag, ROUND_ATTR, category_selector},
+    drag::{ProgramDrag, ROUND_ATTR, category_key, category_selector},
     layout::{
-        apply_drop, category_layout, category_round_ids, drop_empty_rounds, entry_category_id,
-        item_matches_entry, move_entry_by, move_round_to, place_entry,
+        apply_drop, category_entries, category_layout, category_round_ids, category_rounds,
+        drop_empty_rounds, entry_category_id, item_matches_entry, move_entry_by, move_round_to,
+        place_entry,
     },
+    round::{ProgramNewRoundDrop, ProgramRoundSection},
 };
 use crate::models::{ProgramEntryRef, ProgramRound, WishlistItem};
 use crate::pages::list_reorder::{animate_reorder, item_tops};
@@ -300,5 +301,63 @@ pub(super) fn ProgramListing(
                     .collect_view()}
             </div>
         </section>
+    }
+}
+
+#[component]
+fn ProgramCategory(
+    category_id: Option<uuid::Uuid>,
+    name: String,
+    items: RwSignal<Vec<WishlistItem>>,
+    rounds: RwSignal<Vec<ProgramRound>>,
+    on_move_round: Callback<(uuid::Uuid, i32)>,
+    on_dissolve_round: Callback<uuid::Uuid>,
+) -> impl IntoView {
+    let entries = Memo::new(move |_| category_entries(&items.get(), category_id));
+    let rounds_in_category = Memo::new(move |_| category_rounds(&rounds.get(), category_id));
+
+    view! {
+        <section
+            class="wishlist-category-group"
+            data-program-category=category_key(category_id)
+            data-testid="program-category"
+        >
+            <div class="wishlist-category-header">
+                <h3>{name}</h3>
+                <span class="wishlist-category-count">{move || entries.get().len().to_string()}</span>
+            </div>
+            <For
+                each=move || rounds_in_category.get()
+                key=|round| round.id
+                children=move |round| {
+                    view! {
+                        <ProgramRoundSection
+                            category_id
+                            round_id=Some(round.id)
+                            items
+                            rounds
+                            on_move_round
+                            on_dissolve_round
+                        />
+                    }
+                }
+            />
+            <ProgramNewRoundDrop category_id/>
+            <ProgramRoundSection
+                category_id
+                round_id=None
+                items
+                rounds
+                on_move_round
+                on_dissolve_round
+            />
+        </section>
+    }
+}
+
+pub(super) fn program_detail_href(entry: ProgramEntryRef) -> String {
+    match entry {
+        ProgramEntryRef::Song(id) => format!("/song/{id}?from=program"),
+        ProgramEntryRef::Medley(id) => format!("/medley/{id}?from=program"),
     }
 }

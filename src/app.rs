@@ -3,7 +3,7 @@ use crate::components::theme::{ThemeRoot, provide_theme};
 use crate::pages::{
     account::ChangePasswordPage,
     admin::AdminPage,
-    detail::{MedleyDetailPage, SongDetailPage},
+    detail::DetailPage,
     finance::{
         FinanceExpenseDetailPage, FinanceExpenseEditPage, FinanceExpenseNewPage,
         FinanceGigDetailPage, FinanceGigEditPage, FinanceGigNewPage, FinancePage,
@@ -20,8 +20,7 @@ use leptos_fluent::{I18n, leptos_fluent};
 use leptos_meta::{MetaTags, Title, provide_meta_context};
 use leptos_router::{
     ParamSegment, StaticSegment,
-    components::{Redirect, Route, Router, Routes},
-    hooks::use_location,
+    components::{Route, Router, Routes},
 };
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -96,10 +95,8 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("setup"), ParamSegment("token")) view=SetupPage/>
                             <Route path=(StaticSegment("account"), StaticSegment("password")) view=ChangePasswordPage/>
                             <Route path=StaticSegment("wishlist") view=WishlistPage/>
-                            <Route path=(StaticSegment("song"), ParamSegment("id")) view=SongDetailPage/>
-                            <Route path=(StaticSegment("medley"), ParamSegment("id")) view=MedleyDetailPage/>
-                            <Route path=(StaticSegment("wishlist"), StaticSegment("song"), ParamSegment("id")) view=LegacyDetailRedirect/>
-                            <Route path=(StaticSegment("wishlist"), StaticSegment("medley"), ParamSegment("id")) view=LegacyDetailRedirect/>
+                            <Route path=(StaticSegment("song"), ParamSegment("id")) view=DetailPage/>
+                            <Route path=(StaticSegment("medley"), ParamSegment("id")) view=DetailPage/>
                             <Route path=StaticSegment("plan") view=PlanPage/>
                             <Route path=StaticSegment("finance") view=FinancePage/>
                             <Route path=(StaticSegment("finance"), StaticSegment("gig"), StaticSegment("new")) view=FinanceGigNewPage/>
@@ -162,20 +159,6 @@ fn LanguagePreferenceSync() -> impl IntoView {
 
     let _ = i18n;
     ().into_view()
-}
-
-#[component]
-fn LegacyDetailRedirect() -> impl IntoView {
-    let location = use_location();
-    let path = format!(
-        "{}{}",
-        location
-            .pathname
-            .get_untracked()
-            .replacen("/wishlist", "", 1),
-        location.query.get_untracked().to_query_string()
-    );
-    view! { <Redirect path=path/> }
 }
 
 pub(crate) fn persist_language(language_id: &str) {

@@ -1,8 +1,8 @@
-use super::chrome::{DiscussionPanel, MoveToProgramButton, PdfPanel, member_initial};
+use super::chrome::{
+    DiscussionPanel, LabelsPanel, MoveToProgramButton, PdfPanel, SongCategoryField, member_initial,
+};
 use super::feedback::FeedbackControl;
-use super::labels::LabelsPanel;
-use super::nav::{detail_query, detail_return, program_return_path};
-use super::song_category::SongCategoryField;
+use super::page::{detail_query, detail_return, program_return_path};
 use super::song_information::SongInformationPanel;
 use super::song_title::SongTitleEditor;
 use crate::components::confirm_dialog::ConfirmDeleteDialog;

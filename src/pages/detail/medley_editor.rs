@@ -1,5 +1,6 @@
-use super::medley_edit_row::MedleyEditSongRow;
-use super::medley_song_drag::{ITEM_ATTR, LIST_SELECTOR, dragged_song_insert_index};
+use super::medley_edit_row::{
+    ITEM_ATTR, LIST_SELECTOR, MedleyEditSongRow, dragged_song_insert_index,
+};
 use crate::pages::wishlist::{
     api::{wishlist_detail_list, wishlist_update_medley},
     grouping::sort_wishlist_items,

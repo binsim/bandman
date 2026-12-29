@@ -1,9 +1,13 @@
-use super::chrome::{DiscussionPanel, MoveToProgramButton, PdfPanel, member_initial};
+use super::chrome::{
+    DiscussionPanel, LabelsPanel, MedleyCategoryField, MoveToProgramButton, PdfPanel,
+    member_initial,
+};
 use super::medley_editor::MedleySongsEditor;
-use super::medley_parts::{MedleyLabelsPanel, MedleySongEntry, MedleyTitleEditor};
-use super::nav::{detail_return, program_return_path};
-use super::song_category::MedleyCategoryField;
-use crate::pages::wishlist::api::{wishlist_disband_medley, wishlist_move_medley_to_program};
+use super::medley_parts::{MedleySongEntry, MedleyTitleEditor};
+use super::page::{detail_return, program_return_path};
+use crate::pages::wishlist::api::{
+    wishlist_disband_medley, wishlist_move_medley_to_program, wishlist_update_medley_labels,
+};
 use crate::{
     components::icons::EditIconButton,
     models::{Member, MemberRole, WishlistItem},
@@ -59,6 +63,48 @@ pub(super) fn MedleyDetail(
     let program_return = program_return_path();
     let member_store = StoredValue::new(member.clone());
     let discussion_initial = member_initial(&member.name);
+    let current_label_ids = move || {
+        medley_songs(&items.get_untracked(), id)
+            .first()
+            .map(|item| {
+                item.medley_labels
+                    .iter()
+                    .map(|label| label.id)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    let label_ids = RwSignal::new(current_label_ids());
+    let label_save_pending = RwSignal::new(false);
+    let label_save_error = RwSignal::new(Option::<String>::None);
+    let save_labels = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
+        if pending.get_untracked() {
+            label_ids.set(current_label_ids());
+            label_save_error.set(Some(tr!("wishlist-label-save-pending")));
+            return;
+        }
+        pending.set(true);
+        label_save_pending.set(true);
+        label_save_error.set(None);
+        leptos::task::spawn_local(async move {
+            match wishlist_update_medley_labels(id, Some(selected_label_ids)).await {
+                Ok(assignment) => {
+                    label_ids.set(assignment.labels.iter().map(|label| label.id).collect());
+                    items.update(|items| {
+                        for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
+                            item.medley_labels = assignment.labels.clone();
+                        }
+                    });
+                }
+                Err(message) => {
+                    label_ids.set(current_label_ids());
+                    label_save_error.set(Some(message.to_string()));
+                }
+            }
+            label_save_pending.set(false);
+            pending.set(false);
+        });
+    });
     let move_pending = RwSignal::new(false);
     let move_error = RwSignal::new(Option::<String>::None);
     let move_to_program = Callback::new({
@@ -172,7 +218,13 @@ pub(super) fn MedleyDetail(
                 <Show when=move || !in_program>
                     <MedleyCategoryField items medley_id=id pending/>
                 </Show>
-                <MedleyLabelsPanel items medley_id=id pending/>
+                <LabelsPanel
+                    selected_ids=label_ids
+                    pending
+                    save_pending=label_save_pending
+                    save_error=label_save_error
+                    on_change=save_labels
+                />
                 <PdfPanel />
                 <Show when=move || !in_program>
                     <MoveToProgramButton

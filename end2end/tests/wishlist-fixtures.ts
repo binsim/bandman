@@ -25,10 +25,10 @@ export const testSongTitlePattern =
   /^(?:Heavy Cross .+|Medley Song (?:Member|Participant|Admin) .+|TestSong (?:Member|Participant|Admin) .+|Metadata song (?:Member|Participant|Admin) .+|Column song (?:Member|Participant|Admin) .+|Existing category song (?:Member|Participant|Admin) .+|Editable metadata (?:Member|Participant|Admin) .+|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) .+|Medley source (?:Member|Participant|Admin) .+|Medley addition (?:Member|Participant|Admin) .+|Uncategorized group (?:Member|Participant|Admin) .+|Dummy Title (?:Member|Participant|Admin) .+|Detail title (?:Member|Participant|Admin) .+|Detail info (?:Member|Participant|Admin) .+|Detail field (?:Member|Participant|Admin) .+|Detail feedback (?:Member|Participant|Admin) .+|Detail delete (?:Member|Participant|Admin) .+|Detail category (?:Member|Participant|Admin) .+|Medley candidate (?:Member|Participant|Admin) .+|Medley edit candidate (?:Member|Participant|Admin) .+|Medley label (?:song|partner) (?:Member|Participant|Admin) .+|Detail viewport .+|Move menu .+|Drag move .+|Mobile drag .+|Medley created song (?:Member|Participant|Admin) .+|Program song (?:mobile |layout |link |link edited )?\d{13}b?|Program medley [AB] (?:layout |link )?\d{13}|Plan song (?:.+\s)?\d{13}[a-z]?|Plan special (?:.+\s)?\d{13}|Plan medley [AB] \d{13})$/;
 
 export const testMedleyNamePattern =
-  /^(?:(?:Test Medley|Edit medley|Details medley|Detail medley labels) (?:Member|Participant|Admin) .+|A medley title that should wrap safely within its column .+|Program medley (?:layout |link )?\d{13}|Plan medley (?:link |drag |legacy )?\d{13})$/;
+  /^(?:(?:Test Medley|Edit medley|Details medley|Detail medley labels) (?:Member|Participant|Admin) .+|A medley title that should wrap safely within its column .+|Program medley (?:layout |link )?\d{13}|Plan medley (?:link |drag )?\d{13})$/;
 
 const testCategoryNamePattern =
-  /^(?:Party (?:board|detail|medley|medleys|layout) (?:Member|Participant|Admin) \d{13}|Party \d{13}|Program (?:mobile |layout |columns |link )?\d{13}|Plan (?:link |drag |legacy )?\d{13})$/;
+  /^(?:Party (?:board|detail|medley|medleys|layout) (?:Member|Participant|Admin) \d{13}|Party \d{13}|Program (?:mobile |layout |columns |link )?\d{13}|Plan (?:link |drag )?\d{13})$/;
 
 const testLabelNamePattern =
   /^(?:(?:Short|Zed) (?:board|detail|medley|medleys|layout) (?:Member|Participant|Admin) \d{13}|(?:Short|Two guitars) \d{13})$/;

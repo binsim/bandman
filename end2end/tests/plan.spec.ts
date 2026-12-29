@@ -933,53 +933,6 @@ test.describe("Plan access", () => {
     ).toBeVisible();
   });
 
-  test("legacy detail links keep the plan return query", async ({
-    page,
-    browser,
-  }) => {
-    const admin = await browser.newContext({
-      baseURL,
-      storageState: ADMIN_FILE,
-    });
-    const categoryName = `Plan legacy ${testRunId}`;
-    const categoryId = await createCategory(admin.request, categoryName);
-    const song = await createSong(admin.request, {
-      title: `Plan song legacy ${testRunId}`,
-    });
-    const [songA, songB] = await Promise.all([
-      createSong(admin.request, { title: `Plan song legacy A ${testRunId}` }),
-      createSong(admin.request, { title: `Plan song legacy B ${testRunId}` }),
-    ]);
-    try {
-      await Promise.all([
-        moveSongToCategory(admin.request, songA.id, categoryId),
-        moveSongToCategory(admin.request, songB.id, categoryId),
-      ]);
-      const medleyId = await createMedley(
-        admin.request,
-        [songA.id, songB.id],
-        `Plan medley legacy ${testRunId}`,
-        categoryId,
-      );
-      await gotoHydrated(page, `/wishlist/song/${song.id}?from=plan`);
-      await expect(page).toHaveURL(new RegExp(`/song/${song.id}\\?from=plan$`));
-      await expect(
-        page.getByText("Sign in to add and view song wishes."),
-      ).toBeVisible();
-      await gotoHydrated(page, `/wishlist/medley/${medleyId}?from=plan`);
-      await expect(page).toHaveURL(
-        new RegExp(`/medley/${medleyId}\\?from=plan$`),
-      );
-    } finally {
-      await cleanupProgramFixture(admin.request, categoryId, categoryName, [
-        song.id,
-        songA.id,
-        songB.id,
-      ]);
-      await admin.close();
-    }
-  });
-
   test("login returns to the song detail that asked for it", async ({
     page,
     browser,

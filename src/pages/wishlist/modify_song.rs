@@ -2,7 +2,7 @@ use super::{
     add_dialog::WishlistAddDialog,
     api::{wishlist_create_with_metadata, wishlist_move_category},
     grouping::sort_wishlist_items,
-    metadata::SongMetadataFields,
+    metadata::SongLabelPicker,
 };
 use crate::models::WISHLIST_MUSICAL_KEYS;
 use crate::{
@@ -463,10 +463,12 @@ pub(super) fn CreateSong(
                                 "×"
                             </button>
                         </header>
-                        <SongMetadataFields
-                            label_ids
-                            disabled=Signal::derive(move || pending.get())
-                        />
+                        <div class="wishlist-metadata-fields">
+                            <SongLabelPicker
+                                label_ids
+                                disabled=Signal::derive(move || pending.get())
+                            />
+                        </div>
                         <div class="form-actions">
                             <button
                                 class="btn btn-primary btn-sm"

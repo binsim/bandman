@@ -3,9 +3,8 @@ use crate::pages::list_reorder::update_dragged_preview;
 use crate::{
     models::ProgramEntryRef,
     pages::{
-        drag_session::PointerDrag,
+        drag_session::{PointerDrag, can_start_drag, start_item_drag},
         list_reorder::grab_offset,
-        pointer_drag::{can_start_drag, start_item_drag},
     },
 };
 use leptos::prelude::*;

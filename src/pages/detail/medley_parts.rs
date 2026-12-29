@@ -1,9 +1,7 @@
 use super::feedback::FeedbackControl;
-use super::labels::LabelsPanel;
-use super::medley::medley_songs;
 use super::song_information::SongInformationPanel;
 use super::song_title::SongTitleEditor;
-use crate::pages::wishlist::api::{wishlist_rename_medley, wishlist_update_medley_labels};
+use crate::pages::wishlist::api::wishlist_rename_medley;
 use crate::pages::wishlist::medley::{medley_error_message, medley_name_taken};
 use crate::{
     components::{
@@ -191,68 +189,5 @@ pub(super) fn MedleySongEntry(
                 />
             </Show>
         </li>
-    }
-}
-
-#[component]
-pub(super) fn MedleyLabelsPanel(
-    items: RwSignal<Vec<WishlistItem>>,
-    medley_id: uuid::Uuid,
-    pending: RwSignal<bool>,
-) -> impl IntoView {
-    let current_label_ids = move || {
-        medley_songs(&items.get_untracked(), medley_id)
-            .first()
-            .map(|item| {
-                item.medley_labels
-                    .iter()
-                    .map(|label| label.id)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    };
-    let label_ids = RwSignal::new(current_label_ids());
-    let save_pending = RwSignal::new(false);
-    let save_error = RwSignal::new(Option::<String>::None);
-    let save_labels = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
-        if pending.get_untracked() {
-            label_ids.set(current_label_ids());
-            save_error.set(Some(tr!("wishlist-label-save-pending")));
-            return;
-        }
-        pending.set(true);
-        save_pending.set(true);
-        save_error.set(None);
-        leptos::task::spawn_local(async move {
-            match wishlist_update_medley_labels(medley_id, Some(selected_label_ids)).await {
-                Ok(assignment) => {
-                    label_ids.set(assignment.labels.iter().map(|label| label.id).collect());
-                    items.update(|items| {
-                        for item in items
-                            .iter_mut()
-                            .filter(|item| item.medley_id == Some(medley_id))
-                        {
-                            item.medley_labels = assignment.labels.clone();
-                        }
-                    });
-                }
-                Err(message) => {
-                    label_ids.set(current_label_ids());
-                    save_error.set(Some(message.to_string()));
-                }
-            }
-            save_pending.set(false);
-            pending.set(false);
-        });
-    });
-
-    view! {
-        <LabelsPanel
-            selected_ids=label_ids
-            pending
-            save_pending
-            save_error
-            on_change=save_labels
-        />
     }
 }

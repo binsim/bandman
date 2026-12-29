@@ -9,7 +9,7 @@ use super::{
 use crate::{
     components::{icons::TrashIcon, order_buttons::OrderButtons},
     models::{PlanEntry, PlanSection, WishlistItem},
-    pages::{pointer_drag::click_target_is_interactive, wishlist::cards::CatalogEntryCard},
+    pages::{drag_session::click_target_is_interactive, wishlist::cards::CatalogEntryCard},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;

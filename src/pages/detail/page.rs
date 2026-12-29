@@ -4,20 +4,38 @@ use crate::models::{Member, WishlistData};
 use crate::pages::wishlist::api::wishlist_detail_list;
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::{use_location, use_params_map};
+use leptos_router::hooks::{use_location, use_params_map, use_query_map};
 
-#[component]
-pub fn SongDetailPage() -> impl IntoView {
-    view! { <DetailPage is_medley=false/> }
+/// Where the back link, delete, and disband should return to.
+pub(super) fn detail_return() -> (&'static str, String) {
+    match from_page().as_deref() {
+        Some("plan") => ("/plan", tr!("plan-back").to_string()),
+        Some("program") => ("/", tr!("program-back").to_string()),
+        _ => ("/wishlist", tr!("wishlist-back-to-board").to_string()),
+    }
+}
+
+pub(super) fn program_return_path() -> &'static str {
+    match from_page().as_deref() {
+        Some("plan") => "/plan",
+        _ => "/",
+    }
+}
+
+pub(super) fn detail_query() -> &'static str {
+    match from_page().as_deref() {
+        Some("plan") => "?from=plan",
+        Some("program") => "?from=program",
+        _ => "",
+    }
+}
+
+fn from_page() -> Option<String> {
+    use_query_map().with(|query| query.get("from").map(|value| value.to_string()))
 }
 
 #[component]
-pub fn MedleyDetailPage() -> impl IntoView {
-    view! { <DetailPage is_medley=true/> }
-}
-
-#[component]
-fn DetailPage(is_medley: bool) -> impl IntoView {
+pub fn DetailPage() -> impl IntoView {
     let member = expect_context::<Resource<Option<Member>>>();
     let location = use_location();
     let params = use_params_map();
@@ -29,6 +47,10 @@ fn DetailPage(is_medley: bool) -> impl IntoView {
                 .and_then(|id| uuid::Uuid::parse_str(id).ok())
         })
     });
+    let is_medley = Memo::new({
+        let location = location.clone();
+        move |_| location.pathname.get().starts_with("/medley")
+    });
     let wishlist = Resource::new(|| (), |_| async move { wishlist_detail_list().await });
 
     view! {
@@ -39,7 +61,7 @@ fn DetailPage(is_medley: bool) -> impl IntoView {
                 {move || match member.get().flatten() {
                     Some(member) => match (item_id.get(), wishlist.get()) {
                         (Some(id), Some(Ok(data))) => view! {
-                            <DetailLoaded id data member is_medley/>
+                            <DetailLoaded id data member is_medley=is_medley.get()/>
                         }.into_any(),
                         (_, Some(Err(error))) => view! {
                             <p class="from-error" role="alert">{error.to_string()}</p>
