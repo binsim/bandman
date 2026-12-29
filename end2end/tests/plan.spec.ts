@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ADMIN_FILE, gotoHydrated, reloadHydrated } from "./helpers";
+import {
+  ADMIN_FILE,
+  ADMIN_PASSWORD,
+  ADMIN_USERNAME,
+  MEMBER_FILE,
+  gotoHydrated,
+  reloadHydrated,
+} from "./helpers";
 import {
   addCatalogEntry,
   addPlanEntry,
@@ -910,3 +917,132 @@ async function expectPlanSectionOrder(page: Page, expected: PlanSectionName[]) {
     .map((item) => item.section);
   expect(visualOrder).toEqual(expected);
 }
+
+test.describe("Plan access", () => {
+  test.use({ storageState: { cookies: [], origins: [] }, baseURL });
+
+  test("guests are asked to sign in", async ({ page }) => {
+    await gotoHydrated(page, "/plan");
+    await expect(
+      page.getByText("Sign in to view the rehearsal plan."),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("main")
+        .getByRole("link", { name: /^(Anmelden|Log in)$/i }),
+    ).toBeVisible();
+  });
+
+  test("legacy detail links keep the plan return query", async ({
+    page,
+    browser,
+  }) => {
+    const admin = await browser.newContext({
+      baseURL,
+      storageState: ADMIN_FILE,
+    });
+    const categoryName = `Plan legacy ${testRunId}`;
+    const categoryId = await createCategory(admin.request, categoryName);
+    const song = await createSong(admin.request, {
+      title: `Plan song legacy ${testRunId}`,
+    });
+    const [songA, songB] = await Promise.all([
+      createSong(admin.request, { title: `Plan song legacy A ${testRunId}` }),
+      createSong(admin.request, { title: `Plan song legacy B ${testRunId}` }),
+    ]);
+    try {
+      await Promise.all([
+        moveSongToCategory(admin.request, songA.id, categoryId),
+        moveSongToCategory(admin.request, songB.id, categoryId),
+      ]);
+      const medleyId = await createMedley(
+        admin.request,
+        [songA.id, songB.id],
+        `Plan medley legacy ${testRunId}`,
+        categoryId,
+      );
+      await gotoHydrated(page, `/wishlist/song/${song.id}?from=plan`);
+      await expect(page).toHaveURL(new RegExp(`/song/${song.id}\\?from=plan$`));
+      await expect(
+        page.getByText("Sign in to add and view song wishes."),
+      ).toBeVisible();
+      await gotoHydrated(page, `/wishlist/medley/${medleyId}?from=plan`);
+      await expect(page).toHaveURL(
+        new RegExp(`/medley/${medleyId}\\?from=plan$`),
+      );
+    } finally {
+      await cleanupProgramFixture(admin.request, categoryId, categoryName, [
+        song.id,
+        songA.id,
+        songB.id,
+      ]);
+      await admin.close();
+    }
+  });
+
+  test("login returns to the song detail that asked for it", async ({
+    page,
+    browser,
+  }) => {
+    const admin = await browser.newContext({
+      baseURL,
+      storageState: ADMIN_FILE,
+    });
+    const song = await createSong(admin.request, {
+      title: `Plan song login ${testRunId}`,
+    });
+    try {
+      await gotoHydrated(page, `/song/${song.id}?from=plan`);
+      await page
+        .getByRole("main")
+        .getByRole("link", { name: /^(Anmelden|Log in)$/i })
+        .click();
+      await expect(page).toHaveURL(
+        new RegExp(`/login\\?next=/song/${song.id}%3Ffrom%3Dplan`),
+      );
+      await page.getByTestId("login-name").fill(ADMIN_USERNAME);
+      await page.getByTestId("login-password").fill(ADMIN_PASSWORD);
+      await page.getByTestId("login-submit").click();
+      await expect(page).toHaveURL(new RegExp(`/song/${song.id}\\?from=plan$`));
+      await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
+      await expect(page.getByTestId("wishlist-detail-back")).toHaveText(
+        "Back to plan",
+      );
+    } finally {
+      await deleteSongs(admin.request, [song.id]);
+      await admin.close();
+    }
+  });
+});
+
+test.describe("Plan member", () => {
+  test.use({ storageState: MEMBER_FILE, baseURL });
+
+  test("members can add a song and save a plan note", async ({
+    page,
+    request,
+  }) => {
+    const songTitle = `Plan song member ${testRunId}`;
+    const song = await createSong(request, { title: songTitle }, "Member");
+    try {
+      await gotoHydrated(page, "/plan");
+      await addCatalogEntry(page, "preparing", songTitle);
+      const note = planEntry(page, songTitle).getByTestId("plan-entry-note");
+      await note.fill("Member note");
+      await Promise.all([
+        page.waitForResponse((response) =>
+          response.url().includes("/api/plan_set_note"),
+        ),
+        note.blur(),
+      ]);
+      await expect(note).toHaveValue("Member note");
+      await reloadHydrated(page);
+      await expect(
+        planSection(page, "preparing").getByText(songTitle, { exact: true }),
+      ).toBeVisible();
+      await expect(note).toHaveValue("Member note");
+    } finally {
+      await deleteSongs(request, [song.id]);
+    }
+  });
+});

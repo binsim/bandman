@@ -23,10 +23,10 @@ pub(crate) async fn wishlist_detail_list() -> Result<WishlistData, ServerFnError
 }
 
 #[cfg(feature = "ssr")]
-async fn wishlist_data(include_program: bool) -> Result<WishlistData, ServerFnError> {
+async fn wishlist_data(include_all: bool) -> Result<WishlistData, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
-    let items = if include_program {
+    let items = if include_all {
         WishlistItem::list_all(&pool).await
     } else {
         WishlistItem::list(&pool).await
