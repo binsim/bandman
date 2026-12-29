@@ -1,11 +1,15 @@
 //! Password login and database-backed sessions.
 
+#[cfg(feature = "hydrate")]
+pub(crate) mod client;
 #[cfg(feature = "ssr")]
 pub(crate) mod login;
 #[cfg(feature = "ssr")]
 pub(crate) mod password;
 #[cfg(feature = "ssr")]
 pub(crate) mod session;
+
+pub const UNAUTHENTICATED: &str = "unauthenticated";
 
 use crate::models::Member;
 use leptos::prelude::*;
@@ -96,11 +100,32 @@ pub fn login_href(path: &str) -> String {
 }
 
 pub fn login_href_with_search(pathname: &str, search: &str) -> String {
+    let search = search.trim_start_matches('?');
     if search.is_empty() {
         login_href(pathname)
     } else {
         login_href(&format!("{pathname}?{search}"))
     }
+}
+
+pub fn is_public_path(path: &str) -> bool {
+    path == "/login" || path == "/setup" || path.starts_with("/setup/")
+}
+
+pub fn is_unauthenticated(error: &ServerFnError) -> bool {
+    error.to_string().contains(UNAUTHENTICATED)
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) fn unauthenticated_error() -> ServerFnError {
+    use axum::http::request::Parts;
+    use leptos_axum::ResponseOptions;
+
+    let is_api = use_context::<Parts>().is_some_and(|parts| parts.uri.path().starts_with("/api/"));
+    if is_api && let Some(response) = use_context::<ResponseOptions>() {
+        response.set_status(axum::http::StatusCode::UNAUTHORIZED);
+    }
+    ServerFnError::new(UNAUTHENTICATED)
 }
 
 fn encode_query(value: &str) -> String {
@@ -367,5 +392,19 @@ mod tests {
             "/login?next=/song/1%3Ffrom%3Dplan"
         );
         assert_eq!(login_href("/setup/secret"), "/login");
+        assert_eq!(
+            login_href_with_search("/song/1", "?from=plan"),
+            "/login?next=/song/1%3Ffrom%3Dplan"
+        );
+        assert!(is_public_path("/login"));
+        assert!(is_public_path("/setup"));
+        assert!(is_public_path("/setup/token"));
+        assert!(!is_public_path("/plan"));
+        assert!(is_unauthenticated(&ServerFnError::new(
+            "error running server function: unauthenticated"
+        )));
+        assert!(!is_unauthenticated(&ServerFnError::new(
+            "invalid_credentials"
+        )));
     }
 }

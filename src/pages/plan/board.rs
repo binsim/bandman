@@ -35,6 +35,9 @@ pub fn PlanPage() -> impl IntoView {
                 {move || match member.get().flatten() {
                     Some(_) => match plan.get() {
                         Some(Ok(data)) => view! { <PlanLoaded initial=data plan/> }.into_any(),
+                        Some(Err(error)) if crate::auth::is_unauthenticated(&error) => {
+                            ().into_any()
+                        }
                         Some(Err(error)) => view! {
                             <section>
                                 <h1>{tr!("nav-plan")}</h1>
@@ -43,13 +46,7 @@ pub fn PlanPage() -> impl IntoView {
                         }.into_any(),
                         None => ().into_any(),
                     },
-                    None => view! {
-                        <section>
-                            <h1>{tr!("nav-plan")}</h1>
-                            <p>{tr!("plan-sign-in")}</p>
-                            <a class="btn btn-primary" href=move || crate::auth::login_href("/plan")>{move || tr!("nav-login")}</a>
-                        </section>
-                    }.into_any(),
+                    None => ().into_any(),
                 }}
             </Suspense>
         </div>

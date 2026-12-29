@@ -16,7 +16,9 @@ import {
 test.describe("Finance access", () => {
   test("signed-out visitors cannot open finances", async ({ page }) => {
     await gotoHydrated(page, "/finance");
-    await expect(page.getByTestId("finance-access-denied")).toBeVisible();
+    await expect(page).toHaveURL(/\/login\?next=\/finance/);
+    await expect(page.getByTestId("login-form")).toBeVisible();
+    await expect(page.getByTestId("finance-access-denied")).toHaveCount(0);
     await expect(page.getByTestId("finance-page")).toHaveCount(0);
   });
 

@@ -923,14 +923,11 @@ test.describe("Plan access", () => {
 
   test("guests are asked to sign in", async ({ page }) => {
     await gotoHydrated(page, "/plan");
+    await expect(page).toHaveURL(/\/login\?next=\/plan/);
+    await expect(page.getByTestId("login-form")).toBeVisible();
     await expect(
       page.getByText("Sign in to view the rehearsal plan."),
-    ).toBeVisible();
-    await expect(
-      page
-        .getByRole("main")
-        .getByRole("link", { name: /^(Anmelden|Log in)$/i }),
-    ).toBeVisible();
+    ).toHaveCount(0);
   });
 
   test("login returns to the song detail that asked for it", async ({
@@ -946,13 +943,10 @@ test.describe("Plan access", () => {
     });
     try {
       await gotoHydrated(page, `/song/${song.id}?from=plan`);
-      await page
-        .getByRole("main")
-        .getByRole("link", { name: /^(Anmelden|Log in)$/i })
-        .click();
       await expect(page).toHaveURL(
         new RegExp(`/login\\?next=/song/${song.id}%3Ffrom%3Dplan`),
       );
+      await expect(page.getByTestId("login-form")).toBeVisible();
       await page.getByTestId("login-name").fill(ADMIN_USERNAME);
       await page.getByTestId("login-password").fill(ADMIN_PASSWORD);
       await page.getByTestId("login-submit").click();

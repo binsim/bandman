@@ -75,7 +75,9 @@ test.describe("No user logged in", () => {
   });
 
   test("page should not be accessible", async ({ page }) => {
-    await expect(page.getByTestId("admin-access-denied")).toBeVisible();
+    await expect(page).toHaveURL(/\/login\?next=\/admin/);
+    await expect(page.getByTestId("login-form")).toBeVisible();
+    await expect(page.getByTestId("admin-access-denied")).toHaveCount(0);
   });
 });
 

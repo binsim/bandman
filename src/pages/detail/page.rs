@@ -63,6 +63,9 @@ pub fn DetailPage() -> impl IntoView {
                         (Some(id), Some(Ok(data))) => view! {
                             <DetailLoaded id data member is_medley=is_medley.get()/>
                         }.into_any(),
+                        (_, Some(Err(error))) if crate::auth::is_unauthenticated(&error) => {
+                            ().into_any()
+                        }
                         (_, Some(Err(error))) => view! {
                             <p class="from-error" role="alert">{error.to_string()}</p>
                         }.into_any(),
@@ -71,15 +74,7 @@ pub fn DetailPage() -> impl IntoView {
                         }.into_any(),
                         (_, None) => ().into_any(),
                     },
-                    None => view! {
-                        <p>{move || tr!("wishlist-sign-in")}</p>
-                        <a class="btn btn-primary" href=move || {
-                            crate::auth::login_href_with_search(
-                                &location.pathname.get(),
-                                &location.search.get(),
-                            )
-                        }>{move || tr!("nav-login")}</a>
-                    }.into_any(),
+                    None => ().into_any(),
                 }}
             </Suspense>
         </div>

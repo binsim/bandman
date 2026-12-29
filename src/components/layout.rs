@@ -5,8 +5,12 @@ use crate::models::{Member, MemberRole};
 use leptos::portal::Portal;
 use leptos::{ev, prelude::*};
 use leptos_fluent::tr;
+#[cfg(feature = "hydrate")]
+use leptos_router::NavigateOptions;
 use leptos_router::components::A;
 use leptos_router::hooks::use_location;
+#[cfg(feature = "hydrate")]
+use leptos_router::hooks::use_navigate;
 
 #[component]
 pub fn PopupModal(
@@ -38,11 +42,44 @@ pub fn AppShell(children: Children) -> impl IntoView {
     let auth_revision = RwSignal::new(0_u64);
     provide_context(auth_revision);
 
-    let member = Resource::new(
+    let member = Resource::new_blocking(
         move || auth_revision.get(),
         |_| async move { current_member().await.ok().flatten() },
     );
     provide_context(member);
+
+    let location = use_location();
+    #[cfg(feature = "hydrate")]
+    let navigate = use_navigate();
+    #[cfg(feature = "hydrate")]
+    Effect::new({
+        let location = location.clone();
+        move |_| {
+            let pathname = location.pathname.get();
+            let search = location.search.get();
+            if crate::auth::is_public_path(&pathname) {
+                return;
+            }
+            let navigate = navigate.clone();
+            leptos::task::spawn_local(async move {
+                if current_member().await.is_ok_and(|member| member.is_none()) {
+                    auth_revision.update(|revision| *revision += 1);
+                    navigate(
+                        &crate::auth::login_href_with_search(&pathname, &search),
+                        NavigateOptions {
+                            replace: true,
+                            ..Default::default()
+                        },
+                    );
+                }
+            });
+        }
+    });
+
+    #[cfg(feature = "hydrate")]
+    {
+        crate::auth::client::install_unauthenticated_redirect();
+    }
 
     view! {
         <header data-testid="topbar">
@@ -51,12 +88,26 @@ pub fn AppShell(children: Children) -> impl IntoView {
                 <span class="name" data-testid="brand-name">"Bandman"</span>
             </div>
             <Suspense fallback=|| ()>
-                {move || match member.get().flatten() {
-                    Some(m) => view! {
+                {move || match member.get() {
+                    Some(Some(m)) => view! {
                         <Navigation role=m.role navigation_open=nav_open.get() />
                         <UserIcon member=m menu_open=menu_open nav_open=nav_open/>
                     }.into_any(),
-                    None => view! { <LoginButton /> }.into_any()
+                    Some(None) => {
+                        #[cfg(feature = "ssr")]
+                        {
+                            let pathname = location.pathname.get();
+                            if !crate::auth::is_public_path(&pathname) {
+                                let href = crate::auth::login_href_with_search(
+                                    &pathname,
+                                    &location.search.get(),
+                                );
+                                leptos_axum::redirect(&href);
+                            }
+                        }
+                        view! { <LoginButton /> }.into_any()
+                    }
+                    None => view! { <LoginButton /> }.into_any(),
                 }}
             </Suspense>
         </header>

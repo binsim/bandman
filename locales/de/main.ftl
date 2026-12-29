@@ -143,7 +143,6 @@ admin-label-color-slate = Schiefergrau
 ## Wunschliste
 wishlist-eyebrow = Für das nächste Set
 wishlist-lead = Schlage Songs für die Band vor. Ergänze Details und Labels und sortiere sie anschließend in einer Kategorie-Spalte.
-wishlist-sign-in = Melde dich an, um Songwünsche zu sehen und hinzuzufügen.
 wishlist-loading = Wunschliste wird geladen…
 wishlist-add-title = Song vorschlagen
 wishlist-song-label = Songtitel
@@ -371,7 +370,6 @@ finance-error-expense-payer = Bitte wählen, wer diese Ausgabe bezahlt hat.
 
 ## Program
 program-loading = Programm wird geladen…
-program-sign-in = Melde dich an, um das Programm zu sehen.
 program-lead = Songs und Medleys, die die Band spielt, pro Kategorie in Runden eingeteilt.
 program-empty = Das Programm ist leer. Verschiebe Songs aus der Wunschliste ins Programm.
 program-no-round = Ohne Runde
@@ -398,7 +396,6 @@ program-back = Zurück zum Programm
 
 ## Plan
 plan-loading = Plan wird geladen…
-plan-sign-in = Melde dich an, um den Probenplan zu sehen.
 plan-lead = Bereitet Songs für die Probe in drei Bereichen vor.
 plan-back = Zurück zum Plan
 plan-section-preparing = In Vorbereitung

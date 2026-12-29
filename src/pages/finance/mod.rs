@@ -51,7 +51,8 @@ pub fn FinanceGate(children: ChildrenFn) -> impl IntoView {
         <Suspense fallback=|| view! { <detail::FinanceLoading/> }>
             {move || match member.get().flatten() {
                 Some(member) if member.role.can_access_finance() => children.with_value(|children| children()),
-                _ => view! { <FinanceAccessDenied/> }.into_any(),
+                Some(_) => view! { <FinanceAccessDenied/> }.into_any(),
+                None => ().into_any(),
             }}
         </Suspense>
     }
@@ -133,7 +134,6 @@ pub fn FinanceAccessDenied() -> impl IntoView {
         <section class="finance-page">
             <h1>{move || tr!("nav-finance")}</h1>
             <p class="form-error" role="alert" data-testid="finance-access-denied">{move || tr!("finance-access-denied")}</p>
-            <a class="btn btn-primary" href=move || crate::auth::login_href("/finance")>{move || tr!("nav-login")}</a>
         </section>
     }
 }
