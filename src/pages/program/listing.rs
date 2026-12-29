@@ -1,16 +1,16 @@
-use super::api::{program_create_round, program_save_layout};
-use super::drag::ENTRY_ATTR;
-use super::listing_drag::{dissolve_and_save, install_program_drag};
+use super::api::{program_list, program_save_layout};
+use super::drag::{
+    ENTRY_ATTR, ProgramDrag, ROUND_ATTR, category_key, category_selector, commit_entry_change,
+    create_round_with_entry, dissolve_and_save, install_program_drag,
+};
 use super::{
-    drag::{ProgramDrag, ROUND_ATTR, category_key, category_selector},
     layout::{
-        apply_drop, category_entries, category_layout, category_round_ids, category_rounds,
-        drop_empty_rounds, entry_category_id, item_matches_entry, move_entry_by, move_round_to,
-        place_entry,
+        category_entries, category_layout, category_round_ids, category_rounds, entry_category_id,
+        item_matches_entry, move_entry_by, move_round_to, place_entry,
     },
     round::{ProgramNewRoundDrop, ProgramRoundSection},
 };
-use crate::models::{ProgramEntryRef, ProgramRound, WishlistItem};
+use crate::models::{ProgramData, ProgramEntryRef, ProgramRound, WishlistItem};
 use crate::pages::list_reorder::{animate_reorder, item_tops};
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -27,55 +27,6 @@ pub(super) struct ProgramEntryActions {
     pub(super) move_entry: Callback<(ProgramEntryRef, i32)>,
     pub(super) open_place: Callback<ProgramEntryRef>,
     pub(super) place_entry: Callback<(ProgramEntryRef, PlaceTarget)>,
-}
-
-pub(super) fn create_round_with_entry(
-    items: RwSignal<Vec<WishlistItem>>,
-    rounds: RwSignal<Vec<ProgramRound>>,
-    category_id: Option<uuid::Uuid>,
-    entry: ProgramEntryRef,
-    save_category: Callback<Option<uuid::Uuid>>,
-    save_error: RwSignal<Option<String>>,
-    reload: Callback<()>,
-) {
-    let previous = item_tops(&category_selector(category_id), ENTRY_ATTR);
-    leptos::task::spawn_local(async move {
-        match program_create_round(category_id, None).await {
-            Ok(round) => {
-                let round_id = round.id;
-                rounds.update(|rounds| rounds.push(round));
-                items.update(|items| {
-                    apply_drop(
-                        items,
-                        &rounds.get_untracked(),
-                        category_id,
-                        entry,
-                        Some(round_id),
-                        0,
-                    );
-                });
-                commit_entry_change(items, rounds, category_id, previous, save_category);
-            }
-            Err(error) => {
-                save_error.set(Some(error.to_string()));
-                reload.run(());
-            }
-        }
-    });
-}
-
-fn commit_entry_change(
-    items: RwSignal<Vec<WishlistItem>>,
-    rounds: RwSignal<Vec<ProgramRound>>,
-    category_id: Option<uuid::Uuid>,
-    previous: Vec<(String, f64)>,
-    save_category: Callback<Option<uuid::Uuid>>,
-) {
-    rounds.update(|rounds| {
-        drop_empty_rounds(&items.get_untracked(), rounds, category_id);
-    });
-    animate_reorder(previous, None, ENTRY_ATTR);
-    save_category.run(category_id);
 }
 
 fn queued_category_save(
@@ -359,5 +310,70 @@ pub(super) fn program_detail_href(entry: ProgramEntryRef) -> String {
     match entry {
         ProgramEntryRef::Song(id) => format!("/song/{id}?from=program"),
         ProgramEntryRef::Medley(id) => format!("/medley/{id}?from=program"),
+    }
+}
+
+#[component]
+pub fn ProgramPage() -> impl IntoView {
+    let member = expect_context::<Resource<Option<crate::models::Member>>>();
+    let program = Resource::new(|| (), |_| async move { program_list().await });
+    view! {
+        <div class="program-page">
+            <Suspense fallback=|| view! {
+                <section>
+                    <h1>{move || tr!("nav-program")}</h1>
+                    <p class="muted">{move || tr!("program-loading")}</p>
+                </section>
+            }>
+                {move || match member.get().flatten() {
+                    Some(_) => match program.get() {
+                        Some(Ok(data)) => view! { <ProgramLoaded initial=data program/> }.into_any(),
+                        Some(Err(error)) => view! {
+                            <section>
+                                <h1>{tr!("nav-program")}</h1>
+                                <p class="from-error" role="alert">{error.to_string()}</p>
+                            </section>
+                        }.into_any(),
+                        None => ().into_any(),
+                    },
+                    None => view! {
+                        <section>
+                            <h1>{tr!("nav-program")}</h1>
+                            <p>{tr!("program-sign-in")}</p>
+                            <a class="btn btn-primary" href=move || crate::auth::login_href("/")>{move || tr!("nav-login")}</a>
+                        </section>
+                    }.into_any(),
+                }}
+            </Suspense>
+        </div>
+    }
+}
+
+#[component]
+fn ProgramLoaded(
+    initial: ProgramData,
+    program: Resource<Result<ProgramData, ServerFnError>>,
+) -> impl IntoView {
+    let items = RwSignal::new(initial.items);
+    let rounds = RwSignal::new(initial.rounds);
+    let categories = initial.categories;
+    // After a reload the signals take over the fresh server data.
+    let loaded_once = StoredValue::new(false);
+    Effect::new(move |_| {
+        if let Some(Ok(data)) = program.get() {
+            if loaded_once.get_value() {
+                items.set(data.items);
+                rounds.set(data.rounds);
+            }
+            loaded_once.set_value(true);
+        }
+    });
+    let reload = Callback::new(move |_: ()| program.refetch());
+    view! {
+        <section class="program-header">
+            <h1>{move || tr!("nav-program")}</h1>
+            <p class="muted">{move || tr!("program-lead")}</p>
+        </section>
+        <ProgramListing items rounds categories reload/>
     }
 }

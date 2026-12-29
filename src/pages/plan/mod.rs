@@ -1,13 +1,8 @@
 mod add_dialog;
 mod api;
 mod board;
-mod board_drag;
-mod catalog;
-mod dispose;
-pub(crate) use dispose::PlanOnlySongDelete;
+pub(crate) use board::PlanOnlySongDelete;
 mod drag;
 mod entry;
-mod place_dialog;
-mod special_form;
 
 pub use board::PlanPage;

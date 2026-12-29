@@ -1,16 +1,19 @@
 use super::{
     add_dialog::PlanAddDialog,
-    api::{plan_list, plan_remove_entry},
-    board_drag::{create_move_queue, install_plan_drag, persist_move, reload_when_idle},
-    catalog::{entry_plan_only, section_entries},
-    dispose::PlanLeaveHost,
-    drag::PlanDrag,
-    entry::{PlanEntryActions, PlanEntryCard},
-    place_dialog::{PlanPlaceDialog, section_title},
+    api::{plan_dispose_item, plan_list},
+    drag::{
+        PlanDrag, create_move_queue, install_plan_drag, persist_move, reload_when_idle,
+        request_remove,
+    },
+    entry::{PlanEntryActions, PlanEntryCard, entry_title, section_entries},
 };
 use crate::{
-    components::icons::{PlusIcon, TrashIcon},
-    models::{PlanData, PlanEntry, PlanSection, WishlistItem},
+    components::{
+        confirm_dialog::ConfirmDeleteDialog,
+        icons::{PlusIcon, TrashIcon},
+    },
+    models::{PlanData, PlanEntry, PlanSection, ProgramEntryRef, WishlistItem},
+    pages::wishlist::add_dialog::WishlistAddDialog,
 };
 
 use leptos::portal::Portal;
@@ -74,51 +77,6 @@ fn PlanLoaded(initial: PlanData, plan: Resource<Result<PlanData, ServerFnError>>
             <p class="muted">{move || tr!("plan-lead")}</p>
         </section>
         <PlanBoard entries catalog reload/>
-    }
-}
-
-pub(super) fn reindex_section(entries: &mut [PlanEntry], section: PlanSection) {
-    let mut ids: Vec<_> = entries
-        .iter()
-        .filter(|entry| entry.section == section)
-        .map(|entry| (entry.position, entry.id))
-        .collect();
-    ids.sort_by_key(|(position, id)| (*position, *id));
-    for (position, (_, id)) in ids.into_iter().enumerate() {
-        if let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) {
-            entry.position = position as i32;
-        }
-    }
-}
-
-pub(super) fn apply_local_move(
-    entries: &mut Vec<PlanEntry>,
-    entry_id: uuid::Uuid,
-    section: PlanSection,
-    index: usize,
-) {
-    let Some(position) = entries.iter().position(|entry| entry.id == entry_id) else {
-        return;
-    };
-    let from = entries[position].section;
-    let mut entry = entries.remove(position);
-    entry.section = section;
-    let mut target: Vec<_> = section_entries(entries, section)
-        .into_iter()
-        .map(|item| item.id)
-        .collect();
-    let index = index.min(target.len());
-    target.insert(index, entry_id);
-    entries.push(entry);
-    for item in entries.iter_mut() {
-        if item.section == section
-            && let Some(position) = target.iter().position(|id| *id == item.id)
-        {
-            item.position = position as i32;
-        }
-    }
-    if from != section {
-        reindex_section(entries, from);
     }
 }
 
@@ -248,42 +206,6 @@ fn PlanSectionColumn(
     }
 }
 
-pub(super) fn request_remove(
-    entry_id: uuid::Uuid,
-    entries: RwSignal<Vec<PlanEntry>>,
-    catalog: RwSignal<Vec<WishlistItem>>,
-    leaving: RwSignal<Option<uuid::Uuid>>,
-    save_error: RwSignal<Option<String>>,
-    reload: Callback<()>,
-) {
-    let plan_only = entries
-        .get_untracked()
-        .into_iter()
-        .find(|entry| entry.id == entry_id)
-        .is_some_and(|entry| entry_plan_only(&entry, &catalog.get_untracked()));
-    if plan_only {
-        leaving.set(Some(entry_id));
-        return;
-    }
-    entries.update(|entries| {
-        let section = entries
-            .iter()
-            .find(|entry| entry.id == entry_id)
-            .map(|entry| entry.section);
-        entries.retain(|entry| entry.id != entry_id);
-        if let Some(section) = section {
-            reindex_section(entries, section);
-        }
-    });
-    save_error.set(None);
-    leptos::task::spawn_local(async move {
-        if let Err(error) = plan_remove_entry(entry_id).await {
-            save_error.set(Some(error.to_string()));
-            reload.run(());
-        }
-    });
-}
-
 #[component]
 fn PlanRemoveDrop(drag: RwSignal<Option<PlanDrag>>) -> impl IntoView {
     let remove_hot = use_context::<RwSignal<bool>>().unwrap_or_else(|| RwSignal::new(false));
@@ -302,4 +224,182 @@ fn PlanRemoveDrop(drag: RwSignal<Option<PlanDrag>>) -> impl IntoView {
             </div>
         </Portal>
     }
+}
+
+#[component]
+fn PlanPlaceDialog(
+    placing: RwSignal<Option<uuid::Uuid>>,
+    entries: RwSignal<Vec<PlanEntry>>,
+    persist: Callback<(uuid::Uuid, PlanSection)>,
+) -> impl IntoView {
+    let close = Callback::new(move |_: ()| placing.set(None));
+    let options_ref = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        if placing.get().is_some()
+            && let Some(options) = options_ref.get()
+        {
+            focus_first_button(&options);
+        }
+    });
+    view! {
+        <WishlistAddDialog
+            open=Signal::derive(move || placing.get().is_some())
+            on_close=close
+            title=tr!("plan-entry-place-title")
+            test_id="plan-place-dialog"
+            close_test_id="plan-place-close"
+        >
+            <div class="board-place-options" node_ref=options_ref>
+                {move || {
+                    let current_section = placing.get().and_then(|entry_id| {
+                        entries
+                            .get()
+                            .into_iter()
+                            .find(|entry| entry.id == entry_id)
+                            .map(|entry| entry.section)
+                    });
+                    PlanSection::ALL
+                        .into_iter()
+                        .filter(|section| Some(*section) != current_section)
+                        .map(|section| {
+                            view! {
+                                <button
+                                    class="btn btn-ghost"
+                                    type="button"
+                                    data-testid="plan-place-section"
+                                    on:click=move |_| {
+                                        if let Some(entry_id) = placing.get() {
+                                            persist.run((entry_id, section));
+                                        }
+                                    }
+                                >
+                                    {section_title(section)}
+                                </button>
+                            }
+                        })
+                        .collect_view()
+                }}
+            </div>
+        </WishlistAddDialog>
+    }
+}
+
+#[cfg(feature = "hydrate")]
+fn focus_first_button(container: &web_sys::HtmlElement) {
+    use wasm_bindgen::JsCast;
+    if let Ok(Some(button)) = container.query_selector("button")
+        && let Ok(button) = button.dyn_into::<web_sys::HtmlElement>()
+    {
+        let _ = button.focus();
+    }
+}
+
+#[cfg(not(feature = "hydrate"))]
+fn focus_first_button<T>(_container: &T) {}
+
+fn section_title(section: PlanSection) -> String {
+    match section {
+        PlanSection::Preparing => tr!("plan-section-preparing").to_string(),
+        PlanSection::Next => tr!("plan-section-next").to_string(),
+        PlanSection::Repeat => tr!("plan-section-repeat").to_string(),
+    }
+}
+
+/// Leave dialog for a plan-only song, used by the board and the detail page.
+#[component]
+pub(crate) fn PlanOnlySongDelete(
+    item_id: uuid::Uuid,
+    open: RwSignal<bool>,
+    name: Signal<String>,
+    on_cancel: Callback<()>,
+    on_done: Callback<()>,
+) -> impl IntoView {
+    let pending = RwSignal::new(false);
+    let error = RwSignal::new(Option::<String>::None);
+    view! {
+        <ConfirmDeleteDialog
+            open
+            pending
+            title=Signal::derive(move || tr!("plan-song-leave-title").to_string())
+            message=Signal::derive(move || tr!("plan-song-leave-confirm", {"name" => name.get()}))
+            confirm_label=Signal::derive(move || tr!("plan-song-leave-delete").to_string())
+            confirm_test_id="plan-song-leave-delete"
+            cancel_test_id="plan-song-leave-cancel"
+            error=Signal::derive(move || error.get())
+            on_confirm=Callback::new(move |_| {
+                dispose_item(item_id, true, pending, error, move || on_done.run(()));
+            })
+            extra_label=Signal::derive(move || tr!("wishlist-move-to-program").to_string())
+            extra_test_id="plan-song-leave-program"
+            on_extra=Callback::new(move |_| {
+                dispose_item(item_id, false, pending, error, move || on_done.run(()));
+            })
+            on_cancel
+            popup_test_id="plan-song-leave-confirmation"
+            dialog_test_id="plan-song-leave-dialog"
+        />
+    }
+}
+
+#[component]
+fn PlanLeaveHost(
+    leaving: RwSignal<Option<uuid::Uuid>>,
+    entries: RwSignal<Vec<PlanEntry>>,
+    catalog: RwSignal<Vec<WishlistItem>>,
+    reload: Callback<()>,
+) -> impl IntoView {
+    let song = Memo::new(move |_| {
+        let entry_id = leaving.get()?;
+        let entry = entries
+            .get()
+            .into_iter()
+            .find(|entry| entry.id == entry_id)?;
+        let ProgramEntryRef::Song(song_id) = entry.kind else {
+            return None;
+        };
+        Some((song_id, entry_title(&entry, &catalog.get())))
+    });
+    let open = RwSignal::new(false);
+    Effect::new(move |_| {
+        if leaving.get().is_some() {
+            open.set(true);
+        }
+    });
+    view! {
+        <Show when=move || song.get().is_some()>
+            <PlanOnlySongDelete
+                item_id=song.get().map(|(song_id, _)| song_id).unwrap_or_default()
+                open
+                name=Signal::derive(move || {
+                    song.get().map(|(_, title)| title).unwrap_or_default()
+                })
+                on_cancel=Callback::new(move |_| leaving.set(None))
+                on_done=Callback::new(move |_| {
+                    leaving.set(None);
+                    reload.run(());
+                })
+            />
+        </Show>
+    }
+}
+
+fn dispose_item(
+    item_id: uuid::Uuid,
+    delete_song: bool,
+    pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    on_done: impl Fn() + 'static,
+) {
+    if pending.get_untracked() {
+        return;
+    }
+    pending.set(true);
+    error.set(None);
+    leptos::task::spawn_local(async move {
+        match plan_dispose_item(item_id, delete_song).await {
+            Ok(()) => on_done(),
+            Err(message) => error.set(Some(message.to_string())),
+        }
+        pending.set(false);
+    });
 }

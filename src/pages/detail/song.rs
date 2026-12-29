@@ -3,8 +3,7 @@ use super::chrome::{
 };
 use super::feedback::FeedbackControl;
 use super::page::{detail_query, detail_return, program_return_path};
-use super::song_information::SongInformationPanel;
-use super::song_title::SongTitleEditor;
+use super::song_information::{SongInformationPanel, SongTitleEditor};
 use crate::components::confirm_dialog::ConfirmDeleteDialog;
 use crate::models::{Member, MemberRole, WishlistItem};
 use crate::pages::plan::PlanOnlySongDelete;
