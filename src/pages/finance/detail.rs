@@ -38,9 +38,7 @@ pub fn finance_missing(error: &ServerFnError) -> bool {
 }
 
 pub fn finance_fetch_view(error: ServerFnError) -> AnyView {
-    if crate::auth::is_unauthenticated(&error) {
-        ().into_any()
-    } else if finance_missing(&error) {
+    if finance_missing(&error) {
         view! { <FinanceNotFound/> }.into_any()
     } else {
         let message = finance_error_message(error);

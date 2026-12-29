@@ -86,7 +86,6 @@ pub(super) fn SongMetadataAdmin() -> impl IntoView {
         <Suspense fallback=|| view! { <p class="muted">{move || tr!("admin-song-options-loading")}</p> }>
             {move || match options.get() {
                 Some(Ok(options)) => view! { <SongMetadataLoaded options /> }.into_any(),
-                Some(Err(error)) if crate::auth::is_unauthenticated(&error) => ().into_any(),
                 Some(Err(error)) => view! {
                     <p class="form-error" role="alert">{error.to_string()}</p>
                 }.into_any(),

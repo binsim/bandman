@@ -5,12 +5,8 @@ use crate::models::{Member, MemberRole};
 use leptos::portal::Portal;
 use leptos::{ev, prelude::*};
 use leptos_fluent::tr;
-#[cfg(feature = "hydrate")]
-use leptos_router::NavigateOptions;
 use leptos_router::components::A;
 use leptos_router::hooks::use_location;
-#[cfg(feature = "hydrate")]
-use leptos_router::hooks::use_navigate;
 
 #[component]
 pub fn PopupModal(
@@ -50,27 +46,16 @@ pub fn AppShell(children: Children) -> impl IntoView {
 
     let location = use_location();
     #[cfg(feature = "hydrate")]
-    let navigate = use_navigate();
-    #[cfg(feature = "hydrate")]
     Effect::new({
         let location = location.clone();
         move |_| {
             let pathname = location.pathname.get();
-            let search = location.search.get();
             if crate::auth::is_public_path(&pathname) {
                 return;
             }
-            let navigate = navigate.clone();
             leptos::task::spawn_local(async move {
                 if current_member().await.is_ok_and(|member| member.is_none()) {
-                    auth_revision.update(|revision| *revision += 1);
-                    navigate(
-                        &crate::auth::login_href_with_search(&pathname, &search),
-                        NavigateOptions {
-                            replace: true,
-                            ..Default::default()
-                        },
-                    );
+                    crate::auth::client::redirect_to_login();
                 }
             });
         }

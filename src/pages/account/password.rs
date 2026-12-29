@@ -62,7 +62,6 @@ pub fn ChangePasswordPage() -> impl IntoView {
                     }
                     success.set(true);
                 }
-                Err(error_value) if crate::auth::is_unauthenticated(&error_value) => {}
                 Err(error_value) => error.set(Some(error_value.to_string())),
             }
             pending.set(false);

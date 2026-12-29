@@ -94,28 +94,21 @@ pub fn server_wait_seconds(message: &str) -> Option<i32> {
         .filter(|seconds| *seconds > 0)
 }
 
-pub fn login_href(path: &str) -> String {
-    match safe_next_path(path) {
+pub fn login_href_with_search(pathname: &str, search: &str) -> String {
+    let search = search.trim_start_matches('?');
+    let next = if search.is_empty() {
+        pathname.to_string()
+    } else {
+        format!("{pathname}?{search}")
+    };
+    match safe_next_path(&next) {
         Some(path) => format!("/login?next={}", encode_query(path)),
         None => "/login".to_string(),
     }
 }
 
-pub fn login_href_with_search(pathname: &str, search: &str) -> String {
-    let search = search.trim_start_matches('?');
-    if search.is_empty() {
-        login_href(pathname)
-    } else {
-        login_href(&format!("{pathname}?{search}"))
-    }
-}
-
 pub fn is_public_path(path: &str) -> bool {
     path == "/login" || path == "/setup" || path.starts_with("/setup/")
-}
-
-pub fn is_unauthenticated(error: &ServerFnError) -> bool {
-    error.to_string().contains(UNAUTHENTICATED)
 }
 
 #[cfg(feature = "ssr")]
@@ -390,12 +383,15 @@ mod tests {
         assert_eq!(safe_next_path("/\\evil.example"), None);
         assert_eq!(safe_next_path("/login"), None);
         assert_eq!(safe_next_path("/setup/token"), None);
-        assert_eq!(login_href("/wishlist"), "/login?next=/wishlist");
+        assert_eq!(
+            login_href_with_search("/wishlist", ""),
+            "/login?next=/wishlist"
+        );
         assert_eq!(
             login_href_with_search("/song/1", "from=plan"),
             "/login?next=/song/1%3Ffrom%3Dplan"
         );
-        assert_eq!(login_href("/setup/secret"), "/login");
+        assert_eq!(login_href_with_search("/setup/secret", ""), "/login");
         assert_eq!(
             login_href_with_search("/song/1", "?from=plan"),
             "/login?next=/song/1%3Ffrom%3Dplan"
@@ -404,11 +400,5 @@ mod tests {
         assert!(is_public_path("/setup"));
         assert!(is_public_path("/setup/token"));
         assert!(!is_public_path("/plan"));
-        assert!(is_unauthenticated(&ServerFnError::new(
-            "error running server function: unauthenticated"
-        )));
-        assert!(!is_unauthenticated(&ServerFnError::new(
-            "invalid_credentials"
-        )));
     }
 }

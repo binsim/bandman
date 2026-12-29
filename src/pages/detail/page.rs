@@ -63,9 +63,6 @@ pub fn DetailPage() -> impl IntoView {
                         (Some(id), Some(Ok(data))) => view! {
                             <DetailLoaded id data member is_medley=is_medley.get()/>
                         }.into_any(),
-                        (_, Some(Err(error))) if crate::auth::is_unauthenticated(&error) => {
-                            ().into_any()
-                        }
                         (_, Some(Err(error))) => view! {
                             <p class="from-error" role="alert">{error.to_string()}</p>
                         }.into_any(),

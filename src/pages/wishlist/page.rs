@@ -29,9 +29,6 @@ pub fn WishlistPage() -> impl IntoView {
                                     current_member=member
                                 />
                             }.into_any(),
-                            Some(Err(error)) if crate::auth::is_unauthenticated(&error) => {
-                                ().into_any()
-                            }
                             Some(Err(error)) => view! {
                                 <section>
                                     <h1>{tr!("nav-wishlist")}</h1>

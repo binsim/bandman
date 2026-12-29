@@ -34,10 +34,13 @@ pub fn install_unauthenticated_redirect() {
             wasm_bindgen_futures::future_to_promise(async move {
                 let response = JsFuture::from(promise).await?;
                 let response: web_sys::Response = response.dyn_into()?;
-                if response.status() == UNAUTHENTICATED_STATUS {
-                    redirect_to_login();
+                if response.status() == UNAUTHENTICATED_STATUS && redirect_to_login() {
+                    // Keep the failed call from painting while the browser opens login.
+                    std::future::pending::<Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>>()
+                        .await
+                } else {
+                    Ok(response.into())
                 }
-                Ok(response.into())
             })
         },
     )
@@ -47,16 +50,16 @@ pub fn install_unauthenticated_redirect() {
     wrapper.forget();
 }
 
-fn redirect_to_login() {
+pub(crate) fn redirect_to_login() -> bool {
     let Some(window) = web_sys::window() else {
-        return;
+        return false;
     };
     let location = window.location();
     let pathname = location.pathname().unwrap_or_else(|_| "/".to_string());
     if is_public_path(&pathname) {
-        return;
+        return false;
     }
     let search = location.search().unwrap_or_default();
     let href = login_href_with_search(&pathname, &search);
-    let _ = location.set_href(&href);
+    location.set_href(&href).is_ok()
 }

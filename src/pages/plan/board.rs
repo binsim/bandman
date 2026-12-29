@@ -35,9 +35,6 @@ pub fn PlanPage() -> impl IntoView {
                 {move || match member.get().flatten() {
                     Some(_) => match plan.get() {
                         Some(Ok(data)) => view! { <PlanLoaded initial=data plan/> }.into_any(),
-                        Some(Err(error)) if crate::auth::is_unauthenticated(&error) => {
-                            ().into_any()
-                        }
                         Some(Err(error)) => view! {
                             <section>
                                 <h1>{tr!("nav-plan")}</h1>

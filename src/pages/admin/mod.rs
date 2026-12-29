@@ -75,9 +75,6 @@ pub fn AdminPage() -> impl IntoView {
                         Some(Ok(members)) => view! {
                             <AdminMembersLoaded members current_member=member />
                         }.into_any(),
-                        Some(Err(error)) if crate::auth::is_unauthenticated(&error) => {
-                            ().into_any()
-                        }
                         Some(Err(error)) => view! {
                             <section>
                                 <h1>{tr!("admin-title")}</h1>

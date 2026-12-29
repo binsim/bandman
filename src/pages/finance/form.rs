@@ -193,7 +193,6 @@ where
                         {view.run(value)}
                     </FinanceFormChrome>
                 }.into_any(),
-                Some(Err(error)) if crate::auth::is_unauthenticated(&error) => ().into_any(),
                 Some(Err(error)) if finance_missing(&error) => {
                     view! { <FinanceNotFound/> }.into_any()
                 }

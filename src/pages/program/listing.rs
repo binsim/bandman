@@ -329,9 +329,6 @@ pub fn ProgramPage() -> impl IntoView {
                 {move || match member.get().flatten() {
                     Some(_) => match program.get() {
                         Some(Ok(data)) => view! { <ProgramLoaded initial=data program/> }.into_any(),
-                        Some(Err(error)) if crate::auth::is_unauthenticated(&error) => {
-                            ().into_any()
-                        }
                         Some(Err(error)) => view! {
                             <section>
                                 <h1>{tr!("nav-program")}</h1>
