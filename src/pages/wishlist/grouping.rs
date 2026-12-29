@@ -1,6 +1,16 @@
-#[cfg(test)]
-use crate::models::WishlistCategory;
-use crate::models::{SongCategory, WishlistItem};
+use crate::models::{SongCategory, WishlistCategory, WishlistItem};
+use leptos_fluent::tr;
+
+pub(crate) fn category_label(category: WishlistCategory) -> String {
+    match category {
+        WishlistCategory::Song => tr!("wishlist-category-song"),
+        WishlistCategory::Medley => tr!("wishlist-category-medley"),
+        WishlistCategory::Try => tr!("wishlist-category-try"),
+        WishlistCategory::Unplayable => tr!("wishlist-category-unplayable"),
+        WishlistCategory::OtherOrdering => tr!("wishlist-category-other-ordering"),
+        WishlistCategory::NotFitMedley => tr!("wishlist-category-not-fit-medley"),
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum WishlistDisplayEntry {
@@ -45,7 +55,19 @@ pub(super) fn group_wishlist_items_by_category(
         .collect();
     let mut groups: Vec<WishlistCategoryGroup> = Vec::new();
 
-    for entry in group_wishlist_items(items) {
+    let mut entries = Vec::new();
+    let mut medley_ids = std::collections::HashSet::new();
+    for item in items {
+        let Some(medley_id) = item.medley_id else {
+            entries.push(WishlistDisplayEntry::Song(Box::new(item)));
+            continue;
+        };
+        if medley_ids.insert(medley_id) {
+            entries.push(WishlistDisplayEntry::Medley { id: medley_id });
+        }
+    }
+
+    for entry in entries {
         let category = match &entry {
             WishlistDisplayEntry::Song(item) => item.song_category.clone(),
             WishlistDisplayEntry::Medley { id } => medley_categories.get(id).cloned().flatten(),
@@ -92,22 +114,7 @@ pub(super) fn group_wishlist_items_by_category(
     groups
 }
 
-pub(super) fn group_wishlist_items(items: Vec<WishlistItem>) -> Vec<WishlistDisplayEntry> {
-    let mut entries = Vec::new();
-    let mut medley_ids = std::collections::HashSet::new();
-    for item in items {
-        let Some(medley_id) = item.medley_id else {
-            entries.push(WishlistDisplayEntry::Song(Box::new(item)));
-            continue;
-        };
-        if medley_ids.insert(medley_id) {
-            entries.push(WishlistDisplayEntry::Medley { id: medley_id });
-        }
-    }
-    entries
-}
-
-pub(super) fn sort_wishlist_items(items: &mut [WishlistItem]) {
+pub(crate) fn sort_wishlist_items(items: &mut [WishlistItem]) {
     let mut group_titles = std::collections::HashMap::new();
     for item in items.iter() {
         if let Some(medley_id) = item.medley_id {
@@ -179,6 +186,7 @@ mod tests {
             created_at: chrono::Utc::now(),
             program_position: None,
             round_id: None,
+            plan_only: false,
         }
     }
 

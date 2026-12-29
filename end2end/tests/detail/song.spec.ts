@@ -8,11 +8,11 @@ import {
   wishlistRoles,
   type CreatedSong,
 } from "../wishlist-fixtures";
-import { testWishlistRoles } from "./support";
+import { testWishlistRoles } from "../wishlist-support";
+import { getSongRow } from "../wishlist/ui";
 import {
   chooseFeedback,
   feedbackMemberName,
-  getSongRow,
   openSongDetails,
   toggleDetailLabel,
 } from "./ui";

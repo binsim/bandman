@@ -1,17 +1,18 @@
 use super::{
     cards::SongCardBody,
-    grouping::{WishlistCategoryGroup, WishlistDisplayEntry, group_wishlist_items_by_category},
+    grouping::{
+        WishlistCategoryGroup, WishlistDisplayEntry, category_label,
+        group_wishlist_items_by_category,
+    },
     medley::{WishlistMedley, WishlistMedleyControls},
     modify_song::CreateSong,
-    wishlist_feedback_form::category_label,
 };
 #[cfg(feature = "hydrate")]
 use crate::pages::drag_session::listen_pointer_drag;
 use crate::{
     models::{Member, SongMetadataOptions, WishlistItem},
-    pages::{
-        drag_session::PointerDrag,
-        pointer_drag::{drag_disabled, follow_transform, pointer_target_is_interactive},
+    pages::drag_session::{
+        PointerDrag, drag_disabled, follow_transform, pointer_target_is_interactive,
     },
 };
 use leptos::prelude::*;
@@ -41,8 +42,6 @@ fn category_at_point(x: i32, y: i32) -> Option<Option<uuid::Uuid>> {
         uuid::Uuid::parse_str(&category_id).ok()
     })
 }
-
-pub(super) use crate::pages::pointer_drag::click_target_is_interactive;
 
 pub(super) fn start_pointer_drag(
     pointer_drag: RwSignal<Option<PointerDragState>>,
@@ -93,13 +92,10 @@ pub(super) fn WishlistListing(
     medley_pending: RwSignal<bool>,
     medley_error: RwSignal<Option<String>>,
     on_create_medley: Callback<()>,
-    on_start_creating_medley: Callback<Option<uuid::Uuid>>,
     #[cfg_attr(feature = "ssr", allow(unused_variables))] on_category_moved: Callback<(
         uuid::Uuid,
         Option<uuid::Uuid>,
     )>,
-    on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
-    on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
 ) -> AnyView {
     let metadata_options = expect_context::<RwSignal<SongMetadataOptions>>();
     let category_groups = Memo::new(move |_| {
@@ -107,7 +103,6 @@ pub(super) fn WishlistListing(
     });
     let member_store = StoredValue::new(current_member);
     let pointer_drag = RwSignal::new(None::<PointerDragState>);
-    provide_context(medley_pending);
     provide_context(pointer_drag);
     #[cfg(feature = "hydrate")]
     {
@@ -137,7 +132,11 @@ pub(super) fn WishlistListing(
                     <button
                         class="btn btn-primary btn-sm"
                         type="button"
-                        on:click=move |_| on_start_creating_medley.run(None)
+                        on:click=move |_| {
+                            selected_songs.set(Vec::new());
+                            medley_error.set(None);
+                            selecting_medley.set(true);
+                        }
                         data-testid="wishlist-create-medley"
                     >
                         {move || tr!("wishlist-medley-start")}
@@ -236,23 +235,39 @@ pub(super) fn WishlistListing(
                                         when=move || !group_entries.get().is_empty()
                                         fallback=|| view! { <p class="wishlist-column-empty">{move || tr!("wishlist-column-empty")}</p> }
                                     >
-                                        <WishlistItemList
-                                            items
-                                            entries=group_entries
-                                            current_member=member_store.read_value().clone()
-                                            selecting_medley
-                                            medley_pending
-                                            on_remove_medley_item
-                                            on_move_medley_item
+                                        <For
+                                            each=move || group_entries.get()
+                                            key=WishlistDisplayEntry::key
+                                            children=move |entry| match entry {
+                                                WishlistDisplayEntry::Song(item) => view! {
+                                                    <div class="wishlist-medley-song">
+                                                        <WishlistRow
+                                                            item=*item
+                                                            current_member=member_store.read_value().clone()
+                                                            selecting_medley
+                                                        />
+                                                    </div>
+                                                }
+                                                .into_any(),
+                                                WishlistDisplayEntry::Medley { id } => view! {
+                                                    <WishlistMedley
+                                                        id
+                                                        items
+                                                        selecting_medley
+                                                    />
+                                                }
+                                                .into_any(),
+                                            }
                                         />
                                     </Show>
                                 </div>
                                 <div class="wishlist-category-actions">
-                                    <WishlistCategoryActions
+                                    <CreateSong
                                         items
-                                        category_id
-                                        medley_pending
                                         on_created=on_song_created
+                                        medley_pending
+                                        category_id
+                                        trigger_test_id=format!("wishlist-add-song-category-{}", category_id.map(|id| id.to_string()).unwrap_or_else(|| "uncategorized".to_string()))
                                     />
                                 </div>
                             </section>
@@ -266,189 +281,14 @@ pub(super) fn WishlistListing(
 }
 
 #[component]
-fn WishlistCategoryActions(
-    items: RwSignal<Vec<WishlistItem>>,
-    category_id: Option<uuid::Uuid>,
-    medley_pending: RwSignal<bool>,
-    on_created: Callback<WishlistItem>,
-) -> impl IntoView {
-    let created = Callback::new(move |item| {
-        on_created.run(item);
-    });
-    view! {
-        <CreateSong
-            items
-            on_created=created
-            medley_pending
-            category_id=category_id.unwrap_or_default()
-            trigger_test_id=format!("wishlist-add-song-category-{}", category_id.map(|id| id.to_string()).unwrap_or_else(|| "uncategorized".to_string()))
-        />
-    }
-}
-
-#[component]
-fn WishlistItemList(
-    items: RwSignal<Vec<WishlistItem>>,
-    entries: Memo<Vec<WishlistDisplayEntry>>,
-    current_member: Member,
-    selecting_medley: RwSignal<bool>,
-    medley_pending: RwSignal<bool>,
-    on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
-    on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
-) -> AnyView {
-    view! {
-        <For
-            each=move || entries.get()
-            key=WishlistDisplayEntry::key
-            children=move |entry| {
-                view! {
-                    <WishlistListEntry
-                        entry
-                        items
-                        current_member=current_member.clone()
-                        selecting_medley
-                        medley_pending
-                        on_remove_medley_item
-                        on_move_medley_item
-                    />
-                }.into_any()
-            }
-        />
-    }
-    .into_any()
-}
-
-#[component]
-fn WishlistListEntry(
-    entry: WishlistDisplayEntry,
-    items: RwSignal<Vec<WishlistItem>>,
-    current_member: Member,
-    selecting_medley: RwSignal<bool>,
-    medley_pending: RwSignal<bool>,
-    on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
-    on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
-) -> AnyView {
-    match entry {
-        WishlistDisplayEntry::Song(item) => view! {
-            <WishlistListItem
-                item=*item
-                current_member
-                selecting_medley
-                medley_pending
-                on_remove_medley_item
-                on_move_medley_item
-                can_manage_medley=false
-            />
-        }
-        .into_any(),
-        WishlistDisplayEntry::Medley { id } => view! {
-            <WishlistMedley
-                id
-                items
-                selecting_medley
-            />
-        }
-        .into_any(),
-    }
-}
-
-#[component]
-pub(super) fn WishlistListItem(
+fn WishlistRow(
     item: WishlistItem,
     current_member: Member,
     selecting_medley: RwSignal<bool>,
-    medley_pending: RwSignal<bool>,
-    on_remove_medley_item: Callback<(uuid::Uuid, uuid::Uuid)>,
-    on_move_medley_item: Callback<(uuid::Uuid, uuid::Uuid, i32)>,
-    can_manage_medley: bool,
 ) -> AnyView {
-    let editing_medley_id = expect_context::<RwSignal<Option<uuid::Uuid>>>();
-    let editing_medley_song_ids = expect_context::<RwSignal<Vec<uuid::Uuid>>>();
-    let item_id = item.id;
-    let medley_id = item.medley_id;
-    let grouped = medley_id.is_some();
-    let item_position = item.medley_position;
-    let item_group_size = item.medley_size;
-    view! {
-        <div class="wishlist-medley-song">
-            <Show when=move || editing_medley_id.get().is_some() && !grouped && !selecting_medley.get()>
-                <label class="wishlist-medley-select">
-                    <input
-                        type="checkbox"
-                        aria-label=move || tr!("wishlist-medley-select-song")
-                        prop:checked=move || editing_medley_song_ids.get().contains(&item_id)
-                        on:change=move |_| editing_medley_song_ids.update(|selected| {
-                            if selected.contains(&item_id) {
-                                selected.retain(|selected_id| *selected_id != item_id);
-                            } else {
-                                selected.push(item_id);
-                            }
-                        })
-                        disabled=move || medley_pending.get()
-                    />
-                </label>
-            </Show>
-            <WishlistRow
-                item
-                current_member
-            />
-            <Show when=move || grouped && can_manage_medley>
-                <div class="wishlist-medley-order-controls">
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        aria-label=move || tr!("wishlist-medley-move-up")
-                        title=move || tr!("wishlist-medley-move-up")
-                        on:click=move |_| {
-                            if let Some(medley_id) = medley_id {
-                                on_move_medley_item.run((medley_id, item_id, -1));
-                            }
-                        }
-                        disabled=move || medley_pending.get() || item_position == Some(0)
-                    >
-                        "↑"
-                    </button>
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        aria-label=move || tr!("wishlist-medley-move-down")
-                        title=move || tr!("wishlist-medley-move-down")
-                        on:click=move |_| {
-                            if let Some(medley_id) = medley_id {
-                                on_move_medley_item.run((medley_id, item_id, 1));
-                            }
-                        }
-                        disabled=move || medley_pending.get() || item_position.map(|position| Some(position as i64 + 1) == item_group_size).unwrap_or(true)
-                    >
-                        "↓"
-                    </button>
-                </div>
-                <button
-                    class="btn btn-ghost btn-sm wishlist-medley-remove"
-                    type="button"
-                    aria-label=move || tr!("wishlist-medley-remove-song")
-                    title=move || tr!("wishlist-medley-remove-song")
-                    on:click=move |_| {
-                        if let Some(medley_id) = medley_id {
-                            on_remove_medley_item.run((medley_id, item_id));
-                        }
-                    }
-                    disabled=move || medley_pending.get()
-                >
-                    "×"
-                </button>
-            </Show>
-        </div>
-    }
-    .into_any()
-}
-
-#[component]
-pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView {
     let item = RwSignal::new(item);
     let item_id = item.get_untracked().id;
 
-    let medley_management_active = expect_context::<RwSignal<bool>>();
     let pointer_drag = expect_context::<RwSignal<Option<PointerDragState>>>();
     let drag_transform = pointer_drag_transform(pointer_drag, item_id);
     let navigate = use_navigate();
@@ -461,17 +301,17 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
                 !item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
             }
             class:is-pointer-draggable=move || {
-                !medley_management_active.get() && item.get().medley_id.is_none()
+                !selecting_medley.get() && item.get().medley_id.is_none()
             }
             class:is-pointer-dragging=move || {
-                !medley_management_active.get()
+                !selecting_medley.get()
                     && item.get().medley_id.is_none()
                     && pointer_drag
                         .get()
                         .is_some_and(|drag| drag.payload.item_id == item_id && drag.dragging)
             }
             style:transform=move || {
-                if !medley_management_active.get() && item.get().medley_id.is_none() {
+                if !selecting_medley.get() && item.get().medley_id.is_none() {
                     drag_transform.get()
                 } else {
                     "translate3d(0, 0, 0)".to_string()
@@ -479,7 +319,7 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
             }
             on:pointerdown=move |event: leptos::ev::PointerEvent| {
                 let item = item.get_untracked();
-                if medley_management_active.get_untracked() || item.medley_id.is_some() {
+                if selecting_medley.get_untracked() || item.medley_id.is_some() {
                     return;
                 }
 
@@ -493,8 +333,8 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
                 event.stop_propagation();
-                if !click_target_is_interactive(&event) {
-                    navigate(&format!("/wishlist/song/{item_id}"), Default::default());
+                if !crate::pages::drag_session::click_target_is_interactive(&event) {
+                    navigate(&format!("/song/{item_id}"), Default::default());
                 }
             }
             data-testid="wishlist-item"
@@ -504,7 +344,7 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
             <div class="wishlist-item-line">
                 <SongCardBody
                     item=item.get()
-                    href=format!("/wishlist/song/{item_id}")
+                    href=format!("/song/{item_id}")
                     extra=view! {
                         <Show when=move || {
                             item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)

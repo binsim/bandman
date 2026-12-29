@@ -1,9 +1,5 @@
 @use "../shared/tokens";
 
-body:has(.wishlist-page) > main {
-  width: min(100% - 1.5rem, 96rem);
-}
-
 body:has(.wishlist-detail-page) > main {
   width: min(100% - 2rem, 96rem);
 }
@@ -501,17 +497,6 @@ body > main .wishlist-issue-sidebar-section header {
   .lead {
     margin-bottom: 0;
   }
-}
-
-.wishlist-add-dialog-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: rgb(15 23 42 / 0.45);
 }
 
 .wishlist-add-dialog {
@@ -2004,6 +1989,28 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
 
   .wishlist-issue-sidebar-section {
     padding: var(--space-2) 0;
+  }
+
+  .wishlist-issue-layout .wishlist-song-category-panel,
+  .wishlist-issue-layout:not(:has(.wishlist-song-category-panel))
+    .wishlist-song-labels-panel,
+  .wishlist-issue-layout:not(:has(.wishlist-song-category-panel)):not(
+      :has(.wishlist-song-labels-panel)
+    )
+    .wishlist-song-information-panel {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .wishlist-issue-layout:has(.wishlist-song-labels-panel)
+    .wishlist-song-information-panel {
+    border-top: 1px solid var(--color-border);
+  }
+
+  .wishlist-issue-layout:not(:has([data-testid="wishlist-reviews-panel"]))
+    .wishlist-issue-timeline-row {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-border);
   }
 
   .wishlist-icon-button,

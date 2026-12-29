@@ -5,7 +5,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
-import { ADMIN_FILE, gotoHydrated } from "../helpers";
+import { ADMIN_FILE, gotoHydrated } from "./helpers";
 import {
   baseURL,
   createSong,
@@ -13,10 +13,11 @@ import {
   wishlistRoles,
   type CreatedSong,
   type WishlistRole,
-} from "../wishlist-fixtures";
-import { readAddSongFields, type AddSongFields } from "./ui";
+} from "./wishlist-fixtures";
+import { readAddSongFields, type AddSongFields } from "./wishlist/ui";
 
-export type WishlistSuiteName = "board" | "detail" | "medley" | "layout";
+export type WishlistSuiteName =
+  "board" | "detail" | "medley" | "medleys" | "layout";
 
 export type WishlistFixtures = {
   categoryId: string;
@@ -191,10 +192,7 @@ export function watchCreatedSongs(
 ): void {
   page.on("response", (response) => {
     const path = new URL(response.url()).pathname;
-    if (
-      path !== "/api/wishlist_create" &&
-      path !== "/api/wishlist_create_with_metadata"
-    ) {
+    if (path !== "/api/wishlist_create_with_metadata") {
       return;
     }
     if (response.ok()) {
@@ -276,7 +274,13 @@ export function testWishlistRoles(
   options: { heavyCross: boolean },
   defineTests: (tools: WishlistRoleTools) => void,
 ): void {
-  test.describe(`Wishlist ${suite}`, () => {
+  const title =
+    suite === "detail"
+      ? "Detail song"
+      : suite === "medleys"
+        ? "Detail medley"
+        : `Wishlist ${suite}`;
+  test.describe(title, () => {
     for (const [role, storageState] of wishlistRoles) {
       test.describe(`${role} user logged in`, () => {
         test.describe.configure({ mode: "serial" });
@@ -316,7 +320,7 @@ export function testWishlistRoles(
           createSong: createTrackedSong,
           openCreatedSongDetail: async (page, title) => {
             const song = await createTrackedSong(page.request, { title });
-            await gotoHydrated(page, `/wishlist/song/${song.id}`);
+            await gotoHydrated(page, `/song/${song.id}`);
             await expect(
               page.getByTestId("wishlist-song-detail"),
             ).toBeVisible();
@@ -346,7 +350,9 @@ export function testWishlistRoles(
         test.beforeEach(async ({ page }) => {
           watchCreatedSongs(page, createdResponses);
           await gotoHydrated(page, "/wishlist");
-          Object.assign(fields, readAddSongFields(page));
+          if (suite === "board") {
+            Object.assign(fields, readAddSongFields(page));
+          }
         });
 
         defineTests(tools);

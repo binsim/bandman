@@ -88,4 +88,3 @@ expires after 48 hours. Then remove `ADMIN_PASSWORD` from the environment.
 - [ ] Program page: live sync of the current song. When a member switches the current
   song, all connected members switch too (WebSocket).
 - [ ] Program page: PDF upload per member and song.
-- [ ] Program page: edit song details directly in the program.

@@ -1,155 +1,19 @@
 use super::{
-    add_dialog::WishlistAddDialog, api::wishlist_move_category, grouping::sort_wishlist_items,
-    metadata::SongMetadataFields,
+    add_dialog::WishlistAddDialog,
+    api::{wishlist_create_with_metadata, wishlist_move_category},
+    grouping::sort_wishlist_items,
+    metadata::SongLabelPicker,
 };
 use crate::models::WISHLIST_MUSICAL_KEYS;
-#[cfg(feature = "ssr")]
-use crate::models::{WishlistCategory, WishlistSongDetails};
 use crate::{
     components::layout::PopupModal,
-    models::{SongMetadataAssignment, SongMetadataOptions, WishlistItem},
+    models::{SongMetadataOptions, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
-#[server(WishlistCreate, "/api")]
-async fn wishlist_create(
-    title: String,
-    artist: String,
-    link: String,
-    tempo: String,
-    musical_key: String,
-) -> Result<WishlistItem, ServerFnError> {
-    create_wishlist_item(title, artist, link, tempo, musical_key, None, Vec::new()).await
-}
-
-#[server(WishlistCreateWithMetadata, "/api")]
-pub(super) async fn wishlist_create_with_metadata(
-    title: String,
-    artist: String,
-    link: String,
-    tempo: String,
-    musical_key: String,
-    category_id: Option<uuid::Uuid>,
-    label_ids: Option<Vec<uuid::Uuid>>,
-) -> Result<WishlistItem, ServerFnError> {
-    create_wishlist_item(
-        title,
-        artist,
-        link,
-        tempo,
-        musical_key,
-        category_id,
-        label_ids.unwrap_or_default(),
-    )
-    .await
-}
-
-#[cfg(feature = "ssr")]
-async fn create_wishlist_item(
-    title: String,
-    artist: String,
-    link: String,
-    tempo: String,
-    musical_key: String,
-    category_id: Option<uuid::Uuid>,
-    label_ids: Vec<uuid::Uuid>,
-) -> Result<WishlistItem, ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    let member = crate::auth::session::require_member().await?;
-    let link_title = resolve_link_title(&link).await;
-    let tempo = parse_wishlist_tempo(&tempo)?;
-    WishlistItem::create_with_song_metadata(
-        &pool,
-        WishlistSongDetails {
-            title: &title,
-            artist: Some(&artist),
-            link: Some(&link),
-            link_title: link_title.as_deref(),
-            tempo,
-            musical_key: Some(&musical_key),
-        },
-        &[],
-        WishlistCategory::Song,
-        member.id,
-        &member.name,
-        category_id,
-        &label_ids,
-    )
-    .await
-    .map_err(|error| ServerFnError::new(error.to_string()))
-}
-
-#[server(WishlistDelete, "/api")]
-async fn wishlist_delete(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    let member = crate::auth::session::require_member().await?;
-    WishlistItem::delete(
-        &pool,
-        item_id,
-        member.id,
-        member.role == crate::models::MemberRole::Admin,
-    )
-    .await
-    .map_err(|error| ServerFnError::new(error.to_string()))
-}
-
-#[server(WishlistUpdateSongInformation, "/api")]
-pub(super) async fn wishlist_update_song_information(
-    item_id: uuid::Uuid,
-    link: String,
-    tempo: String,
-    musical_key: String,
-) -> Result<WishlistItem, ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_member().await?;
-    let link_title = resolve_link_title(&link).await;
-    let tempo = parse_wishlist_tempo(&tempo)?;
-    WishlistItem::update_song_information(
-        &pool,
-        item_id,
-        Some(&link),
-        link_title.as_deref(),
-        tempo,
-        Some(&musical_key),
-    )
-    .await
-    .map_err(|error| ServerFnError::new(error.to_string()))
-}
-
-#[server(WishlistUpdateSongTitle, "/api")]
-pub(super) async fn wishlist_update_song_title(
-    item_id: uuid::Uuid,
-    title: String,
-    artist: String,
-) -> Result<WishlistItem, ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    let member = crate::auth::session::require_member().await?;
-    WishlistItem::update_song_title(
-        &pool,
-        item_id,
-        member.id,
-        member.role == crate::models::MemberRole::Admin,
-        &title,
-        Some(&artist),
-    )
-    .await
-    .map_err(|error| ServerFnError::new(error.to_string()))
-}
-
-#[server(WishlistUpdateSongLabels, "/api")]
-pub(super) async fn wishlist_update_song_labels(
-    item_id: uuid::Uuid,
-    label_ids: Option<Vec<uuid::Uuid>>,
-) -> Result<SongMetadataAssignment, ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_member().await?;
-    WishlistItem::update_song_labels(&pool, item_id, &label_ids.unwrap_or_default())
-        .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
-}
 #[component]
-pub fn WishlistSongFields(
+pub(super) fn WishlistSongFields(
     title: RwSignal<String>,
     artist: RwSignal<String>,
     link: RwSignal<String>,
@@ -157,7 +21,6 @@ pub fn WishlistSongFields(
     musical_key: RwSignal<String>,
     #[prop(optional, into)] disabled: Option<Signal<bool>>,
     #[prop(optional)] test_id_prefix: Option<&'static str>,
-    #[prop(optional)] with_placeholders: bool,
 ) -> impl IntoView {
     let is_disabled = disabled.unwrap_or_else(|| Signal::derive(|| false));
     let title_test_id = match test_id_prefix {
@@ -194,13 +57,7 @@ pub fn WishlistSongFields(
                     data-testid=title_test_id
                     type="text"
                     maxlength="120"
-                    placeholder=move || {
-                        if with_placeholders {
-                            tr!("wishlist-song-placeholder")
-                        } else {
-                            String::new()
-                        }
-                    }
+                    placeholder=move || tr!("wishlist-song-placeholder")
                     required
                     prop:value=move || title.get()
                     on:input=move |event| title.set(event_target_value(&event))
@@ -214,13 +71,7 @@ pub fn WishlistSongFields(
                     data-testid=artist_test_id
                     type="text"
                     maxlength="120"
-                    placeholder=move || {
-                        if with_placeholders {
-                            tr!("wishlist-artist-placeholder")
-                        } else {
-                            String::new()
-                        }
-                    }
+                    placeholder=move || tr!("wishlist-artist-placeholder")
                     prop:value=move || artist.get()
                     on:input=move |event| artist.set(event_target_value(&event))
                     disabled=move || is_disabled.get()
@@ -233,13 +84,7 @@ pub fn WishlistSongFields(
                     data-testid=link_test_id
                     type="url"
                     maxlength="2048"
-                    placeholder=move || {
-                        if with_placeholders {
-                            "https://".to_string()
-                        } else {
-                            String::new()
-                        }
-                    }
+                    placeholder="https://"
                     prop:value=move || link.get()
                     on:input=move |event| link.set(event_target_value(&event))
                     disabled=move || is_disabled.get()
@@ -278,70 +123,19 @@ pub fn WishlistSongFields(
 }
 
 #[component]
-pub fn DeleteConfirmationForm(
-    item_id: uuid::Uuid,
-    item_name: String,
-    confirm_delete: RwSignal<bool>,
-    on_deleted: Callback<uuid::Uuid>,
-) -> impl IntoView {
-    let pending = RwSignal::new(false);
-    let error = RwSignal::new(Option::<String>::None);
-
-    let delete_item = move |_| {
-        pending.set(true);
-        error.set(None);
-        leptos::task::spawn_local(async move {
-            match wishlist_delete(item_id).await {
-                Ok(()) => {
-                    on_deleted.run(item_id);
-                    confirm_delete.set(false);
-                }
-                Err(message) => error.set(Some(message.to_string())),
-            }
-            pending.set(false);
-        });
-    };
-
-    view! {
-        <crate::components::confirm_dialog::ConfirmDeleteDialog
-            open=confirm_delete
-            pending
-            title=Signal::derive(move || tr!("wishlist-delete-title").to_string())
-            message=Signal::derive({
-                let item_name = item_name.clone();
-                move || tr!("wishlist-confirm-delete", {"name" => item_name.clone()}).to_string()
-            })
-            confirm_label=Signal::derive(move || {
-                if pending.get() {
-                    tr!("wishlist-deleting").to_string()
-                } else {
-                    tr!("wishlist-delete").to_string()
-                }
-            })
-            error=Signal::derive(move || error.get())
-            on_confirm=Callback::new(move |_| delete_item(()))
-            popup_test_id="edit-song-form"
-            dialog_test_id="delete-confirmation-popup"
-            confirm_test_id="wishlist-confirm-delete"
-            cancel_test_id="wishlist-cancel-delete"
-        />
-    }
-}
-
-#[component]
-pub fn CreateSong(
+pub(super) fn CreateSong(
     items: RwSignal<Vec<WishlistItem>>,
     on_created: Callback<WishlistItem>,
     medley_pending: RwSignal<bool>,
-    #[prop(optional)] category_id: uuid::Uuid,
-    #[prop(optional)] trigger_test_id: Option<String>,
+    category_id: Option<uuid::Uuid>,
+    trigger_test_id: String,
 ) -> impl IntoView {
     let title = RwSignal::new(String::new());
     let artist = RwSignal::new(String::new());
     let link = RwSignal::new(String::new());
     let tempo = RwSignal::new(String::new());
     let musical_key = RwSignal::new(String::new());
-    let default_category_id = (!category_id.is_nil()).then_some(category_id);
+    let default_category_id = category_id;
     let category_id = RwSignal::new(default_category_id);
     let open = RwSignal::new(false);
     let label_ids = RwSignal::new(Vec::<uuid::Uuid>::new());
@@ -482,8 +276,6 @@ pub fn CreateSong(
             open.set(false);
         }
     });
-    let trigger_test_id = trigger_test_id.unwrap_or_else(|| "wishlist-add-song-open".to_string());
-
     view! {
         <button
             class="btn btn-ghost btn-sm wishlist-add-song-column"
@@ -565,7 +357,6 @@ pub fn CreateSong(
                     link
                     tempo
                     musical_key
-                    with_placeholders=true
                 />
 
                 <Show when=move || matching_title.get().is_some()>
@@ -650,10 +441,12 @@ pub fn CreateSong(
                                 "×"
                             </button>
                         </header>
-                        <SongMetadataFields
-                            label_ids
-                            disabled=Signal::derive(move || pending.get())
-                        />
+                        <div class="wishlist-metadata-fields">
+                            <SongLabelPicker
+                                label_ids
+                                disabled=Signal::derive(move || pending.get())
+                            />
+                        </div>
                         <div class="form-actions">
                             <button
                                 class="btn btn-primary btn-sm"
@@ -703,75 +496,4 @@ fn has_matching_title(
     } else {
         None
     }
-}
-
-#[cfg(feature = "ssr")]
-#[derive(serde::Deserialize)]
-struct YoutubeOembed {
-    title: String,
-}
-
-#[cfg(feature = "ssr")]
-async fn resolve_link_title(link: &str) -> Option<String> {
-    let url = reqwest::Url::parse(link).ok()?;
-    if !matches!(
-        url.host_str(),
-        Some(
-            "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" | "youtu.be"
-        )
-    ) {
-        return None;
-    }
-
-    let response = match reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(3))
-        .build()
-    {
-        Ok(client) => {
-            client
-                .get("https://www.youtube.com/oembed")
-                .query(&[("url", link), ("format", "json")])
-                .send()
-                .await
-        }
-        Err(error) => {
-            tracing::warn!(%error, "Could not build YouTube metadata client");
-            return None;
-        }
-    };
-
-    match response {
-        Ok(response) if response.status().is_success() => {
-            match response.json::<YoutubeOembed>().await {
-                Ok(metadata) if !metadata.title.trim().is_empty() => {
-                    Some(metadata.title.trim().chars().take(200).collect())
-                }
-                Ok(_) => None,
-                Err(error) => {
-                    tracing::warn!(%error, "Could not decode YouTube link metadata");
-                    None
-                }
-            }
-        }
-        Ok(response) => {
-            tracing::warn!(status = %response.status(), "Could not fetch YouTube link metadata");
-            None
-        }
-        Err(error) => {
-            tracing::warn!(%error, "Could not fetch YouTube link metadata");
-            None
-        }
-    }
-}
-
-#[cfg(feature = "ssr")]
-fn parse_wishlist_tempo(value: &str) -> Result<Option<i32>, ServerFnError> {
-    let value = value.trim();
-    if value.is_empty() {
-        return Ok(None);
-    }
-    value
-        .parse::<i32>()
-        .map(Some)
-        .map_err(|_| ServerFnError::new("Tempo must be a whole number of BPM"))
 }

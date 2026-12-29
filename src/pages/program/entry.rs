@@ -1,18 +1,19 @@
 use super::{
-    category::ProgramEntryView,
     drag::{ProgramDrag, ProgramDragKind, entry_key, start_entry_drag},
     layout::{can_move_entry, category_rounds, entry_category, entry_round_id, item_matches_entry},
+    listing::program_detail_href,
     listing::{PlaceTarget, ProgramEntryActions},
 };
+use crate::pages::drag_session::click_target_is_interactive;
 use crate::{
-    components::{
-        icons::{ChevronDownIcon, ChevronUpIcon, MoveIcon, PlusIcon},
-        layout::PopupModal,
-    },
+    components::{icons::PlusIcon, order_buttons::OrderButtons},
     models::{ProgramEntryRef, ProgramRound, WishlistItem},
+    pages::wishlist::add_dialog::WishlistAddDialog,
+    pages::wishlist::cards::CatalogEntryCard,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
+use leptos_router::hooks::use_navigate;
 
 /// A program entry: one song or a medley, with mobile buttons for order and placement.
 #[component]
@@ -38,6 +39,8 @@ pub(super) fn ProgramEntryRow(
     };
     let round_id = move || entry_round_id(&items.get(), entry);
     let can_move = move |delta: i32| can_move_entry(&items.get(), &rounds.get(), entry, delta);
+    let navigate = use_navigate();
+    let href = program_detail_href(entry);
 
     view! {
         <div
@@ -53,8 +56,16 @@ pub(super) fn ProgramEntryRow(
                 start_entry_drag(drag, entry, category_id, &event)
             }
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
+            on:click={
+                let href = href.clone();
+                move |event: leptos::ev::MouseEvent| {
+                    if !click_target_is_interactive(&event) {
+                        navigate(&href, Default::default());
+                    }
+                }
+            }
         >
-            <ProgramEntryView entry songs/>
+            <CatalogEntryCard entry songs=RwSignal::new(songs).into() href=href.clone()/>
             <div class="program-entry-actions">
                 <Show
                     when=move || round_id().flatten().is_some()
@@ -73,38 +84,19 @@ pub(super) fn ProgramEntryRow(
                         }
                     }
                 >
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        aria-label=move || tr!("program-entry-up")
-                        title=move || tr!("program-entry-up")
-                        disabled=move || !can_move(-1)
-                        on:click=move |_| actions.move_entry.run((entry, -1))
-                        data-testid="program-entry-up"
-                    >
-                        <ChevronUpIcon />
-                    </button>
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        aria-label=move || tr!("program-entry-down")
-                        title=move || tr!("program-entry-down")
-                        disabled=move || !can_move(1)
-                        on:click=move |_| actions.move_entry.run((entry, 1))
-                        data-testid="program-entry-down"
-                    >
-                        <ChevronDownIcon />
-                    </button>
-                    <button
-                        class="btn btn-ghost btn-sm"
-                        type="button"
-                        aria-label=move || tr!("program-entry-move")
-                        title=move || tr!("program-entry-move")
-                        on:click=move |_| actions.open_place.run(entry)
-                        data-testid="program-entry-move"
-                    >
-                        <MoveIcon />
-                    </button>
+                    <OrderButtons
+                        can_up=Signal::derive(move || can_move(-1))
+                        can_down=Signal::derive(move || can_move(1))
+                        up_label=Signal::derive(move || tr!("program-entry-up").to_string())
+                        down_label=Signal::derive(move || tr!("program-entry-down").to_string())
+                        move_label=Signal::derive(move || tr!("program-entry-move").to_string())
+                        up_test_id="program-entry-up"
+                        down_test_id="program-entry-down"
+                        move_test_id="program-entry-move"
+                        on_up=Callback::new(move |_| actions.move_entry.run((entry, -1)))
+                        on_down=Callback::new(move |_| actions.move_entry.run((entry, 1)))
+                        on_move=Callback::new(move |_| actions.open_place.run(entry))
+                    />
                 </Show>
             </div>
         </div>
@@ -120,13 +112,7 @@ pub(super) fn ProgramPlaceDialog(
 ) -> impl IntoView {
     let placing = expect_context::<RwSignal<Option<ProgramEntryRef>>>();
     let actions = expect_context::<ProgramEntryActions>();
-    let close = move |_| placing.set(None);
-    let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
-        if event.key() == "Escape" && placing.get().is_some() {
-            placing.set(None);
-        }
-    });
-    on_cleanup(move || escape_listener.remove());
+    let close = Callback::new(move |_: ()| placing.set(None));
     let current_round = move || {
         placing
             .get()
@@ -145,89 +131,69 @@ pub(super) fn ProgramPlaceDialog(
     };
 
     view! {
-        <Show when=move || placing.get().is_some()>
-            <button
-                class="program-place-backdrop"
-                type="button"
-                aria-label=move || tr!("wishlist-close-dialog")
-                on:click=close
-            ></button>
-            <PopupModal data_testid="program-place-dialog">
-                <section
-                    class="program-place-dialog popup-modal-panel"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label=move || tr!("program-entry-place-title")
-                >
-                    <header class="program-place-dialog-header">
-                        <h2>{move || tr!("program-entry-place-title")}</h2>
-                        <button
-                            class="btn btn-ghost btn-sm"
-                            type="button"
-                            aria-label=move || tr!("wishlist-close-dialog")
-                            on:click=close
-                            data-testid="program-place-close"
-                        >
-                            "×"
-                        </button>
-                    </header>
-                    <div class="program-place-options">
-                        <Show when=move || current_round().flatten().is_some()>
-                            <button
-                                class="btn btn-ghost"
-                                type="button"
-                                on:click=move |_| {
-                                    if let Some(entry) = placing.get() {
-                                        actions.place_entry.run((entry, PlaceTarget::NoRound));
+        <WishlistAddDialog
+            open=Signal::derive(move || placing.get().is_some())
+            on_close=close
+            title=tr!("program-entry-place-title")
+            test_id="program-place-dialog"
+            close_test_id="program-place-close"
+            panel_class="program-place-dialog"
+        >
+            <div class="board-place-options">
+                <Show when=move || current_round().flatten().is_some()>
+                    <button
+                        class="btn btn-ghost"
+                        type="button"
+                        on:click=move |_| {
+                            if let Some(entry) = placing.get() {
+                                actions.place_entry.run((entry, PlaceTarget::NoRound));
+                            }
+                        }
+                        data-testid="program-place-no-round"
+                    >
+                        {move || tr!("program-no-round")}
+                    </button>
+                </Show>
+                <For
+                    each=rounds_in_category
+                    key=|round| round.id
+                    children=move |round| {
+                        let round_id = round.id;
+                        let number = round.position + 1;
+                        view! {
+                            <Show when=move || current_round().flatten() != Some(round_id)>
+                                <button
+                                    class="btn btn-ghost"
+                                    type="button"
+                                    on:click=move |_| {
+                                        if let Some(entry) = placing.get() {
+                                            actions.place_entry.run((entry, PlaceTarget::Round(round_id)));
+                                        }
                                     }
-                                }
-                                data-testid="program-place-no-round"
-                            >
-                                {move || tr!("program-no-round")}
-                            </button>
-                        </Show>
-                        <For
-                            each=rounds_in_category
-                            key=|round| round.id
-                            children=move |round| {
-                                let round_id = round.id;
-                                let number = round.position + 1;
-                                view! {
-                                    <Show when=move || current_round().flatten() != Some(round_id)>
-                                        <button
-                                            class="btn btn-ghost"
-                                            type="button"
-                                            on:click=move |_| {
-                                                if let Some(entry) = placing.get() {
-                                                    actions.place_entry.run((entry, PlaceTarget::Round(round_id)));
-                                                }
-                                            }
-                                            data-testid="program-place-round"
-                                        >
-                                            {match round.name.clone() {
-                                                Some(name) => tr!("program-round-named", {"number" => number, "name" => name}),
-                                                None => tr!("program-round", {"number" => number}),
-                                            }}
-                                        </button>
-                                    </Show>
-                                }
-                            }
-                        />
-                        <button
-                            class="btn btn-ghost"
-                            type="button"
-                            on:click=move |_| {
-                                if let Some(entry) = placing.get() {
-                                    actions.place_entry.run((entry, PlaceTarget::NewRound));
-                                }
-                            }
-                            data-testid="program-place-new-round"
-                        >
-                            {move || tr!("program-category-new-round")}
-                        </button>
-                    </div>
-                </section>
-            </PopupModal>
-        </Show>
+                                    data-testid="program-place-round"
+                                >
+                                    {match round.name.clone() {
+                                        Some(name) => tr!("program-round-named", {"number" => number, "name" => name}),
+                                        None => tr!("program-round", {"number" => number}),
+                                    }}
+                                </button>
+                            </Show>
+                        }
+                    }
+                />
+                <button
+                    class="btn btn-ghost"
+                    type="button"
+                    on:click=move |_| {
+                        if let Some(entry) = placing.get() {
+                            actions.place_entry.run((entry, PlaceTarget::NewRound));
+                        }
+                    }
+                    data-testid="program-place-new-round"
+                >
+                    {move || tr!("program-category-new-round")}
+                </button>
+            </div>
+        </WishlistAddDialog>
     }
 }

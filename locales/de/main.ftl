@@ -394,3 +394,36 @@ wishlist-move-to-program = Ins Programm
 wishlist-move-to-program-title = Ins Programm verschieben?
 wishlist-move-to-program-confirm = „{ $name }“ wird aus der Wunschliste entfernt und die Rückmeldungen werden gelöscht.
 wishlist-move-medley-to-program-confirm = Das Medley „{ $name }“ wird aus der Wunschliste entfernt und die Rückmeldungen seiner Songs werden gelöscht.
+program-back = Zurück zum Programm
+
+## Plan
+plan-loading = Plan wird geladen…
+plan-sign-in = Melde dich an, um den Probenplan zu sehen.
+plan-lead = Bereitet Songs für die Probe in drei Bereichen vor.
+plan-back = Zurück zum Plan
+plan-section-preparing = In Vorbereitung
+plan-section-next = Nächste Probe
+plan-section-repeat = Wiederholen
+plan-section-empty = Hier ist noch nichts.
+plan-add = Hinzufügen
+plan-add-to = Zu { $section } hinzufügen
+plan-add-title = Zu diesem Bereich hinzufügen
+plan-add-search = Songs und Medleys suchen
+plan-add-search-hint = Suche, um einen Song oder ein Medley hinzuzufügen.
+plan-add-empty = Keine passenden Songs oder Medleys.
+plan-special-add = Sonderwunsch hinzufügen
+plan-special-add-query = „{ $name }“ als Sonderwunsch hinzufügen
+plan-song-leave-title = Sonderwunsch vom Plan nehmen?
+plan-song-leave-confirm = „{ $name }“ gibt es nur im Plan. Soll der Song gelöscht oder ins Programm verschoben werden?
+plan-song-leave-delete = Song löschen
+plan-entry-note = Notiz
+
+plan-entry-up = Nach oben
+plan-entry-down = Nach unten
+plan-entry-move = In einen anderen Bereich verschieben
+plan-entry-place-title = Wohin damit?
+plan-entry-remove = Aus dem Plan entfernen
+plan-entry-remove-drop = Hier ablegen zum Entfernen
+plan-entry-finish = Fertig
+plan-finish-title = Als fertig markieren?
+plan-finish-confirm = Der Eintrag wird aus dem Plan entfernt. Songs und Medleys aus der Wunschliste kommen ins Programm, ihre Rückmeldungen werden gelöscht.

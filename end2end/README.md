@@ -9,7 +9,9 @@ Browser tests for critical server-rendered and hydrated flows.
 - Admin access, member validation and CRUD, last-admin protections, sorting, and delete confirmation
 - Finance access, GbR expenses, gigs, planned fees, member shares, payouts, carry-over, partial repayments, and private expenses
 - Wishlist flows for member, participant, and admin roles
-- Program rounds, moving songs from the wishlist, and phone placement buttons
+- Song and medley detail pages, including editing, labels, feedback, and medley membership
+- Program rounds, moving songs from the wishlist, phone placement buttons, and detail links
+- Plan sections, special wishes, notes, finishing entries, drag-and-drop removal, medley updates, and detail links for songs, medleys, and special wishes
 
 ## Run locally
 

@@ -3,6 +3,7 @@ use crate::components::theme::{ThemeRoot, provide_theme};
 use crate::pages::{
     account::ChangePasswordPage,
     admin::AdminPage,
+    detail::DetailPage,
     finance::{
         FinanceExpenseDetailPage, FinanceExpenseEditPage, FinanceExpenseNewPage,
         FinanceGigDetailPage, FinanceGigEditPage, FinanceGigNewPage, FinancePage,
@@ -12,7 +13,7 @@ use crate::pages::{
     plan::PlanPage,
     program::ProgramPage,
     setup::SetupPage,
-    wishlist::{WishlistMedleyDetailPage, WishlistPage, WishlistSongDetailPage},
+    wishlist::WishlistPage,
 };
 use leptos::prelude::*;
 use leptos_fluent::{I18n, leptos_fluent};
@@ -94,8 +95,8 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("setup"), ParamSegment("token")) view=SetupPage/>
                             <Route path=(StaticSegment("account"), StaticSegment("password")) view=ChangePasswordPage/>
                             <Route path=StaticSegment("wishlist") view=WishlistPage/>
-                            <Route path=(StaticSegment("wishlist"), StaticSegment("song"), ParamSegment("id")) view=WishlistSongDetailPage/>
-                            <Route path=(StaticSegment("wishlist"), StaticSegment("medley"), ParamSegment("id")) view=WishlistMedleyDetailPage/>
+                            <Route path=(StaticSegment("song"), ParamSegment("id")) view=DetailPage/>
+                            <Route path=(StaticSegment("medley"), ParamSegment("id")) view=DetailPage/>
                             <Route path=StaticSegment("plan") view=PlanPage/>
                             <Route path=StaticSegment("finance") view=FinancePage/>
                             <Route path=(StaticSegment("finance"), StaticSegment("gig"), StaticSegment("new")) view=FinanceGigNewPage/>

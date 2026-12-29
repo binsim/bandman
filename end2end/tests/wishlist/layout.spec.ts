@@ -1,17 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { gotoHydrated, MEMBER_FILE } from "../helpers";
 import { createSong, testRunId, type CreatedSong } from "../wishlist-fixtures";
+import { openSongDetails } from "../detail/ui";
 import {
   createWishlistFixtures,
   deleteWishlistFixtures,
   watchCreatedSongs,
   type WishlistFixtures,
-} from "./support";
+} from "../wishlist-support";
 import {
   expectInCategory,
   getSongRow,
   openAddSongDialog,
-  openSongDetails,
   visibleColumnDropPoint,
 } from "./ui";
 
@@ -324,7 +324,7 @@ test.describe("Wishlist layout", () => {
       const cardBox = await card.boundingBox();
       if (!cardBox) throw new Error("Could not measure the wishlist song card");
       await card.click({ position: { x: 3, y: cardBox.height / 2 } });
-      await expect(page).toHaveURL(new RegExp(`/wishlist/song/${created.id}$`));
+      await expect(page).toHaveURL(new RegExp(`/song/${created.id}$`));
     });
 
     function requiredFixtures(): WishlistFixtures {

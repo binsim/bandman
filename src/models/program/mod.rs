@@ -17,6 +17,8 @@ use uuid::Uuid;
 pub use layout::{create_round, delete_round, rename_round, save_layout};
 #[cfg(feature = "ssr")]
 pub use transfer::{move_medley, move_song};
+#[cfg(feature = "ssr")]
+pub(crate) use transfer::{move_medley_on, move_song_on};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProgramRound {
@@ -89,7 +91,7 @@ pub async fn list(pool: &PgPool) -> Result<(Vec<WishlistItem>, Vec<ProgramRound>
 }
 
 #[cfg(feature = "ssr")]
-pub async fn list_rounds(pool: &PgPool) -> Result<Vec<ProgramRound>, ProgramError> {
+async fn list_rounds(pool: &PgPool) -> Result<Vec<ProgramRound>, ProgramError> {
     Ok(sqlx::query_as::<_, ProgramRound>(
         "SELECT id, song_category_id, name, position FROM program_rounds
          ORDER BY position, created_at",
@@ -117,6 +119,13 @@ pub(crate) async fn next_unassigned_position(
     .bind(category_id)
     .fetch_one(connection)
     .await?)
+}
+
+#[cfg(feature = "ssr")]
+impl crate::models::WriteConflict for ProgramError {
+    fn is_write_conflict(&self) -> bool {
+        matches!(self, Self::Database(error) if crate::models::is_write_conflict(error))
+    }
 }
 
 /// Trims a round name; an empty name becomes `None`.

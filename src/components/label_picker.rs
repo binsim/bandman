@@ -10,7 +10,7 @@ pub struct LabelOption {
 }
 
 #[component]
-pub fn LabelPills(labels: Signal<Vec<LabelOption>>) -> impl IntoView {
+fn LabelPills(labels: Signal<Vec<LabelOption>>) -> impl IntoView {
     view! {
         <div class="label-pills">
             <Show

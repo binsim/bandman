@@ -16,13 +16,26 @@ pub fn ConfirmDeleteDialog(
     #[prop(optional)] confirm_label: Option<Signal<String>>,
     #[prop(optional)] error: Option<Signal<Option<String>>>,
     #[prop(optional)] popup_test_id: Option<&'static str>,
+    #[prop(optional)] extra_label: Option<Signal<String>>,
+    #[prop(optional)] extra_test_id: Option<&'static str>,
+    #[prop(optional)] on_extra: Option<Callback<()>>,
+    #[prop(optional)] on_cancel: Option<Callback<()>>,
 ) -> impl IntoView {
     let confirm_label =
         confirm_label.unwrap_or_else(|| Signal::derive(move || tr!("admin-delete")));
     let popup_test_id = popup_test_id.unwrap_or("confirm-dialog");
+    let cancel = move || {
+        if pending.get() {
+            return;
+        }
+        open.set(false);
+        if let Some(on_cancel) = on_cancel {
+            on_cancel.run(());
+        }
+    };
     let listener = window_event_listener(ev::keydown, move |event| {
-        if event.key() == "Escape" && open.get() && !pending.get() {
-            open.set(false);
+        if event.key() == "Escape" && open.get() {
+            cancel();
         }
     });
     on_cleanup(move || listener.remove());
@@ -56,11 +69,24 @@ pub fn ConfirmDeleteDialog(
                                 >
                                     {move || confirm_label.get()}
                                 </button>
+                                {extra_label.zip(extra_test_id).zip(on_extra).map(|((label, test_id), on_extra)| {
+                                    view! {
+                                        <button
+                                            class="btn btn-primary btn-sm"
+                                            type="button"
+                                            data-testid=test_id
+                                            on:click=move |_| on_extra.run(())
+                                            disabled=move || pending.get()
+                                        >
+                                            {move || label.get()}
+                                        </button>
+                                    }
+                                })}
                                 <button
                                     class="btn btn-ghost btn-sm"
                                     type="button"
                                     data-testid=cancel_test_id
-                                    on:click=move |_| open.set(false)
+                                    on:click=move |_| cancel()
                                     disabled=move || pending.get()
                                     autofocus
                                 >

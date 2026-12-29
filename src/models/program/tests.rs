@@ -120,18 +120,9 @@ async fn wishlist_only_actions_reject_program_songs(pool: PgPool) {
         Err(WishlistError::InProgram)
     ));
 
-    WishlistItem::update_details(
-        &pool,
-        item.id,
-        member.id,
-        true,
-        "Locked song edited",
-        None,
-        None,
-        None,
-    )
-    .await
-    .expect("editing details stays possible for program songs");
+    WishlistItem::update_song_title(&pool, item.id, member.id, true, "Locked song edited", None)
+        .await
+        .expect("editing details stays possible for program songs");
 
     WishlistItem::delete(&pool, item.id, member.id, true)
         .await

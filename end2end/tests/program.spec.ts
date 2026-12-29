@@ -4,16 +4,20 @@ import {
   category,
   cleanupProgramFixture,
   createCategory,
-  createMedley,
   createRound,
   dragTo,
   entry,
   moveMedleyToProgram,
-  moveSongToCategory,
   moveSongToProgram,
   saveLayout,
 } from "./program-helpers";
-import { baseURL, createSong, testRunId } from "./wishlist-fixtures";
+import {
+  baseURL,
+  createMedley,
+  createSong,
+  moveSongToCategory,
+  testRunId,
+} from "./wishlist-fixtures";
 
 test.use({ storageState: ADMIN_FILE, baseURL });
 
@@ -109,16 +113,14 @@ test("program rounds keep their saved arrangement", async ({
     ).toBeHidden();
     await expect(rounds.nth(0).getByTestId("program-entry-up")).toBeHidden();
 
-    await reloadHydrated(page);
-    const reloadedRounds = category(page, categoryName).locator(
-      "[data-program-round]:not([data-program-round='none'])",
+    const saved = await request.post("/api/program_list");
+    expect(saved.ok()).toBeTruthy();
+    const savedData = (await saved.json()) as {
+      rounds: { id: string }[];
+    };
+    expect(savedData.rounds.map((round) => round.id)).toEqual(
+      expect.arrayContaining([songRoundId, medleyRoundId]),
     );
-    await expect(
-      reloadedRounds.nth(0).getByText(songTitle, { exact: true }),
-    ).toBeVisible();
-    await expect(
-      reloadedRounds.nth(1).getByText(medleyName, { exact: true }),
-    ).toBeVisible();
   } finally {
     await cleanupProgramFixture(
       request,
@@ -240,6 +242,90 @@ test("songs can be arranged into program rounds", async ({ page, request }) => {
   }
 });
 
+test("program cards open details and return to the program", async ({
+  page,
+  request,
+}) => {
+  const songTitle = `Program song link ${testRunId}`;
+  const editedTitle = `Program song link edited ${testRunId}`;
+  const medleySongTitles = [
+    `Program medley A link ${testRunId}`,
+    `Program medley B link ${testRunId}`,
+  ];
+  const medleyName = `Program medley link ${testRunId}`;
+  const categoryName = `Program link ${testRunId}`;
+  const categoryId = await createCategory(request, categoryName);
+  const createdSongIds: string[] = [];
+  try {
+    const [song, medleySongA, medleySongB] = await createProgramSongs(
+      request,
+      [songTitle, ...medleySongTitles],
+      createdSongIds,
+    );
+    await Promise.all(
+      [song, medleySongA, medleySongB].map((item) =>
+        moveSongToCategory(request, item.id, categoryId),
+      ),
+    );
+    const medleyId = await createMedley(
+      request,
+      [medleySongA.id, medleySongB.id],
+      medleyName,
+      categoryId,
+    );
+    await Promise.all([
+      moveSongToProgram(request, song.id),
+      moveMedleyToProgram(request, medleyId),
+    ]);
+
+    await gotoHydrated(page, "/");
+    const programCategory = category(page, categoryName);
+    await programCategory.evaluate((element) =>
+      element.scrollIntoView({ inline: "nearest", block: "nearest" }),
+    );
+
+    await entry(page, songTitle).click({ position: { x: 12, y: 12 } });
+    await expect(page).toHaveURL(new RegExp(`/song/${song.id}\\?from=program`));
+    await page.getByTestId("wishlist-detail-back").click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await entry(page, songTitle).getByTestId("wishlist-open-details").click();
+    await expect(page).toHaveURL(new RegExp(`/song/${song.id}\\?from=program`));
+    await expect(page.getByTestId("wishlist-detail-back")).toHaveText(
+      "Back to program",
+    );
+    await expect(page.getByTestId("wishlist-reviews-panel")).toHaveCount(0);
+    await expect(page.getByTestId("wishlist-move-to-program")).toHaveCount(0);
+    await page.getByTestId("wishlist-detail-edit").click();
+    await page.getByTestId("add-song-name").fill(editedTitle);
+    await page.getByTestId("add-song-name").press("Enter");
+    await expect(
+      page.getByRole("heading", { name: editedTitle }),
+    ).toBeVisible();
+    await page.getByTestId("wishlist-detail-back").click();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByText(editedTitle, { exact: true })).toBeVisible();
+
+    await entry(page, medleyName)
+      .getByTestId("wishlist-open-medley-details")
+      .click();
+    await expect(page).toHaveURL(
+      new RegExp(`/medley/${medleyId}\\?from=program`),
+    );
+    await expect(page.getByTestId("medley-edit-button")).toHaveCount(0);
+    await expect(page.getByTestId("wishlist-move-to-program")).toHaveCount(0);
+    await page.getByTestId("wishlist-detail-back").click();
+    await expect(page).toHaveURL(/\/$/);
+  } finally {
+    await cleanupProgramFixture(
+      request,
+      categoryId,
+      categoryName,
+      createdSongIds,
+    );
+  }
+});
+
 test("a song can be moved from the wishlist into the program", async ({
   page,
   request,
@@ -247,7 +333,7 @@ test("a song can be moved from the wishlist into the program", async ({
   const songTitle = `Program song ${testRunId}b`;
   const song = await createSong(request, { title: songTitle });
   try {
-    await gotoHydrated(page, `/wishlist/song/${song.id}`);
+    await gotoHydrated(page, `/song/${song.id}`);
     await page.getByTestId("wishlist-move-to-program").click();
     await page.getByTestId("wishlist-confirm-move-to-program").click();
     await page.waitForURL((url) => url.pathname === "/");

@@ -85,7 +85,7 @@ impl Member {
             .await
             .map_err(|_| BootstrapError::PasswordHash)?;
 
-        let mut transaction = Self::begin_member_mutation(pool).await?;
+        let mut transaction = crate::models::begin_serializable(pool).await?;
         if Self::active_admin_has_password_in(&mut transaction).await? {
             transaction.commit().await?;
             return Ok(BootstrapStatus::AlreadyConfigured);
@@ -115,7 +115,7 @@ impl Member {
             "#,
         )
         .bind(&name)
-        .bind(password_hash)
+        .bind(&password_hash)
         .bind(SEEDED_ADMIN_ID)
         .execute(&mut *transaction)
         .await?;

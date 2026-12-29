@@ -394,3 +394,36 @@ wishlist-move-to-program = Move to program
 wishlist-move-to-program-title = Move to program?
 wishlist-move-to-program-confirm = “{ $name }” leaves the wishlist and its feedback is deleted.
 wishlist-move-medley-to-program-confirm = The medley “{ $name }” leaves the wishlist and the feedback of its songs is deleted.
+program-back = Back to program
+
+## Plan
+plan-loading = Loading the plan…
+plan-sign-in = Sign in to view the rehearsal plan.
+plan-lead = Prepare songs for rehearsal in three sections.
+plan-back = Back to plan
+plan-section-preparing = In preparation
+plan-section-next = Next rehearsal
+plan-section-repeat = Repeat
+plan-section-empty = Nothing here yet.
+plan-add = Add
+plan-add-to = Add to { $section }
+plan-add-title = Add to this section
+plan-add-search = Search songs and medleys
+plan-add-search-hint = Search to add a song or medley.
+plan-add-empty = No matching songs or medleys.
+plan-special-add = Add a special wish
+plan-special-add-query = Add "{ $name }" as a special wish
+plan-song-leave-title = Remove this special wish from the plan?
+plan-song-leave-confirm = "{ $name }" exists only on the plan. Delete the song or move it into the program?
+plan-song-leave-delete = Delete song
+plan-entry-note = Note
+
+plan-entry-up = Move up
+plan-entry-down = Move down
+plan-entry-move = Move to another section
+plan-entry-place-title = Where should this go?
+plan-entry-remove = Remove from plan
+plan-entry-remove-drop = Drop here to remove
+plan-entry-finish = Done
+plan-finish-title = Mark as done?
+plan-finish-confirm = This entry leaves the plan. Wishlist songs and medleys move into the program, and their feedback is deleted.

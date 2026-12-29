@@ -1,15 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { gotoHydrated, reloadHydrated } from "../helpers";
 import { testRunId } from "../wishlist-fixtures";
-import { testWishlistRoles } from "./support";
 import {
   chooseFeedback,
-  expectInCategory,
   feedbackMemberName,
-  getSongRow,
-  moveWishlistItemToCategory,
-  openAddSongDialog,
   openSongDetails,
+} from "../detail/ui";
+import { testWishlistRoles } from "../wishlist-support";
+import {
+  expectInCategory,
+  getSongRow,
+  moveItemToCategory,
+  openAddSongDialog,
 } from "./ui";
 
 const duplicateWarning = "wishlist-duplicate-warning";
@@ -97,7 +99,7 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(songline.locator(".wishlist-label-badge")).toHaveText(
       labelNames,
     );
-    await moveWishlistItemToCategory(page, songline, categoryId, categoryName);
+    await moveItemToCategory(page, songline, categoryId, categoryName);
     await expectInCategory(page, songline, categoryId, categoryName);
 
     const itemId = await songline
@@ -221,7 +223,7 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(line.getByTestId("wishlist-open-details")).toBeVisible();
     await expect(line.getByTestId("wishlist-open-details")).toHaveAttribute(
       "href",
-      /\/wishlist\/song\//,
+      /\/song\//,
     );
     await expect(line.getByTestId("wishliste-feedback-edit")).toHaveCount(0);
   });

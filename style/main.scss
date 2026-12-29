@@ -5,6 +5,7 @@
 @use "pages/admin";
 @use "pages/finance";
 @use "pages/login";
+@use "pages/plan";
 @use "pages/program";
 @use "pages/wishlist";
 
@@ -68,6 +69,22 @@ body > main {
   width: min(100% - 2rem, var(--max-content));
   margin: 0 auto;
   padding: var(--space-6) 0 var(--space-8);
+}
+
+body:has(.plan-page) > main,
+body:has(.program-page) > main,
+body:has(.wishlist-page) > main {
+  width: min(100% - 1.5rem, 96rem);
+}
+
+.board-place-options {
+  display: grid;
+  gap: var(--space-2);
+
+  .btn {
+    justify-content: flex-start;
+    width: 100%;
+  }
 }
 
 .muted,

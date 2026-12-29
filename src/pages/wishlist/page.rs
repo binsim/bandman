@@ -1,11 +1,8 @@
 use super::{
-    api::{
-        wishlist_create_medley, wishlist_list, wishlist_move_category, wishlist_move_medley_item,
-        wishlist_remove_medley_item,
-    },
+    api::{wishlist_create_medley, wishlist_list, wishlist_move_category},
     grouping::sort_wishlist_items,
     listing::WishlistListing,
-    medley_detail::{medley_error_message, medley_name_taken},
+    medley::{medley_error_message, medley_name_taken},
 };
 use crate::models::{Member, WishlistData, WishlistItem};
 use leptos::prelude::*;
@@ -59,12 +56,6 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
     let items = RwSignal::new(initial_data.items);
     let metadata_options = RwSignal::new(initial_data.metadata);
     provide_context(metadata_options);
-    let medley_management_active = RwSignal::new(false);
-    provide_context(medley_management_active);
-    let editing_medley_id = RwSignal::new(Option::<uuid::Uuid>::None);
-    provide_context(editing_medley_id);
-    let editing_medley_song_ids = RwSignal::new(Vec::<uuid::Uuid>::new());
-    provide_context(editing_medley_song_ids);
     let show_needs_feedback = RwSignal::new(false);
     #[cfg(feature = "hydrate")]
     let filter_storage_key = format!("bandman-wishlist-needs-feedback-{0}", current_member.id);
@@ -94,14 +85,11 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
     let selecting_medley = RwSignal::new(false);
     let new_medley_name = RwSignal::new(String::new());
     let selected_songs = RwSignal::new(Vec::<uuid::Uuid>::new());
-    let medley_category_id = RwSignal::new(Option::<uuid::Uuid>::None);
     let medley_pending = RwSignal::new(false);
     let medley_error = RwSignal::new(Option::<String>::None);
     let visible_items = Memo::new(move |_| {
         let items = items.get();
-        if editing_medley_id.get().is_some() {
-            items
-        } else if show_needs_feedback.get() {
+        if show_needs_feedback.get() {
             let medleys_with_pending_feedback: std::collections::HashSet<_> = items
                 .iter()
                 .filter(|item| {
@@ -140,7 +128,6 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
     let create_medley = Callback::new(move |_: ()| {
         let selected = selected_songs.get();
         let name = new_medley_name.get();
-        let category_id = medley_category_id.get();
         let creator_name = creator_name.clone();
         if medley_name_taken(&items.get_untracked(), &name, None) {
             medley_error.set(Some(tr!("wishlist-duplicate-medley")));
@@ -149,13 +136,8 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
         medley_pending.set(true);
         medley_error.set(None);
         leptos::task::spawn_local(async move {
-            match wishlist_create_medley(selected.clone(), name.clone(), category_id).await {
+            match wishlist_create_medley(selected.clone(), name.clone(), None).await {
                 Ok(medley_id) => {
-                    let category = metadata_options
-                        .get_untracked()
-                        .categories
-                        .into_iter()
-                        .find(|category| Some(category.id) == category_id);
                     items.update(|items| {
                         for (index, id) in selected.iter().enumerate() {
                             if let Some(item) = items.iter_mut().find(|item| item.id == *id) {
@@ -165,8 +147,8 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
                                 item.medley_created_by_id = Some(creator_id);
                                 item.medley_created_by = Some(creator_name.clone());
                                 item.medley_name = Some(name.clone());
-                                item.medley_category = category.clone();
-                                item.song_category = category.clone();
+                                item.medley_category = None;
+                                item.song_category = None;
                                 item.medley_labels.clear();
                             }
                         }
@@ -174,22 +156,13 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
                     });
                     on_filter_changed.run(false);
                     selected_songs.set(Vec::new());
-                    medley_category_id.set(None);
                     selecting_medley.set(false);
-                    medley_management_active.set(false);
                     new_medley_name.set(String::new());
                 }
                 Err(message) => medley_error.set(Some(medley_error_message(message))),
             }
             medley_pending.set(false);
         });
-    });
-    let start_creating_medley = Callback::new(move |category_id: Option<uuid::Uuid>| {
-        selected_songs.set(Vec::new());
-        medley_category_id.set(category_id);
-        medley_error.set(None);
-        selecting_medley.set(true);
-        medley_management_active.set(true);
     });
     let move_category = Callback::new(
         move |(item_id, category_id): (uuid::Uuid, Option<uuid::Uuid>)| {
@@ -229,90 +202,6 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
             });
         },
     );
-    let remove_medley_item =
-        Callback::new(move |(medley_id, item_id): (uuid::Uuid, uuid::Uuid)| {
-            if medley_pending.get() {
-                return;
-            }
-            medley_pending.set(true);
-            medley_error.set(None);
-            leptos::task::spawn_local(async move {
-                match wishlist_remove_medley_item(medley_id, item_id).await {
-                    Ok(()) => {
-                        items.update(|items| {
-                            let mut members: Vec<_> = items
-                                .iter()
-                                .filter(|item| {
-                                    item.medley_id == Some(medley_id) && item.id != item_id
-                                })
-                                .map(|item| (item.medley_position.unwrap_or_default(), item.id))
-                                .collect();
-                            members.sort_by_key(|(position, _)| *position);
-                            if let Some(item) = items.iter_mut().find(|item| item.id == item_id) {
-                                item.medley_id = None;
-                                item.medley_position = None;
-                                item.medley_size = None;
-                                item.medley_created_by_id = None;
-                                item.medley_created_by = None;
-                                item.medley_name = None;
-                                item.medley_category = None;
-                                item.medley_labels.clear();
-                            }
-                            if members.len() < 2 {
-                                for item in items
-                                    .iter_mut()
-                                    .filter(|item| item.medley_id == Some(medley_id))
-                                {
-                                    item.medley_id = None;
-                                    item.medley_position = None;
-                                    item.medley_size = None;
-                                    item.medley_created_by_id = None;
-                                    item.medley_created_by = None;
-                                    item.medley_name = None;
-                                    item.medley_category = None;
-                                    item.medley_labels.clear();
-                                }
-                            } else {
-                                for (position, (_, id)) in members.iter().enumerate() {
-                                    if let Some(item) = items.iter_mut().find(|item| item.id == *id)
-                                    {
-                                        item.medley_position = Some(position as i32);
-                                        item.medley_size = Some(members.len() as i64);
-                                    }
-                                }
-                            }
-                            sort_wishlist_items(items);
-                        });
-                    }
-                    Err(message) => medley_error.set(Some(message.to_string())),
-                }
-                medley_pending.set(false);
-            });
-        });
-    let move_medley_item = Callback::new(
-        move |(medley_id, item_id, position_delta): (uuid::Uuid, uuid::Uuid, i32)| {
-            if medley_pending.get() {
-                return;
-            }
-            medley_pending.set(true);
-            medley_error.set(None);
-            leptos::task::spawn_local(async move {
-                match wishlist_move_medley_item(medley_id, item_id, position_delta).await {
-                    Ok(ordered_ids) => items.update(|items| {
-                        for (position, id) in ordered_ids.iter().enumerate() {
-                            if let Some(item) = items.iter_mut().find(|item| item.id == *id) {
-                                item.medley_position = Some(position as i32);
-                            }
-                        }
-                        sort_wishlist_items(items);
-                    }),
-                    Err(message) => medley_error.set(Some(message.to_string())),
-                }
-                medley_pending.set(false);
-            });
-        },
-    );
-
     view! {
         <section class="wishlist-hero">
             <h1>{move || tr!("nav-wishlist")}</h1>
@@ -330,10 +219,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
             medley_pending
             medley_error
             on_create_medley=create_medley
-            on_start_creating_medley=start_creating_medley
             on_category_moved=move_category
-            on_remove_medley_item=remove_medley_item
-            on_move_medley_item=move_medley_item
         />
     }
     .into_any()

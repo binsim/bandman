@@ -76,6 +76,13 @@ pub enum MemberError {
 }
 
 #[cfg(feature = "ssr")]
+impl crate::models::WriteConflict for MemberError {
+    fn is_write_conflict(&self) -> bool {
+        matches!(self, Self::Database(error) if crate::models::is_write_conflict(error))
+    }
+}
+
+#[cfg(feature = "ssr")]
 impl<'r> FromRow<'r, PgRow> for Member {
     fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
         let role: String = row.try_get("role")?;
@@ -99,8 +106,6 @@ impl<'r> FromRow<'r, PgRow> for Member {
 
 #[cfg(feature = "ssr")]
 impl Member {
-    const ADMIN_MUTATION_LOCK: i64 = 6_204_119_021;
-
     pub async fn list_active(pool: &PgPool) -> Result<Vec<Self>, MemberError> {
         Ok(sqlx::query_as::<_, Member>(
             r#"
@@ -171,29 +176,32 @@ impl Member {
 
     pub async fn create(pool: &PgPool, name: &str, role: MemberRole) -> Result<Self, MemberError> {
         let name = validate_member_name(name)?;
-        let mut transaction = Self::begin_member_mutation(pool).await?;
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
 
-        let member = sqlx::query_as::<_, Member>(
-            r#"
-            INSERT INTO members (id, name, role)
-            SELECT $1, $2, $3
-            WHERE NOT EXISTS (
-                SELECT 1 FROM members WHERE lower(name) = lower($2)
+            let member = sqlx::query_as::<_, Member>(
+                r#"
+                INSERT INTO members (id, name, role)
+                SELECT $1, $2, $3
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM members WHERE lower(name) = lower($2)
+                )
+                RETURNING id, name, role, active, created_at, last_login
+                "#,
             )
-            RETURNING id, name, role, active, created_at, last_login
-            "#,
-        )
-        .bind(Uuid::new_v4())
-        .bind(&name)
-        .bind(role.to_string())
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let Some(member) = member else {
-            return Err(MemberError::DuplicateName);
-        };
+            .bind(Uuid::new_v4())
+            .bind(&name)
+            .bind(role.to_string())
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(member) = member else {
+                return Err(MemberError::DuplicateName);
+            };
 
-        transaction.commit().await?;
-        Ok(member)
+            transaction.commit().await?;
+            Ok(member)
+        })
+        .await
     }
 
     pub async fn update_details(
@@ -204,104 +212,101 @@ impl Member {
         active: bool,
     ) -> Result<(), MemberError> {
         let name = validate_member_name(name)?;
-        let mut transaction = Self::begin_member_mutation(pool).await?;
+        let member_id = self.id;
+        let member = crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
 
-        let member = sqlx::query_as::<_, Member>(
-            r#"
-            UPDATE members
-            SET name = $1, role = $2, active = $3
-            WHERE id = $4
-                AND NOT EXISTS (
-                    SELECT 1
-                    FROM members
-                    WHERE lower(name) = lower($1) AND id <> $4
+            let member = sqlx::query_as::<_, Member>(
+                r#"
+                UPDATE members
+                SET name = $1, role = $2, active = $3
+                WHERE id = $4
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM members
+                        WHERE lower(name) = lower($1) AND id <> $4
+                    )
+                    AND (
+                        role <> 'admin'
+                        OR NOT active
+                        OR ($2 = 'admin' AND $3)
+                        OR (SELECT COUNT(*) FROM members WHERE active AND role = 'admin') > 1
+                    )
+                RETURNING id, name, role, active, created_at, last_login
+                "#,
+            )
+            .bind(&name)
+            .bind(role.to_string())
+            .bind(active)
+            .bind(member_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+            let Some(member) = member else {
+                if !Self::member_exists(&mut transaction, member_id).await? {
+                    return Err(MemberError::NotFound);
+                }
+
+                let duplicate_name: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM members WHERE lower(name) = lower($1) AND id <> $2)",
                 )
-                AND (
-                    role <> 'admin'
-                    OR NOT active
-                    OR ($2 = 'admin' AND $3)
-                    OR (SELECT COUNT(*) FROM members WHERE active AND role = 'admin') > 1
-                )
-            RETURNING id, name, role, active, created_at, last_login
-            "#,
-        )
-        .bind(&name)
-        .bind(role.to_string())
-        .bind(active)
-        .bind(self.id)
-        .fetch_optional(&mut *transaction)
-        .await?;
-        let Some(member) = member else {
-            if !Self::member_exists(&mut transaction, self.id).await? {
-                return Err(MemberError::NotFound);
+                .bind(&name)
+                .bind(member_id)
+                .fetch_one(&mut *transaction)
+                .await?;
+                return Err(if duplicate_name {
+                    MemberError::DuplicateName
+                } else {
+                    MemberError::LastActiveAdmin
+                });
+            };
+
+            if !member.active {
+                sqlx::query("DELETE FROM sessions WHERE member_id = $1")
+                    .bind(member.id)
+                    .execute(&mut *transaction)
+                    .await?;
             }
 
-            let duplicate_name: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM members WHERE lower(name) = lower($1) AND id <> $2)",
-            )
-            .bind(name)
-            .bind(self.id)
-            .fetch_one(&mut *transaction)
-            .await?;
-            return Err(if duplicate_name {
-                MemberError::DuplicateName
-            } else {
-                MemberError::LastActiveAdmin
-            });
-        };
-
-        if !member.active {
-            sqlx::query("DELETE FROM sessions WHERE member_id = $1")
-                .bind(member.id)
-                .execute(&mut *transaction)
-                .await?;
-        }
-
-        transaction.commit().await?;
+            transaction.commit().await?;
+            Ok(member)
+        })
+        .await?;
         *self = member;
         Ok(())
     }
 
     pub async fn delete(pool: &PgPool, member_id: Uuid) -> Result<(), MemberError> {
-        let mut transaction = Self::begin_member_mutation(pool).await?;
+        crate::models::retry_write(|| async {
+            let mut transaction = crate::models::begin_serializable(pool).await?;
 
-        let deleted = sqlx::query(
-            r#"
-            DELETE FROM members
-            WHERE id = $1
-                AND (
-                    role <> 'admin'
-                    OR NOT active
-                    OR (SELECT COUNT(*) FROM members WHERE active AND role = 'admin') > 1
-                )
-            RETURNING id
-            "#,
-        )
-        .bind(member_id)
-        .fetch_optional(&mut *transaction)
+            let deleted = sqlx::query(
+                r#"
+                DELETE FROM members
+                WHERE id = $1
+                    AND (
+                        role <> 'admin'
+                        OR NOT active
+                        OR (SELECT COUNT(*) FROM members WHERE active AND role = 'admin') > 1
+                    )
+                RETURNING id
+                "#,
+            )
+            .bind(member_id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(map_member_delete_error)?;
+            if deleted.is_none() {
+                return Err(if Self::member_exists(&mut transaction, member_id).await? {
+                    MemberError::LastActiveAdmin
+                } else {
+                    MemberError::NotFound
+                });
+            }
+
+            transaction.commit().await?;
+            Ok(())
+        })
         .await
-        .map_err(map_member_delete_error)?;
-        if deleted.is_none() {
-            return Err(if Self::member_exists(&mut transaction, member_id).await? {
-                MemberError::LastActiveAdmin
-            } else {
-                MemberError::NotFound
-            });
-        }
-
-        transaction.commit().await?;
-        Ok(())
-    }
-
-    pub(crate) async fn begin_member_mutation(
-        pool: &PgPool,
-    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, MemberError> {
-        let mut transaction = pool.begin().await?;
-        sqlx::query("SELECT pg_advisory_xact_lock($1)")
-            .bind(Self::ADMIN_MUTATION_LOCK)
-            .execute(&mut *transaction)
-            .await?;
-        Ok(transaction)
     }
 
     async fn member_exists(

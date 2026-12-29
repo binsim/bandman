@@ -1,23 +1,41 @@
 #[cfg(feature = "ssr")]
-use crate::models::{SongCategory, SongMetadataOptions, WishlistItem};
+use crate::models::{SongCategory, SongMetadataOptions, WishlistSongDetails};
 use crate::models::{
-    SongMetadataAssignment, SongMetadataSelection, WishlistCategory, WishlistData, WishlistFeedback,
+    SongMetadataAssignment, SongMetadataSelection, WishlistCategory, WishlistData,
+    WishlistFeedback, WishlistItem,
 };
 use leptos::prelude::*;
 
+#[cfg(feature = "ssr")]
+fn server_error(error: impl ToString) -> ServerFnError {
+    ServerFnError::new(error.to_string())
+}
+
 #[server(WishlistList, "/api")]
-pub(super) async fn wishlist_list() -> Result<WishlistData, ServerFnError> {
+pub(crate) async fn wishlist_list() -> Result<WishlistData, ServerFnError> {
+    wishlist_data(false).await
+}
+
+/// Wishlist, program and plan-only songs, so detail pages can open entries from any board.
+#[server(WishlistDetailList, "/api")]
+pub(crate) async fn wishlist_detail_list() -> Result<WishlistData, ServerFnError> {
+    wishlist_data(true).await
+}
+
+#[cfg(feature = "ssr")]
+async fn wishlist_data(include_all: bool) -> Result<WishlistData, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
-    let items = WishlistItem::list(&pool)
-        .await
-        .map_err(|error| ServerFnError::new(error.to_string()))?;
-    let categories = SongCategory::list(&pool)
-        .await
-        .map_err(|error| ServerFnError::new(error.to_string()))?;
+    let items = if include_all {
+        WishlistItem::list_all(&pool).await
+    } else {
+        WishlistItem::list(&pool).await
+    }
+    .map_err(server_error)?;
+    let categories = SongCategory::list(&pool).await.map_err(server_error)?;
     let labels = crate::models::SongLabel::list(&pool)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))?;
+        .map_err(server_error)?;
     Ok(WishlistData {
         items,
         metadata: SongMetadataOptions { categories, labels },
@@ -25,7 +43,7 @@ pub(super) async fn wishlist_list() -> Result<WishlistData, ServerFnError> {
 }
 
 #[server(WishlistSetFeedback, "/api")]
-pub(super) async fn wishlist_set_feedback(
+pub(crate) async fn wishlist_set_feedback(
     item_id: uuid::Uuid,
     category: Option<WishlistCategory>,
 ) -> Result<Option<WishlistFeedback>, ServerFnError> {
@@ -33,11 +51,11 @@ pub(super) async fn wishlist_set_feedback(
     let member = crate::auth::session::require_member().await?;
     WishlistItem::set_feedback(&pool, item_id, member.id, category)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+        .map_err(server_error)
 }
 
 #[server(WishlistCreateMedley, "/api")]
-pub(super) async fn wishlist_create_medley(
+pub(crate) async fn wishlist_create_medley(
     item_ids: Vec<uuid::Uuid>,
     name: String,
     category_id: Option<uuid::Uuid>,
@@ -46,11 +64,11 @@ pub(super) async fn wishlist_create_medley(
     let member = crate::auth::session::require_member().await?;
     WishlistItem::create_medley_with_category(&pool, &item_ids, &name, member.id, category_id)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+        .map_err(server_error)
 }
 
 #[server(WishlistMoveCategory, "/api")]
-pub(super) async fn wishlist_move_category(
+pub(crate) async fn wishlist_move_category(
     item_id: uuid::Uuid,
     category_id: Option<uuid::Uuid>,
 ) -> Result<(), ServerFnError> {
@@ -58,23 +76,11 @@ pub(super) async fn wishlist_move_category(
     crate::auth::session::require_member().await?;
     WishlistItem::move_category(&pool, item_id, category_id)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
-}
-
-#[server(WishlistAddMedleyItems, "/api")]
-pub(super) async fn wishlist_add_medley_items(
-    medley_id: uuid::Uuid,
-    item_ids: Vec<uuid::Uuid>,
-) -> Result<(), ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_member().await?;
-    WishlistItem::add_medley_items(&pool, medley_id, &item_ids)
-        .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+        .map_err(server_error)
 }
 
 #[server(WishlistUpdateMedley, "/api")]
-pub(super) async fn wishlist_update_medley(
+pub(crate) async fn wishlist_update_medley(
     medley_id: uuid::Uuid,
     item_ids: Vec<uuid::Uuid>,
     name: String,
@@ -92,36 +98,11 @@ pub(super) async fn wishlist_update_medley(
         metadata.unwrap_or_default(),
     )
     .await
-    .map_err(|error| ServerFnError::new(error.to_string()))
-}
-
-#[server(WishlistRemoveMedleyItem, "/api")]
-pub(super) async fn wishlist_remove_medley_item(
-    medley_id: uuid::Uuid,
-    item_id: uuid::Uuid,
-) -> Result<(), ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_member().await?;
-    WishlistItem::remove_medley_item(&pool, medley_id, item_id)
-        .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
-}
-
-#[server(WishlistMoveMedleyItem, "/api")]
-pub(super) async fn wishlist_move_medley_item(
-    medley_id: uuid::Uuid,
-    item_id: uuid::Uuid,
-    position_delta: i32,
-) -> Result<Vec<uuid::Uuid>, ServerFnError> {
-    let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_member().await?;
-    WishlistItem::move_medley_item(&pool, medley_id, item_id, position_delta)
-        .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+    .map_err(server_error)
 }
 
 #[server(WishlistDisbandMedley, "/api")]
-pub(super) async fn wishlist_disband_medley(medley_id: uuid::Uuid) -> Result<(), ServerFnError> {
+pub(crate) async fn wishlist_disband_medley(medley_id: uuid::Uuid) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
     WishlistItem::disband_medley(
@@ -131,11 +112,11 @@ pub(super) async fn wishlist_disband_medley(medley_id: uuid::Uuid) -> Result<(),
         member.role == crate::models::MemberRole::Admin,
     )
     .await
-    .map_err(|error| ServerFnError::new(error.to_string()))
+    .map_err(server_error)
 }
 
 #[server(WishlistRenameMedley, "/api")]
-pub(super) async fn wishlist_rename_medley(
+pub(crate) async fn wishlist_rename_medley(
     medley_id: uuid::Uuid,
     name: String,
 ) -> Result<(), ServerFnError> {
@@ -143,31 +124,37 @@ pub(super) async fn wishlist_rename_medley(
     crate::auth::session::require_member().await?;
     WishlistItem::update_medley_name(&pool, medley_id, &name)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+        .map_err(server_error)
 }
 
 #[server(WishlistMoveToProgram, "/api")]
-pub(super) async fn wishlist_move_to_program(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
+pub(crate) async fn wishlist_move_to_program(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
+    if crate::models::WishlistItem::is_plan_only(&pool, item_id)
+        .await
+        .map_err(server_error)?
+    {
+        return Err(ServerFnError::new("This song exists only on the plan"));
+    }
     crate::models::program::move_song(&pool, item_id)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+        .map_err(server_error)
 }
 
 #[server(WishlistMoveMedleyToProgram, "/api")]
-pub(super) async fn wishlist_move_medley_to_program(
+pub(crate) async fn wishlist_move_medley_to_program(
     medley_id: uuid::Uuid,
 ) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
     crate::models::program::move_medley(&pool, medley_id)
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+        .map_err(server_error)
 }
 
 #[server(WishlistUpdateMedleyLabels, "/api")]
-pub(super) async fn wishlist_update_medley_labels(
+pub(crate) async fn wishlist_update_medley_labels(
     medley_id: uuid::Uuid,
     label_ids: Option<Vec<uuid::Uuid>>,
 ) -> Result<SongMetadataAssignment, ServerFnError> {
@@ -175,5 +162,181 @@ pub(super) async fn wishlist_update_medley_labels(
     crate::auth::session::require_member().await?;
     WishlistItem::update_medley_labels(&pool, medley_id, &label_ids.unwrap_or_default())
         .await
-        .map_err(|error| ServerFnError::new(error.to_string()))
+        .map_err(server_error)
+}
+
+#[server(WishlistCreateWithMetadata, "/api")]
+pub(super) async fn wishlist_create_with_metadata(
+    title: String,
+    artist: String,
+    link: String,
+    tempo: String,
+    musical_key: String,
+    category_id: Option<uuid::Uuid>,
+    label_ids: Option<Vec<uuid::Uuid>>,
+) -> Result<WishlistItem, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    let link_title = resolve_link_title(&link).await;
+    let tempo = parse_wishlist_tempo(&tempo)?;
+    let label_ids = label_ids.unwrap_or_default();
+    WishlistItem::create_with_song_metadata(
+        &pool,
+        WishlistSongDetails {
+            title: &title,
+            artist: Some(&artist),
+            link: Some(&link),
+            link_title: link_title.as_deref(),
+            tempo,
+            musical_key: Some(&musical_key),
+        },
+        &[],
+        WishlistCategory::Song,
+        member.id,
+        &member.name,
+        category_id,
+        &label_ids,
+    )
+    .await
+    .map_err(server_error)
+}
+
+#[server(WishlistDelete, "/api")]
+pub(crate) async fn wishlist_delete(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    WishlistItem::delete(
+        &pool,
+        item_id,
+        member.id,
+        member.role == crate::models::MemberRole::Admin,
+    )
+    .await
+    .map_err(server_error)
+}
+
+#[server(WishlistUpdateSongInformation, "/api")]
+pub(crate) async fn wishlist_update_song_information(
+    item_id: uuid::Uuid,
+    link: String,
+    tempo: String,
+    musical_key: String,
+) -> Result<WishlistItem, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    let link_title = resolve_link_title(&link).await;
+    let tempo = parse_wishlist_tempo(&tempo)?;
+    WishlistItem::update_song_information(
+        &pool,
+        item_id,
+        Some(&link),
+        link_title.as_deref(),
+        tempo,
+        Some(&musical_key),
+    )
+    .await
+    .map_err(server_error)
+}
+
+#[server(WishlistUpdateSongTitle, "/api")]
+pub(crate) async fn wishlist_update_song_title(
+    item_id: uuid::Uuid,
+    title: String,
+    artist: String,
+) -> Result<WishlistItem, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    WishlistItem::update_song_title(
+        &pool,
+        item_id,
+        member.id,
+        member.role == crate::models::MemberRole::Admin,
+        &title,
+        Some(&artist),
+    )
+    .await
+    .map_err(server_error)
+}
+
+#[server(WishlistUpdateSongLabels, "/api")]
+pub(crate) async fn wishlist_update_song_labels(
+    item_id: uuid::Uuid,
+    label_ids: Option<Vec<uuid::Uuid>>,
+) -> Result<SongMetadataAssignment, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    WishlistItem::update_song_labels(&pool, item_id, &label_ids.unwrap_or_default())
+        .await
+        .map_err(server_error)
+}
+
+#[cfg(feature = "ssr")]
+#[derive(serde::Deserialize)]
+struct YoutubeOembed {
+    title: String,
+}
+
+#[cfg(feature = "ssr")]
+async fn resolve_link_title(link: &str) -> Option<String> {
+    let url = reqwest::Url::parse(link).ok()?;
+    if !matches!(
+        url.host_str(),
+        Some(
+            "youtube.com" | "www.youtube.com" | "m.youtube.com" | "music.youtube.com" | "youtu.be"
+        )
+    ) {
+        return None;
+    }
+
+    let response = match reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+    {
+        Ok(client) => {
+            client
+                .get("https://www.youtube.com/oembed")
+                .query(&[("url", link), ("format", "json")])
+                .send()
+                .await
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Could not build YouTube metadata client");
+            return None;
+        }
+    };
+
+    match response {
+        Ok(response) if response.status().is_success() => {
+            match response.json::<YoutubeOembed>().await {
+                Ok(metadata) if !metadata.title.trim().is_empty() => {
+                    Some(metadata.title.trim().chars().take(200).collect())
+                }
+                Ok(_) => None,
+                Err(error) => {
+                    tracing::warn!(%error, "Could not decode YouTube link metadata");
+                    None
+                }
+            }
+        }
+        Ok(response) => {
+            tracing::warn!(status = %response.status(), "Could not fetch YouTube link metadata");
+            None
+        }
+        Err(error) => {
+            tracing::warn!(%error, "Could not fetch YouTube link metadata");
+            None
+        }
+    }
+}
+
+#[cfg(feature = "ssr")]
+fn parse_wishlist_tempo(value: &str) -> Result<Option<i32>, ServerFnError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    value
+        .parse::<i32>()
+        .map(Some)
+        .map_err(|_| ServerFnError::new("Tempo must be a whole number of BPM"))
 }

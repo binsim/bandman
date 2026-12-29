@@ -97,7 +97,12 @@ fn LoginButton() -> impl IntoView {
         <Show when=move || location.pathname.get() != "/login">
             <div class="user-icon-container">
                 <A
-                    href=move || crate::auth::login_href(&location.pathname.get())
+                    href=move || {
+                        crate::auth::login_href_with_search(
+                            &location.pathname.get(),
+                            &location.search.get(),
+                        )
+                    }
                     attr:class="btn btn-primary btn-sm"
                     attr:data-testid="login-btn"
                 >

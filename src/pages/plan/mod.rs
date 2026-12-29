@@ -1,13 +1,8 @@
-use leptos::prelude::*;
-use leptos_fluent::tr;
+mod add_dialog;
+mod api;
+mod board;
+pub(crate) use board::PlanOnlySongDelete;
+mod drag;
+mod entry;
 
-#[component]
-pub fn PlanPage() -> impl IntoView {
-    view! {
-        <section class="page-stub">
-            <h1>{move || tr!("nav-plan")}</h1>
-            <p class="muted">{move || tr!("stub-coming-soon")}</p>
-            <p class="hint">{move || tr!("stub-see-readme")}</p>
-        </section>
-    }
-}
+pub use board::PlanPage;
