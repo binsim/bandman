@@ -115,7 +115,7 @@ pub(crate) fn start_item_drag<T: Clone + Copy + PartialEq + Send + Sync + 'stati
     )));
 }
 
-pub(crate) fn passed_threshold(delta_x: i32, delta_y: i32) -> bool {
+fn passed_threshold(delta_x: i32, delta_y: i32) -> bool {
     delta_x * delta_x + delta_y * delta_y > 64
 }
 

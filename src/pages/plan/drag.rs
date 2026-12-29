@@ -10,7 +10,7 @@ use crate::{
 use leptos::prelude::*;
 use std::collections::VecDeque;
 
-pub(super) const ENTRY_ATTR: &str = "data-plan-entry";
+const ENTRY_ATTR: &str = "data-plan-entry";
 
 pub(super) type PlanDrag = PointerDrag<uuid::Uuid>;
 
@@ -24,7 +24,7 @@ pub(super) fn start_entry_drag(
 
 /// Whether the pointer is over the remove drop zone.
 #[cfg(feature = "hydrate")]
-pub(super) fn over_remove_target(x: i32, y: i32) -> bool {
+fn over_remove_target(x: i32, y: i32) -> bool {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {
         use wasm_bindgen::JsCast;
@@ -56,7 +56,7 @@ pub(super) fn over_remove_target(x: i32, y: i32) -> bool {
 }
 
 #[cfg(feature = "hydrate")]
-pub(super) fn drop_target_at(
+fn drop_target_at(
     x: i32,
     y: i32,
     dragged: uuid::Uuid,
@@ -140,22 +140,6 @@ fn axis_distance(value: i32, start: i32, end: i32) -> i32 {
     } else {
         0
     }
-}
-
-#[cfg(feature = "hydrate")]
-pub(super) fn preview_dragged_item(drag: PlanDrag) {
-    if !drag.dragging {
-        return;
-    }
-    crate::pages::list_reorder::update_dragged_preview(
-        ENTRY_ATTR,
-        &drag.payload.to_string(),
-        drag.x,
-        drag.y,
-        drag.grab_x,
-        drag.grab_y,
-        true,
-    );
 }
 
 #[derive(Clone, Copy)]
@@ -299,7 +283,17 @@ pub(super) fn install_plan_drag(
                     }
                 }
             }
-            preview_dragged_item(next);
+            if next.dragging {
+                crate::pages::list_reorder::update_dragged_preview(
+                    ENTRY_ATTR,
+                    &next.payload.to_string(),
+                    next.x,
+                    next.y,
+                    next.grab_x,
+                    next.grab_y,
+                    true,
+                );
+            }
         },
         move |current, x, y| {
             if !current.dragging {

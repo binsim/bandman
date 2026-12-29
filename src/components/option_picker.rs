@@ -16,7 +16,6 @@ pub fn OptionPicker(
     on_select: Callback<String>,
     trigger_label: Signal<String>,
     #[prop(optional)] trigger_test_id: Option<&'static str>,
-    #[prop(optional)] compact: bool,
     #[prop(optional)] quiet: bool,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
@@ -26,7 +25,6 @@ pub fn OptionPicker(
     view! {
         <div
             class="option-picker"
-            class:is-compact=compact
             class:is-quiet=quiet
             class:is-empty=move || selected_id.get().is_empty()
         >

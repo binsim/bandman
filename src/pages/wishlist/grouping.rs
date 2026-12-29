@@ -55,7 +55,19 @@ pub(super) fn group_wishlist_items_by_category(
         .collect();
     let mut groups: Vec<WishlistCategoryGroup> = Vec::new();
 
-    for entry in group_wishlist_items(items) {
+    let mut entries = Vec::new();
+    let mut medley_ids = std::collections::HashSet::new();
+    for item in items {
+        let Some(medley_id) = item.medley_id else {
+            entries.push(WishlistDisplayEntry::Song(Box::new(item)));
+            continue;
+        };
+        if medley_ids.insert(medley_id) {
+            entries.push(WishlistDisplayEntry::Medley { id: medley_id });
+        }
+    }
+
+    for entry in entries {
         let category = match &entry {
             WishlistDisplayEntry::Song(item) => item.song_category.clone(),
             WishlistDisplayEntry::Medley { id } => medley_categories.get(id).cloned().flatten(),
@@ -100,21 +112,6 @@ pub(super) fn group_wishlist_items_by_category(
         (None, None) => std::cmp::Ordering::Equal,
     });
     groups
-}
-
-pub(super) fn group_wishlist_items(items: Vec<WishlistItem>) -> Vec<WishlistDisplayEntry> {
-    let mut entries = Vec::new();
-    let mut medley_ids = std::collections::HashSet::new();
-    for item in items {
-        let Some(medley_id) = item.medley_id else {
-            entries.push(WishlistDisplayEntry::Song(Box::new(item)));
-            continue;
-        };
-        if medley_ids.insert(medley_id) {
-            entries.push(WishlistDisplayEntry::Medley { id: medley_id });
-        }
-    }
-    entries
 }
 
 pub(crate) fn sort_wishlist_items(items: &mut [WishlistItem]) {

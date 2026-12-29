@@ -80,7 +80,7 @@ pub(super) fn category_selector(category_id: Option<uuid::Uuid>) -> String {
 
 /// Keeps the dragged song, medley or round under the pointer after the list moves.
 #[cfg(feature = "hydrate")]
-pub(super) fn preview_dragged_item(drag: ProgramDrag) {
+fn preview_dragged_item(drag: ProgramDrag) {
     if !drag.dragging {
         return;
     }

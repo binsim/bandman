@@ -61,7 +61,7 @@ fn layout_origin(element: &web_sys::HtmlElement) -> (i32, i32) {
 }
 
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-pub(crate) fn find_item(item_attr: &str, item_id: &str) -> Option<web_sys::Element> {
+fn find_item(item_attr: &str, item_id: &str) -> Option<web_sys::Element> {
     let document = web_sys::window()?.document()?;
     document
         .query_selector(&format!("[{item_attr}=\"{item_id}\"]"))
@@ -154,7 +154,7 @@ fn collect_items(root: &web_sys::Element, item_attr: &str, items: &mut Vec<web_s
 }
 
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-pub(crate) fn items_in(container_selector: &str, item_attr: &str) -> Vec<web_sys::Element> {
+fn items_in(container_selector: &str, item_attr: &str) -> Vec<web_sys::Element> {
     let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return Vec::new();
     };

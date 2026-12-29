@@ -1,5 +1,5 @@
 use crate::{
-    components::{dismissible::DismissibleLayer, icons::EditIcon},
+    components::dismissible::DismissibleLayer,
     models::{SongMetadataAssignment, SongMetadataOptions},
 };
 use leptos::prelude::*;
@@ -31,17 +31,12 @@ pub(crate) fn SongMetadataBadges(assignment: Signal<SongMetadataAssignment>) -> 
 pub(super) fn SongLabelPicker(
     label_ids: RwSignal<Vec<uuid::Uuid>>,
     disabled: Signal<bool>,
-    #[prop(optional)] compact_trigger: bool,
-    #[prop(optional)] on_change: Option<Callback<Vec<uuid::Uuid>>>,
 ) -> impl IntoView {
     let options = expect_context::<RwSignal<SongMetadataOptions>>();
     let open = RwSignal::new(false);
     let query = RwSignal::new(String::new());
     let update_selection = Callback::new(move |ids: Vec<uuid::Uuid>| {
-        label_ids.set(ids.clone());
-        if let Some(on_change) = &on_change {
-            on_change.run(ids);
-        }
+        label_ids.set(ids);
     });
     let selected_labels = Memo::new(move |_| {
         let selected = label_ids.get();
@@ -112,7 +107,6 @@ pub(super) fn SongLabelPicker(
             <Show when=move || !options.get().labels.is_empty()>
                 <button
                     class="btn btn-ghost btn-sm wishlist-label-picker-trigger"
-                    class:is-compact=compact_trigger
                     type="button"
                     aria-haspopup="dialog"
                     aria-expanded=move || open.get().to_string()
@@ -124,14 +118,7 @@ pub(super) fn SongLabelPicker(
                     disabled=move || disabled.get()
                     data-testid="wishlist-label-picker-open"
                 >
-                    {if compact_trigger {
-                        view! {
-                            <EditIcon />
-                        }
-                        .into_any()
-                    } else {
-                        view! { {move || tr!("wishlist-labels-edit")} }.into_any()
-                    }}
+                    {move || tr!("wishlist-labels-edit")}
                 </button>
             </Show>
             <DismissibleLayer

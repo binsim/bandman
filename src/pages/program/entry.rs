@@ -139,61 +139,61 @@ pub(super) fn ProgramPlaceDialog(
             close_test_id="program-place-close"
             panel_class="program-place-dialog"
         >
-                    <div class="board-place-options">
-                        <Show when=move || current_round().flatten().is_some()>
-                            <button
-                                class="btn btn-ghost"
-                                type="button"
-                                on:click=move |_| {
-                                    if let Some(entry) = placing.get() {
-                                        actions.place_entry.run((entry, PlaceTarget::NoRound));
+            <div class="board-place-options">
+                <Show when=move || current_round().flatten().is_some()>
+                    <button
+                        class="btn btn-ghost"
+                        type="button"
+                        on:click=move |_| {
+                            if let Some(entry) = placing.get() {
+                                actions.place_entry.run((entry, PlaceTarget::NoRound));
+                            }
+                        }
+                        data-testid="program-place-no-round"
+                    >
+                        {move || tr!("program-no-round")}
+                    </button>
+                </Show>
+                <For
+                    each=rounds_in_category
+                    key=|round| round.id
+                    children=move |round| {
+                        let round_id = round.id;
+                        let number = round.position + 1;
+                        view! {
+                            <Show when=move || current_round().flatten() != Some(round_id)>
+                                <button
+                                    class="btn btn-ghost"
+                                    type="button"
+                                    on:click=move |_| {
+                                        if let Some(entry) = placing.get() {
+                                            actions.place_entry.run((entry, PlaceTarget::Round(round_id)));
+                                        }
                                     }
-                                }
-                                data-testid="program-place-no-round"
-                            >
-                                {move || tr!("program-no-round")}
-                            </button>
-                        </Show>
-                        <For
-                            each=rounds_in_category
-                            key=|round| round.id
-                            children=move |round| {
-                                let round_id = round.id;
-                                let number = round.position + 1;
-                                view! {
-                                    <Show when=move || current_round().flatten() != Some(round_id)>
-                                        <button
-                                            class="btn btn-ghost"
-                                            type="button"
-                                            on:click=move |_| {
-                                                if let Some(entry) = placing.get() {
-                                                    actions.place_entry.run((entry, PlaceTarget::Round(round_id)));
-                                                }
-                                            }
-                                            data-testid="program-place-round"
-                                        >
-                                            {match round.name.clone() {
-                                                Some(name) => tr!("program-round-named", {"number" => number, "name" => name}),
-                                                None => tr!("program-round", {"number" => number}),
-                                            }}
-                                        </button>
-                                    </Show>
-                                }
-                            }
-                        />
-                        <button
-                            class="btn btn-ghost"
-                            type="button"
-                            on:click=move |_| {
-                                if let Some(entry) = placing.get() {
-                                    actions.place_entry.run((entry, PlaceTarget::NewRound));
-                                }
-                            }
-                            data-testid="program-place-new-round"
-                        >
-                            {move || tr!("program-category-new-round")}
-                        </button>
-                    </div>
+                                    data-testid="program-place-round"
+                                >
+                                    {match round.name.clone() {
+                                        Some(name) => tr!("program-round-named", {"number" => number, "name" => name}),
+                                        None => tr!("program-round", {"number" => number}),
+                                    }}
+                                </button>
+                            </Show>
+                        }
+                    }
+                />
+                <button
+                    class="btn btn-ghost"
+                    type="button"
+                    on:click=move |_| {
+                        if let Some(entry) = placing.get() {
+                            actions.place_entry.run((entry, PlaceTarget::NewRound));
+                        }
+                    }
+                    data-testid="program-place-new-round"
+                >
+                    {move || tr!("program-category-new-round")}
+                </button>
+            </div>
         </WishlistAddDialog>
     }
 }

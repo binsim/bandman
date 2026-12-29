@@ -27,7 +27,7 @@ pub(crate) fn CatalogEntryCard(
 #[component]
 pub(crate) fn SongCardBody(
     item: WishlistItem,
-    #[prop(optional)] href: Option<String>,
+    href: String,
     #[prop(optional)] extra: Option<AnyView>,
 ) -> impl IntoView {
     let title = item.title.clone();
@@ -38,18 +38,13 @@ pub(crate) fn SongCardBody(
         <div class="wishlist-song-summary">
             <div>
                 <h3>
-                    {match href {
-                        Some(href) => view! {
-                            <a
-                                class="wishlist-item-title-link"
-                                href=href
-                                data-testid="wishlist-open-details"
-                            >
-                                {title.clone()}
-                            </a>
-                        }.into_any(),
-                        None => view! { <span class="wishlist-item-title-link">{title.clone()}</span> }.into_any(),
-                    }}
+                    <a
+                        class="wishlist-item-title-link"
+                        href=href
+                        data-testid="wishlist-open-details"
+                    >
+                        {title.clone()}
+                    </a>
                 </h3>
                 <Show when=move || show_artist.is_some()>
                     <span class="wishlist-artist">{artist.clone()}</span>
@@ -67,10 +62,7 @@ pub(crate) fn SongCardBody(
 
 /// Collapsible medley header and compact song list, matching the wishlist board.
 #[component]
-pub(crate) fn MedleyCardInner(
-    songs: Signal<Vec<WishlistItem>>,
-    #[prop(optional)] href: Option<String>,
-) -> impl IntoView {
+pub(crate) fn MedleyCardInner(songs: Signal<Vec<WishlistItem>>, href: String) -> impl IntoView {
     let expanded = RwSignal::new(true);
     let medley_name = Memo::new(move |_| {
         songs
@@ -111,14 +103,9 @@ pub(crate) fn MedleyCardInner(
             </button>
             <div class="wishlist-medley-heading">
                 <h3>
-                    {match href.clone() {
-                        Some(href) => view! {
-                            <a href=href data-testid="wishlist-open-medley-details">
-                                {move || medley_name.get()}
-                            </a>
-                        }.into_any(),
-                        None => view! { <span>{move || medley_name.get()}</span> }.into_any(),
-                    }}
+                    <a href=href data-testid="wishlist-open-medley-details">
+                        {move || medley_name.get()}
+                    </a>
                 </h3>
                 <span class="wishlist-medley-song-count">
                     {move || tr!("wishlist-medley-song-count", {"count" => song_count.get().to_string()})}

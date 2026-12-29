@@ -97,19 +97,12 @@ fn DetailLoaded(
     provide_context(RwSignal::new(data.metadata));
 
     let loaded = items.get_untracked();
-    let content = if is_medley {
-        if loaded.iter().any(|item| item.medley_id == Some(id)) {
-            let in_program = loaded
-                .iter()
-                .any(|item| item.medley_id == Some(id) && item.program_position.is_some());
-            view! { <MedleyDetail id items member in_program/> }.into_any()
-        } else {
-            view! {
-                <p class="from-error" role="alert">{move || tr!("wishlist-detail-not-found")}</p>
-            }
-            .into_any()
-        }
-    } else if let Some(item) = loaded.into_iter().find(|item| item.id == id) {
+    let content = if is_medley && loaded.iter().any(|item| item.medley_id == Some(id)) {
+        let in_program = loaded
+            .iter()
+            .any(|item| item.medley_id == Some(id) && item.program_position.is_some());
+        view! { <MedleyDetail id items member in_program/> }.into_any()
+    } else if let Some(item) = loaded.into_iter().find(|item| !is_medley && item.id == id) {
         view! { <SongDetail item items member/> }.into_any()
     } else {
         view! {

@@ -61,9 +61,7 @@ pub(super) fn SongDetail(
     let program_return = program_return_path();
     let on_deleted = Callback::new({
         let navigate = navigate.clone();
-        move |_: uuid::Uuid| {
-            navigate(back_href, Default::default());
-        }
+        move |_: ()| navigate(back_href, Default::default())
     });
     let candidates = Memo::new(move |_| {
         items
@@ -166,7 +164,7 @@ pub(super) fn SongDetail(
         leptos::task::spawn_local(async move {
             match wishlist_delete(id).await {
                 Ok(()) => {
-                    on_deleted.run(id);
+                    on_deleted.run(());
                     confirm_delete.set(false);
                 }
                 Err(message) => delete_error.set(Some(message.to_string())),
@@ -309,7 +307,7 @@ pub(super) fn SongDetail(
                         open=confirm_delete
                         name=Signal::derive(move || item.get().title)
                         on_cancel=Callback::new(move |_| confirm_delete.set(false))
-                        on_done=Callback::new(move |_| on_deleted.run(id))
+                        on_done=on_deleted
                     />
                 }
                 .into_any()

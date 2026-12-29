@@ -44,7 +44,7 @@ pub(super) fn FeedbackControl(
     let initial_item = item.get_untracked();
     let is_medley = initial_item.medley_id.is_some();
     let member_id = current_member.id;
-    let member_name = StoredValue::new(current_member.name.clone());
+    let member_name = current_member.name;
     let selected = RwSignal::new(
         initial_item
             .feedback
@@ -54,6 +54,15 @@ pub(super) fn FeedbackControl(
     );
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
+    let reviews_open = RwSignal::new(false);
+    let other_reviews = Memo::new(move |_| {
+        item.get()
+            .feedback
+            .into_iter()
+            .filter(|feedback| feedback.member_id != member_id)
+            .collect::<Vec<_>>()
+    });
+    let review_count = Memo::new(move |_| item.get().feedback.len());
     let save_feedback = Callback::new(move |category_id: String| {
         if pending.get_untracked() {
             return;
@@ -97,93 +106,12 @@ pub(super) fn FeedbackControl(
 
     view! {
         <div class="wishlist-feedback-inline" data-testid="wishlist-feedback-popup">
-            <ReviewList
-                item
-                member_id
-                member_name=member_name.get_value()
-                is_medley
-                selected
-                pending
-                error
-                on_select=save_feedback
-                expandable=expandable
-            />
-        </div>
-    }
-}
-
-#[component]
-fn ReviewList(
-    item: RwSignal<WishlistItem>,
-    member_id: uuid::Uuid,
-    member_name: String,
-    is_medley: bool,
-    selected: RwSignal<Option<WishlistCategory>>,
-    pending: RwSignal<bool>,
-    error: RwSignal<Option<String>>,
-    on_select: Callback<String>,
-    #[prop(optional)] expandable: bool,
-) -> impl IntoView {
-    let own_name = member_name.clone();
-    let reviews_open = RwSignal::new(false);
-    let other_reviews = Memo::new(move |_| {
-        item.get()
-            .feedback
-            .into_iter()
-            .filter(|feedback| feedback.member_id != member_id)
-            .collect::<Vec<_>>()
-    });
-    let review_count = Memo::new(move |_| item.get().feedback.len());
-    view! {
-        <ul
-            class="wishlist-review-list"
-            class:is-compact=expandable
-            data-testid="wishlist-review-list"
-        >
-            <Show when=move || !expandable>
-                <For
-                    each=move || other_reviews.get()
-                    key=|feedback| feedback.member_id
-                    children=move |feedback| {
-                        view! { <ReviewItem feedback/> }
-                    }
-                />
-            </Show>
-            <li class="wishlist-review-item is-own" data-testid="wishlist-review-item">
-                <span class="wishlist-review-avatar" aria-hidden="true">{member_initial(&own_name)}</span>
-                <span class="wishlist-review-member">{own_name.clone()}</span>
-                <OptionPicker
-                    options=Signal::derive(move || {
-                        feedback_options(is_medley, selected.get().is_some())
-                    })
-                    selected_id=Signal::derive(move || {
-                        selected.get().map(|category| category.to_string()).unwrap_or_default()
-                    })
-                    disabled=Signal::derive(move || pending.get())
-                    on_select
-                    trigger_label=Signal::derive(move || {
-                        selected
-                            .get()
-                            .map(category_label)
-                            .unwrap_or_else(|| tr!("wishlist-feedback-choose").to_string())
-                    })
-                    trigger_test_id="wishlist-feedback-select"
-                    quiet=true
-                />
-            </li>
-        </ul>
-        <Show when=move || expandable && !other_reviews.get().is_empty()>
-            <button
-                class="wishlist-medley-reviews-toggle"
-                type="button"
-                aria-expanded=move || reviews_open.get().to_string()
-                data-testid="wishlist-medley-reviews-toggle"
-                on:click=move |_| reviews_open.update(|open| *open = !*open)
+            <ul
+                class="wishlist-review-list"
+                class:is-compact=expandable
+                data-testid="wishlist-review-list"
             >
-                {move || tr!("wishlist-medley-reviews-toggle", {"count" => review_count.get().to_string()})}
-            </button>
-            <Show when=move || reviews_open.get()>
-                <ul class="wishlist-review-list is-compact" data-testid="wishlist-medley-other-reviews">
+                <Show when=move || !expandable>
                     <For
                         each=move || other_reviews.get()
                         key=|feedback| feedback.member_id
@@ -191,12 +119,56 @@ fn ReviewList(
                             view! { <ReviewItem feedback/> }
                         }
                     />
-                </ul>
+                </Show>
+                <li class="wishlist-review-item is-own" data-testid="wishlist-review-item">
+                    <span class="wishlist-review-avatar" aria-hidden="true">{member_initial(&member_name)}</span>
+                    <span class="wishlist-review-member">{member_name.clone()}</span>
+                    <OptionPicker
+                        options=Signal::derive(move || {
+                            feedback_options(is_medley, selected.get().is_some())
+                        })
+                        selected_id=Signal::derive(move || {
+                            selected.get().map(|category| category.to_string()).unwrap_or_default()
+                        })
+                        disabled=Signal::derive(move || pending.get())
+                        on_select=save_feedback
+                        trigger_label=Signal::derive(move || {
+                            selected
+                                .get()
+                                .map(category_label)
+                                .unwrap_or_else(|| tr!("wishlist-feedback-choose").to_string())
+                        })
+                        trigger_test_id="wishlist-feedback-select"
+                        quiet=true
+                    />
+                </li>
+            </ul>
+            <Show when=move || expandable && !other_reviews.get().is_empty()>
+                <button
+                    class="wishlist-medley-reviews-toggle"
+                    type="button"
+                    aria-expanded=move || reviews_open.get().to_string()
+                    data-testid="wishlist-medley-reviews-toggle"
+                    on:click=move |_| reviews_open.update(|open| *open = !*open)
+                >
+                    {move || tr!("wishlist-medley-reviews-toggle", {"count" => review_count.get().to_string()})}
+                </button>
+                <Show when=move || reviews_open.get()>
+                    <ul class="wishlist-review-list is-compact" data-testid="wishlist-medley-other-reviews">
+                        <For
+                            each=move || other_reviews.get()
+                            key=|feedback| feedback.member_id
+                            children=move |feedback| {
+                                view! { <ReviewItem feedback/> }
+                            }
+                        />
+                    </ul>
+                </Show>
             </Show>
-        </Show>
-        <Show when=move || error.get().is_some()>
-            <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-        </Show>
+            <Show when=move || error.get().is_some()>
+                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
+            </Show>
+        </div>
     }
 }
 

@@ -21,7 +21,6 @@ pub(super) fn WishlistSongFields(
     musical_key: RwSignal<String>,
     #[prop(optional, into)] disabled: Option<Signal<bool>>,
     #[prop(optional)] test_id_prefix: Option<&'static str>,
-    #[prop(optional)] with_placeholders: bool,
 ) -> impl IntoView {
     let is_disabled = disabled.unwrap_or_else(|| Signal::derive(|| false));
     let title_test_id = match test_id_prefix {
@@ -58,13 +57,7 @@ pub(super) fn WishlistSongFields(
                     data-testid=title_test_id
                     type="text"
                     maxlength="120"
-                    placeholder=move || {
-                        if with_placeholders {
-                            tr!("wishlist-song-placeholder")
-                        } else {
-                            String::new()
-                        }
-                    }
+                    placeholder=move || tr!("wishlist-song-placeholder")
                     required
                     prop:value=move || title.get()
                     on:input=move |event| title.set(event_target_value(&event))
@@ -78,13 +71,7 @@ pub(super) fn WishlistSongFields(
                     data-testid=artist_test_id
                     type="text"
                     maxlength="120"
-                    placeholder=move || {
-                        if with_placeholders {
-                            tr!("wishlist-artist-placeholder")
-                        } else {
-                            String::new()
-                        }
-                    }
+                    placeholder=move || tr!("wishlist-artist-placeholder")
                     prop:value=move || artist.get()
                     on:input=move |event| artist.set(event_target_value(&event))
                     disabled=move || is_disabled.get()
@@ -97,13 +84,7 @@ pub(super) fn WishlistSongFields(
                     data-testid=link_test_id
                     type="url"
                     maxlength="2048"
-                    placeholder=move || {
-                        if with_placeholders {
-                            "https://".to_string()
-                        } else {
-                            String::new()
-                        }
-                    }
+                    placeholder="https://"
                     prop:value=move || link.get()
                     on:input=move |event| link.set(event_target_value(&event))
                     disabled=move || is_disabled.get()
@@ -146,15 +127,15 @@ pub(super) fn CreateSong(
     items: RwSignal<Vec<WishlistItem>>,
     on_created: Callback<WishlistItem>,
     medley_pending: RwSignal<bool>,
-    #[prop(optional)] category_id: uuid::Uuid,
-    #[prop(optional)] trigger_test_id: Option<String>,
+    category_id: Option<uuid::Uuid>,
+    trigger_test_id: String,
 ) -> impl IntoView {
     let title = RwSignal::new(String::new());
     let artist = RwSignal::new(String::new());
     let link = RwSignal::new(String::new());
     let tempo = RwSignal::new(String::new());
     let musical_key = RwSignal::new(String::new());
-    let default_category_id = (!category_id.is_nil()).then_some(category_id);
+    let default_category_id = category_id;
     let category_id = RwSignal::new(default_category_id);
     let open = RwSignal::new(false);
     let label_ids = RwSignal::new(Vec::<uuid::Uuid>::new());
@@ -295,8 +276,6 @@ pub(super) fn CreateSong(
             open.set(false);
         }
     });
-    let trigger_test_id = trigger_test_id.unwrap_or_else(|| "wishlist-add-song-open".to_string());
-
     view! {
         <button
             class="btn btn-ghost btn-sm wishlist-add-song-column"
@@ -378,7 +357,6 @@ pub(super) fn CreateSong(
                     link
                     tempo
                     musical_key
-                    with_placeholders=true
                 />
 
                 <Show when=move || matching_title.get().is_some()>

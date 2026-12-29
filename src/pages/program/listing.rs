@@ -78,7 +78,7 @@ fn queued_category_save(
 }
 
 #[component]
-pub(super) fn ProgramListing(
+fn ProgramListing(
     items: RwSignal<Vec<WishlistItem>>,
     rounds: RwSignal<Vec<ProgramRound>>,
     categories: Vec<crate::models::SongCategory>,
@@ -177,7 +177,8 @@ pub(super) fn ProgramListing(
             PlaceTarget::NoRound | PlaceTarget::Round(_) => {
                 let round_id = match target {
                     PlaceTarget::Round(round_id) => Some(round_id),
-                    _ => None,
+                    PlaceTarget::NoRound => None,
+                    PlaceTarget::NewRound => return,
                 };
                 let previous = item_tops(&category_selector(category_id), ENTRY_ATTR);
                 let mut moved = false;

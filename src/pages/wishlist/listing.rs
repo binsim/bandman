@@ -92,7 +92,6 @@ pub(super) fn WishlistListing(
     medley_pending: RwSignal<bool>,
     medley_error: RwSignal<Option<String>>,
     on_create_medley: Callback<()>,
-    on_start_creating_medley: Callback<Option<uuid::Uuid>>,
     #[cfg_attr(feature = "ssr", allow(unused_variables))] on_category_moved: Callback<(
         uuid::Uuid,
         Option<uuid::Uuid>,
@@ -104,7 +103,6 @@ pub(super) fn WishlistListing(
     });
     let member_store = StoredValue::new(current_member);
     let pointer_drag = RwSignal::new(None::<PointerDragState>);
-    provide_context(medley_pending);
     provide_context(pointer_drag);
     #[cfg(feature = "hydrate")]
     {
@@ -134,7 +132,11 @@ pub(super) fn WishlistListing(
                     <button
                         class="btn btn-primary btn-sm"
                         type="button"
-                        on:click=move |_| on_start_creating_medley.run(None)
+                        on:click=move |_| {
+                            selected_songs.set(Vec::new());
+                            medley_error.set(None);
+                            selecting_medley.set(true);
+                        }
                         data-testid="wishlist-create-medley"
                     >
                         {move || tr!("wishlist-medley-start")}
@@ -236,15 +238,25 @@ pub(super) fn WishlistListing(
                                         <For
                                             each=move || group_entries.get()
                                             key=WishlistDisplayEntry::key
-                                            children=move |entry| {
-                                                view! {
-                                                    <WishlistListEntry
-                                                        entry
+                                            children=move |entry| match entry {
+                                                WishlistDisplayEntry::Song(item) => view! {
+                                                    <div class="wishlist-medley-song">
+                                                        <WishlistRow
+                                                            item=*item
+                                                            current_member=member_store.read_value().clone()
+                                                            selecting_medley
+                                                        />
+                                                    </div>
+                                                }
+                                                .into_any(),
+                                                WishlistDisplayEntry::Medley { id } => view! {
+                                                    <WishlistMedley
+                                                        id
                                                         items
-                                                        current_member=member_store.read_value().clone()
                                                         selecting_medley
                                                     />
-                                                }.into_any()
+                                                }
+                                                .into_any(),
                                             }
                                         />
                                     </Show>
@@ -254,7 +266,7 @@ pub(super) fn WishlistListing(
                                         items
                                         on_created=on_song_created
                                         medley_pending
-                                        category_id=category_id.unwrap_or_default()
+                                        category_id
                                         trigger_test_id=format!("wishlist-add-song-category-{}", category_id.map(|id| id.to_string()).unwrap_or_else(|| "uncategorized".to_string()))
                                     />
                                 </div>
@@ -269,36 +281,14 @@ pub(super) fn WishlistListing(
 }
 
 #[component]
-fn WishlistListEntry(
-    entry: WishlistDisplayEntry,
-    items: RwSignal<Vec<WishlistItem>>,
+fn WishlistRow(
+    item: WishlistItem,
     current_member: Member,
     selecting_medley: RwSignal<bool>,
 ) -> AnyView {
-    match entry {
-        WishlistDisplayEntry::Song(item) => view! {
-            <div class="wishlist-medley-song">
-                <WishlistRow item=*item current_member/>
-            </div>
-        }
-        .into_any(),
-        WishlistDisplayEntry::Medley { id } => view! {
-            <WishlistMedley
-                id
-                items
-                selecting_medley
-            />
-        }
-        .into_any(),
-    }
-}
-
-#[component]
-pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView {
     let item = RwSignal::new(item);
     let item_id = item.get_untracked().id;
 
-    let medley_management_active = expect_context::<RwSignal<bool>>();
     let pointer_drag = expect_context::<RwSignal<Option<PointerDragState>>>();
     let drag_transform = pointer_drag_transform(pointer_drag, item_id);
     let navigate = use_navigate();
@@ -311,17 +301,17 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
                 !item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
             }
             class:is-pointer-draggable=move || {
-                !medley_management_active.get() && item.get().medley_id.is_none()
+                !selecting_medley.get() && item.get().medley_id.is_none()
             }
             class:is-pointer-dragging=move || {
-                !medley_management_active.get()
+                !selecting_medley.get()
                     && item.get().medley_id.is_none()
                     && pointer_drag
                         .get()
                         .is_some_and(|drag| drag.payload.item_id == item_id && drag.dragging)
             }
             style:transform=move || {
-                if !medley_management_active.get() && item.get().medley_id.is_none() {
+                if !selecting_medley.get() && item.get().medley_id.is_none() {
                     drag_transform.get()
                 } else {
                     "translate3d(0, 0, 0)".to_string()
@@ -329,7 +319,7 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
             }
             on:pointerdown=move |event: leptos::ev::PointerEvent| {
                 let item = item.get_untracked();
-                if medley_management_active.get_untracked() || item.medley_id.is_some() {
+                if selecting_medley.get_untracked() || item.medley_id.is_some() {
                     return;
                 }
 

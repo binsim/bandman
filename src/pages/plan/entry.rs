@@ -49,7 +49,7 @@ pub(super) fn PlanEntryCard(
         }
     });
 
-    let songs = { Memo::new(move |_| catalog_songs(kind, &catalog.get())) };
+    let songs = Memo::new(move |_| catalog_songs(kind, &catalog.get()));
     let in_program = {
         let entry = entry.clone();
         Memo::new(move |_| entry_in_program(&entry, &catalog.get()))
@@ -297,17 +297,14 @@ pub(super) fn section_entries(entries: &[PlanEntry], section: PlanSection) -> Ve
     items
 }
 
-pub(super) fn section_index(entries: &[PlanEntry], entry_id: uuid::Uuid) -> Option<usize> {
+fn section_index(entries: &[PlanEntry], entry_id: uuid::Uuid) -> Option<usize> {
     let entry = entries.iter().find(|item| item.id == entry_id)?;
     section_entries(entries, entry.section)
         .iter()
         .position(|item| item.id == entry_id)
 }
 
-pub(super) fn catalog_songs(
-    reference: ProgramEntryRef,
-    catalog: &[WishlistItem],
-) -> Vec<WishlistItem> {
+fn catalog_songs(reference: ProgramEntryRef, catalog: &[WishlistItem]) -> Vec<WishlistItem> {
     match reference {
         ProgramEntryRef::Song(id) => catalog
             .iter()
@@ -333,7 +330,7 @@ fn catalog_song<'a>(entry: &PlanEntry, catalog: &'a [WishlistItem]) -> Option<&'
     }
 }
 
-pub(super) fn entry_in_program(entry: &PlanEntry, catalog: &[WishlistItem]) -> bool {
+fn entry_in_program(entry: &PlanEntry, catalog: &[WishlistItem]) -> bool {
     catalog_song(entry, catalog).is_some_and(|item| item.program_position.is_some())
 }
 
@@ -351,7 +348,7 @@ pub(super) fn entry_title(entry: &PlanEntry, catalog: &[WishlistItem]) -> String
         .unwrap_or_default()
 }
 
-pub(super) fn detail_href(reference: ProgramEntryRef) -> String {
+fn detail_href(reference: ProgramEntryRef) -> String {
     match reference {
         ProgramEntryRef::Song(id) => format!("/song/{id}?from=plan"),
         ProgramEntryRef::Medley(id) => format!("/medley/{id}?from=plan"),

@@ -479,7 +479,7 @@ impl WishlistItem {
             .map_err(Into::into)
     }
 
-    pub async fn set_medley_metadata(
+    async fn set_medley_metadata(
         pool: &PgPool,
         medley_id: Uuid,
         category_id: Option<Uuid>,

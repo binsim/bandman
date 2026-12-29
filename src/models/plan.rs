@@ -245,17 +245,10 @@ pub async fn move_entry(
 ) -> Result<(), PlanError> {
     crate::models::retry_write(|| async {
         let mut transaction = crate::models::begin_serializable(pool).await?;
-        let current = sqlx::query_as::<_, (String,)>(
-            "SELECT section FROM rehearsal_plan_entries WHERE id = $1",
-        )
-        .bind(entry_id)
-        .fetch_optional(&mut *transaction)
-        .await?
-        .ok_or(PlanError::NotFound)?;
-        let from = current
-            .0
-            .parse::<PlanSection>()
-            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+        let from = load_entry(&mut transaction, entry_id)
+            .await?
+            .ok_or(PlanError::NotFound)?
+            .section;
 
         let mut target_ids = section_ids(&mut transaction, section.as_str()).await?;
         target_ids.retain(|id| *id != entry_id);
@@ -339,13 +332,11 @@ pub async fn dispose_plan_item(
                 Err(PlanError::NotFound)
             };
         };
-        let entry = sqlx::query_as::<_, PlanEntry>(
-            "SELECT id, wishlist_item_id, medley_id, section, position, note
-             FROM rehearsal_plan_entries WHERE wishlist_item_id = $1",
-        )
-        .bind(song_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
+        let entry_id: Option<Uuid> =
+            sqlx::query_scalar("SELECT id FROM rehearsal_plan_entries WHERE wishlist_item_id = $1")
+                .bind(song_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
 
         if delete_song {
             if plan_only {
@@ -356,8 +347,8 @@ pub async fn dispose_plan_item(
                     .execute(&mut *transaction)
                     .await?;
                 compact_sections(&mut transaction, sections).await?;
-            } else if let Some(entry) = entry {
-                delete_plan_entry_on(&mut transaction, entry.id).await?;
+            } else if let Some(entry_id) = entry_id {
+                delete_plan_entry_on(&mut transaction, entry_id).await?;
             }
             transaction.commit().await?;
             return Ok(());
@@ -372,8 +363,8 @@ pub async fn dispose_plan_item(
                 Err(error) => return Err(error.into()),
             }
         }
-        if let Some(entry) = entry {
-            delete_plan_entry_on(&mut transaction, entry.id).await?;
+        if let Some(entry_id) = entry_id {
+            delete_plan_entry_on(&mut transaction, entry_id).await?;
         } else if plan_only {
             return Err(PlanError::NotFound);
         }

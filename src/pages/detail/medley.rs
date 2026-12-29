@@ -274,7 +274,7 @@ pub(super) fn MedleyDetail(
 }
 
 #[component]
-pub(super) fn MedleyTitleEditor(
+fn MedleyTitleEditor(
     medley_id: uuid::Uuid,
     items: RwSignal<Vec<WishlistItem>>,
     name: Memo<String>,
@@ -394,7 +394,7 @@ pub(super) fn MedleyTitleEditor(
 }
 
 #[component]
-pub(super) fn MedleySongEntry(
+fn MedleySongEntry(
     item: WishlistItem,
     items: RwSignal<Vec<WishlistItem>>,
     current_member: Member,

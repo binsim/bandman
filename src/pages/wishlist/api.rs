@@ -165,17 +165,6 @@ pub(crate) async fn wishlist_update_medley_labels(
         .map_err(server_error)
 }
 
-#[server(WishlistCreate, "/api")]
-async fn wishlist_create(
-    title: String,
-    artist: String,
-    link: String,
-    tempo: String,
-    musical_key: String,
-) -> Result<WishlistItem, ServerFnError> {
-    create_wishlist_item(title, artist, link, tempo, musical_key, None, Vec::new()).await
-}
-
 #[server(WishlistCreateWithMetadata, "/api")]
 pub(super) async fn wishlist_create_with_metadata(
     title: String,
@@ -186,32 +175,11 @@ pub(super) async fn wishlist_create_with_metadata(
     category_id: Option<uuid::Uuid>,
     label_ids: Option<Vec<uuid::Uuid>>,
 ) -> Result<WishlistItem, ServerFnError> {
-    create_wishlist_item(
-        title,
-        artist,
-        link,
-        tempo,
-        musical_key,
-        category_id,
-        label_ids.unwrap_or_default(),
-    )
-    .await
-}
-
-#[cfg(feature = "ssr")]
-async fn create_wishlist_item(
-    title: String,
-    artist: String,
-    link: String,
-    tempo: String,
-    musical_key: String,
-    category_id: Option<uuid::Uuid>,
-    label_ids: Vec<uuid::Uuid>,
-) -> Result<WishlistItem, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
     let link_title = resolve_link_title(&link).await;
     let tempo = parse_wishlist_tempo(&tempo)?;
+    let label_ids = label_ids.unwrap_or_default();
     WishlistItem::create_with_song_metadata(
         &pool,
         WishlistSongDetails {

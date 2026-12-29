@@ -91,7 +91,7 @@ pub async fn list(pool: &PgPool) -> Result<(Vec<WishlistItem>, Vec<ProgramRound>
 }
 
 #[cfg(feature = "ssr")]
-pub async fn list_rounds(pool: &PgPool) -> Result<Vec<ProgramRound>, ProgramError> {
+async fn list_rounds(pool: &PgPool) -> Result<Vec<ProgramRound>, ProgramError> {
     Ok(sqlx::query_as::<_, ProgramRound>(
         "SELECT id, song_category_id, name, position FROM program_rounds
          ORDER BY position, created_at",

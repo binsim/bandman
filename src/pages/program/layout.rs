@@ -182,23 +182,6 @@ pub(super) fn dissolve_round(
     apply_round_order(rounds, &ordered);
 }
 
-pub(super) fn category_entry_slots(
-    items: &[WishlistItem],
-    rounds: &[ProgramRound],
-    category_id: Option<uuid::Uuid>,
-) -> Vec<(ProgramEntryRef, Option<uuid::Uuid>, usize)> {
-    category_layout(items, rounds, category_id)
-        .into_iter()
-        .flat_map(|group| {
-            group
-                .entries
-                .into_iter()
-                .enumerate()
-                .map(move |(index, entry)| (entry, group.round_id, index))
-        })
-        .collect()
-}
-
 pub(super) fn can_move_entry(
     items: &[WishlistItem],
     rounds: &[ProgramRound],
@@ -219,7 +202,16 @@ pub(super) fn move_entry_by(
     let Some(category_id) = entry_category_id(items, entry) else {
         return false;
     };
-    let slots = category_entry_slots(items, rounds, category_id);
+    let slots = category_layout(items, rounds, category_id)
+        .into_iter()
+        .flat_map(|group| {
+            group
+                .entries
+                .into_iter()
+                .enumerate()
+                .map(move |(index, entry)| (entry, group.round_id, index))
+        })
+        .collect::<Vec<_>>();
     let Some(index) = slots.iter().position(|(current, _, _)| *current == entry) else {
         return false;
     };

@@ -127,11 +127,9 @@ pub(super) fn WishlistMedleyControls(
     medley_error: RwSignal<Option<String>>,
     on_create_medley: Callback<()>,
 ) -> AnyView {
-    let medley_management_active = expect_context::<RwSignal<bool>>();
     let close_dialog = Callback::new(move |_: ()| {
         if !medley_pending.get() {
             selecting_medley.set(false);
-            medley_management_active.set(false);
             selected_songs.set(Vec::new());
             new_medley_name.set(String::new());
             medley_error.set(None);
@@ -189,7 +187,6 @@ pub(super) fn WishlistMedleyControls(
                         type="button"
                         on:click=move |_| {
                             selecting_medley.set(false);
-                            medley_management_active.set(false);
                             selected_songs.set(Vec::new());
                             new_medley_name.set(String::new());
                             medley_error.set(None);
@@ -221,7 +218,6 @@ pub(super) fn WishlistMedley(
         songs.sort_by_key(|item| item.medley_position);
         songs
     });
-    let medley_management_active = expect_context::<RwSignal<bool>>();
     let pointer_drag = expect_context::<RwSignal<Option<super::listing::PointerDragState>>>();
     let navigate = use_navigate();
     let medley_name = Memo::new(move |_| {
@@ -240,8 +236,7 @@ pub(super) fn WishlistMedley(
         <section
             class="wishlist-medley"
             class:is-pointer-draggable=move || {
-                !medley_management_active.get()
-                    && !selecting_medley.get()
+                !selecting_medley.get()
                     && representative_song_id.get().is_some()
             }
             class:is-pointer-dragging=move || {
@@ -253,7 +248,7 @@ pub(super) fn WishlistMedley(
             }
             style:transform=move || drag_transform.get()
             on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                if medley_management_active.get_untracked() || selecting_medley.get_untracked() {
+                if selecting_medley.get_untracked() {
                     return;
                 }
                 if let Some(item_id) = representative_song_id.get_untracked() {
@@ -342,7 +337,6 @@ pub(crate) fn MedleyNewSongForm(
                 musical_key
                 disabled=Signal::derive(move || pending.get() || create_pending.get())
                 test_id_prefix="medley-new-song"
-                with_placeholders=true
             />
             <Show when=move || error.get().is_some()>
                 <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>

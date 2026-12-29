@@ -1,7 +1,7 @@
 use leptos::{html::ElementType, prelude::*};
 
 #[cfg(feature = "hydrate")]
-pub fn pointer_outside<T>(
+fn pointer_outside<T>(
     event: &leptos::ev::PointerEvent,
     panel_ref: NodeRef<T>,
     trigger_selector: Option<&'static str>,
@@ -30,19 +30,6 @@ where
                 .is_none_or(|target_node| !panel_node.contains(Some(target_node)))
         })
     })
-}
-
-#[cfg(not(feature = "hydrate"))]
-pub fn pointer_outside<T>(
-    event: &leptos::ev::PointerEvent,
-    panel_ref: NodeRef<T>,
-    trigger_selector: Option<&'static str>,
-) -> bool
-where
-    T: ElementType,
-{
-    let _ = (event, panel_ref, trigger_selector);
-    false
 }
 
 #[cfg(feature = "hydrate")]

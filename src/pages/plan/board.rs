@@ -81,7 +81,7 @@ fn PlanLoaded(initial: PlanData, plan: Resource<Result<PlanData, ServerFnError>>
 }
 
 #[component]
-pub(super) fn PlanBoard(
+fn PlanBoard(
     entries: RwSignal<Vec<PlanEntry>>,
     catalog: RwSignal<Vec<WishlistItem>>,
     reload: Callback<()>,

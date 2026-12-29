@@ -44,7 +44,7 @@ export async function createSong(
   },
   role?: WishlistRole,
 ): Promise<CreatedSong> {
-  const response = await request.post("/api/wishlist_create", {
+  const response = await request.post("/api/wishlist_create_with_metadata", {
     form: {
       title: songInfo.title,
       artist: songInfo.artist ?? "",
