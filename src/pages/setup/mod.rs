@@ -73,7 +73,6 @@ fn SetupForm(
     let password_input = NodeRef::<leptos::html::Input>::new();
     let confirm_input = NodeRef::<leptos::html::Input>::new();
     let navigate = use_navigate();
-    let auth_revision = expect_context::<RwSignal<u64>>();
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let password_value = password_input
@@ -101,7 +100,6 @@ fn SetupForm(
         leptos::task::spawn_local(async move {
             match set_password_with_setup_link(token_value, password_value).await {
                 Ok(_) => {
-                    auth_revision.update(|revision| *revision += 1);
                     navigate("/", Default::default());
                 }
                 Err(error_value) => {

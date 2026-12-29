@@ -6,8 +6,6 @@ test.describe("Wishlist access", () => {
     await gotoHydrated(page, "/wishlist");
     await expect(page).toHaveURL(/\/login\?next=\/wishlist/);
     await expect(page.getByTestId("login-form")).toBeVisible();
-    await expect(
-      page.getByText(/Sign in to use|Sign in required/i),
-    ).toHaveCount(0);
+    await expect(page.getByText(/unauthenticated/i)).toHaveCount(0);
   });
 });

@@ -8,7 +8,7 @@ use wasm_bindgen_futures::JsFuture;
 
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
-pub fn install_unauthenticated_redirect() {
+pub(crate) fn install_unauthenticated_redirect() {
     if INSTALLED.swap(true, Ordering::Relaxed) {
         return;
     }

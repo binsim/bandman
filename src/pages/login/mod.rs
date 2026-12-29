@@ -17,11 +17,7 @@ pub fn LoginPage() -> impl IntoView {
     let locked = Memo::new(move |_| pending.get() || wait_left.get() > 0);
     let navigate = use_navigate();
     let query = use_query_map();
-    let auth_revision = expect_context::<RwSignal<u64>>();
-    let signed_in = Resource::new(
-        || (),
-        |_| async move { current_member().await.ok().flatten().is_some() },
-    );
+    let signed_in = Resource::new(|| (), |_| async move { current_member().await.is_ok() });
     let destination = move || {
         query.with(|query| {
             query
@@ -79,7 +75,6 @@ pub fn LoginPage() -> impl IntoView {
                 Ok(_) => {
                     pending.set(false);
                     clear_wait();
-                    auth_revision.update(|revision| *revision += 1);
                     navigate(&next, Default::default());
                 }
                 Err(login_error) => {

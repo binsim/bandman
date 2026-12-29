@@ -35,36 +35,34 @@ pub fn AppShell(children: Children) -> impl IntoView {
     });
     on_cleanup(move || listener.remove());
 
-    let auth_revision = RwSignal::new(0_u64);
-    provide_context(auth_revision);
+    let location = use_location();
+    #[cfg(feature = "hydrate")]
+    crate::auth::client::install_unauthenticated_redirect();
+    #[cfg(feature = "ssr")]
+    let signed_out_redirect = {
+        let pathname = location.pathname.get_untracked();
+        (!crate::auth::is_public_path(&pathname)).then(|| {
+            crate::auth::login_href_with_search(&pathname, &location.search.get_untracked())
+        })
+    };
 
     let member = Resource::new_blocking(
-        move || auth_revision.get(),
-        |_| async move { current_member().await.ok().flatten() },
+        {
+            let pathname = location.pathname;
+            // Recheck the session on every page, including ones that load no API.
+            move || pathname.get()
+        },
+        |_| async move { current_member().await.ok() },
     );
     provide_context(member);
 
-    let location = use_location();
+    // Hydration can keep a signed-out member when the SSR redirect misses.
     #[cfg(feature = "hydrate")]
-    Effect::new({
-        let location = location.clone();
-        move |_| {
-            let pathname = location.pathname.get();
-            if crate::auth::is_public_path(&pathname) {
-                return;
-            }
-            leptos::task::spawn_local(async move {
-                if current_member().await.is_ok_and(|member| member.is_none()) {
-                    crate::auth::client::redirect_to_login();
-                }
-            });
+    Effect::new(move |_| {
+        if member.get() == Some(None) {
+            crate::auth::client::redirect_to_login();
         }
     });
-
-    #[cfg(feature = "hydrate")]
-    {
-        crate::auth::client::install_unauthenticated_redirect();
-    }
 
     view! {
         <header data-testid="topbar">
@@ -80,18 +78,12 @@ pub fn AppShell(children: Children) -> impl IntoView {
                     }.into_any(),
                     Some(None) => {
                         #[cfg(feature = "ssr")]
-                        {
-                            let pathname = location.pathname.get();
-                            if !crate::auth::is_public_path(&pathname) {
-                                leptos_axum::redirect(&crate::auth::login_href_with_search(
-                                    &pathname,
-                                    &location.search.get(),
-                                ));
-                            }
+                        if let Some(href) = &signed_out_redirect {
+                            leptos_axum::redirect(href);
                         }
-                        view! { <LoginButton /> }.into_any()
+                        ().into_any()
                     }
-                    None => view! { <LoginButton /> }.into_any(),
+                    None => ().into_any(),
                 }}
             </Suspense>
         </header>
@@ -125,43 +117,8 @@ fn Navigation(role: MemberRole, navigation_open: bool) -> impl IntoView {
     }
 }
 #[component]
-fn LoginButton() -> impl IntoView {
-    let location = use_location();
-
-    view! {
-        <Show when=move || location.pathname.get() != "/login">
-            <div class="user-icon-container">
-                <A
-                    href=move || {
-                        crate::auth::login_href_with_search(
-                            &location.pathname.get(),
-                            &location.search.get(),
-                        )
-                    }
-                    attr:class="btn btn-primary btn-sm"
-                    attr:data-testid="login-btn"
-                >
-                    {move || tr!("nav-login")}
-                </A>
-            </div>
-        </Show>
-    }
-    .into_any()
-}
-
-#[component]
 fn UserIcon(member: Member, menu_open: RwSignal<bool>, nav_open: RwSignal<bool>) -> impl IntoView {
-    let auth_revision = expect_context::<RwSignal<u64>>();
-    let logout_action = Action::new(move |_| {
-        let auth_revision = auth_revision;
-        async move {
-            let signed_out = logout().await.is_ok();
-            if signed_out {
-                auth_revision.update(|revision| *revision += 1);
-            }
-            signed_out
-        }
-    });
+    let logout_action = Action::new(move |_| async move { logout().await.is_ok() });
 
     Effect::new(move |_| {
         if logout_action.value().get() == Some(true) {

@@ -925,9 +925,7 @@ test.describe("Plan access", () => {
     await gotoHydrated(page, "/plan");
     await expect(page).toHaveURL(/\/login\?next=\/plan/);
     await expect(page.getByTestId("login-form")).toBeVisible();
-    await expect(
-      page.getByText("Sign in to view the rehearsal plan."),
-    ).toHaveCount(0);
+    await expect(page.getByText(/unauthenticated/i)).toHaveCount(0);
   });
 
   test("login returns to the song detail that asked for it", async ({

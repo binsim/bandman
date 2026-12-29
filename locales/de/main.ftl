@@ -5,7 +5,6 @@ nav-program = Programm
 nav-plan = Plan
 nav-finance = Finanzen
 nav-admin = Admin
-nav-login = Anmelden
 nav-logout = Abmelden
 nav-menu-label = Menü öffnen
 nav-close-menu = Menü schließen

@@ -516,9 +516,7 @@ test.describe("return after login", () => {
     await page.getByRole("link", { name: /^(Plan|Probenplan)$/i }).click();
     await expect(page).toHaveURL(/\/login\?next=\/plan/);
     await expect(page.getByTestId("login-form")).toBeVisible();
-    await expect(
-      page.getByText(/Sign in required|unauthenticated/i),
-    ).toHaveCount(0);
+    await expect(page.getByText(/unauthenticated/i)).toHaveCount(0);
   });
 
   test("an expired session opens login after a failed save", async ({

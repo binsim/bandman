@@ -116,6 +116,7 @@ pub(crate) fn unauthenticated_error() -> ServerFnError {
     use axum::http::request::Parts;
     use leptos_axum::ResponseOptions;
 
+    // Page SSR shares ResponseOptions with the document, so only `/api` may return 419.
     let is_api = use_context::<Parts>().is_some_and(|parts| parts.uri.path().starts_with("/api/"));
     if is_api && let Some(response) = use_context::<ResponseOptions>() {
         response.set_status(
@@ -256,15 +257,10 @@ pub async fn change_password(
         .map_err(auth_error)
 }
 
-/// Returns the currently logged-in member, if any.
+/// Returns the currently logged-in member.
 #[server(CurrentMember, "/api")]
-pub async fn current_member() -> Result<Option<Member>, ServerFnError> {
-    use axum_extra::extract::CookieJar;
-    use leptos_axum::extract;
-
-    let pool = expect_context::<crate::state::AppState>().pool;
-    let jar: CookieJar = extract().await?;
-    session::member_from_session(&pool, &jar).await
+pub async fn current_member() -> Result<Member, ServerFnError> {
+    session::require_member().await
 }
 
 /// Deletes the current session and clears the cookie.
