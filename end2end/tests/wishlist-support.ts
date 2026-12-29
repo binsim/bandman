@@ -192,9 +192,7 @@ export function watchCreatedSongs(
 ): void {
   page.on("response", (response) => {
     const path = new URL(response.url()).pathname;
-    if (
-      path !== "/api/wishlist_create_with_metadata"
-    ) {
+    if (path !== "/api/wishlist_create_with_metadata") {
       return;
     }
     if (response.ok()) {
