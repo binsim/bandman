@@ -39,12 +39,10 @@ pub fn AppShell(children: Children) -> impl IntoView {
     #[cfg(feature = "hydrate")]
     crate::auth::client::install_unauthenticated_redirect();
     #[cfg(feature = "ssr")]
-    let signed_out_redirect = {
-        let pathname = location.pathname.get_untracked();
-        (!crate::auth::is_public_path(&pathname)).then(|| {
-            crate::auth::login_href_with_search(&pathname, &location.search.get_untracked())
-        })
-    };
+    let signed_out_redirect = crate::auth::login_href_with_search(
+        &location.pathname.get_untracked(),
+        &location.search.get_untracked(),
+    );
 
     let member = Resource::new_blocking(
         {
@@ -78,9 +76,7 @@ pub fn AppShell(children: Children) -> impl IntoView {
                     }.into_any(),
                     Some(None) => {
                         #[cfg(feature = "ssr")]
-                        if let Some(href) = &signed_out_redirect {
-                            leptos_axum::redirect(href);
-                        }
+                        leptos_axum::redirect(&signed_out_redirect);
                         ().into_any()
                     }
                     None => ().into_any(),

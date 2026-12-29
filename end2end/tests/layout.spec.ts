@@ -25,7 +25,7 @@ test.describe("No user logged in", { tag: "@mobile" }, () => {
     await expect(page.getByTestId(USER_ICON)).toBeHidden();
     await expect(page.getByTestId(LOGIN_BUTTON)).toBeHidden();
     await expect(page.getByTestId("brand-name")).toHaveText("Bandman");
-    await expect(page.getByTestId(TOPBAR_NAVIGATION_CONTAINER)).toBeHidden();
+    await expect(page.getByTestId("topbar")).toHaveCount(0);
   });
 });
 

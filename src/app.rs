@@ -20,7 +20,7 @@ use leptos_fluent::{I18n, leptos_fluent};
 use leptos_meta::{MetaTags, Title, provide_meta_context};
 use leptos_router::{
     ParamSegment, StaticSegment,
-    components::{Route, Router, Routes},
+    components::{Outlet, ParentRoute, Route, Router, Routes},
 };
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -81,18 +81,23 @@ pub fn App() -> impl IntoView {
         <ThemeRoot>
             <I18nProvider>
                 <Router>
-                    <AppShell>
-                        <Routes fallback=|| {
-                            view! {
+                    <Routes fallback=|| {
+                        view! {
+                            <AppShell>
                                 <section class="page-stub">
                                     <h1>"404"</h1>
                                 </section>
-                            }
-                        }>
+                            </AppShell>
+                        }
+                    }>
+                        <Route path=StaticSegment("login") view=LoginPage/>
+                        <Route path=StaticSegment("setup") view=SetupPage/>
+                        <Route path=(StaticSegment("setup"), ParamSegment("token")) view=SetupPage/>
+                        <ParentRoute
+                            path=StaticSegment("")
+                            view=|| view! { <AppShell><Outlet/></AppShell> }
+                        >
                             <Route path=StaticSegment("") view=ProgramPage/>
-                            <Route path=StaticSegment("login") view=LoginPage/>
-                            <Route path=StaticSegment("setup") view=SetupPage/>
-                            <Route path=(StaticSegment("setup"), ParamSegment("token")) view=SetupPage/>
                             <Route path=(StaticSegment("account"), StaticSegment("password")) view=ChangePasswordPage/>
                             <Route path=StaticSegment("wishlist") view=WishlistPage/>
                             <Route path=(StaticSegment("song"), ParamSegment("id")) view=DetailPage/>
@@ -109,8 +114,8 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("finance"), StaticSegment("private"), ParamSegment("id"), StaticSegment("edit")) view=FinancePrivateEditPage/>
                             <Route path=(StaticSegment("finance"), StaticSegment("private"), ParamSegment("id")) view=FinancePrivateDetailPage/>
                             <Route path=StaticSegment("admin") view=AdminPage/>
-                        </Routes>
-                    </AppShell>
+                        </ParentRoute>
+                    </Routes>
                 </Router>
             </I18nProvider>
         </ThemeRoot>

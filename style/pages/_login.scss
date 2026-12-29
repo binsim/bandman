@@ -3,6 +3,10 @@
 .login-page {
   display: grid;
   place-items: center;
+  min-height: calc(100vh - 4rem);
+}
+
+body:has(> header) .login-page {
   min-height: calc(100vh - var(--topbar-height) - 4rem);
 }
 
@@ -13,6 +17,10 @@
   background: var(--color-surface-raised);
   border: 1px solid var(--color-border);
   box-shadow: var(--shadow-card);
+
+  > .brand {
+    margin-bottom: var(--space-4);
+  }
 }
 
 .login-title {

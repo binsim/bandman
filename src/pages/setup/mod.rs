@@ -41,23 +41,29 @@ pub fn SetupPage() -> impl IntoView {
 
     view! {
         <Meta name="referrer" content="no-referrer"/>
-        <section class="login-page">
-            <div class="login-card">
-                <p class="eyebrow">{move || tr!("login-eyebrow")}</p>
-                <h1 class="login-title" data-testid="setup-title">{move || tr!("setup-title")}</h1>
-                <Suspense fallback=move || view! { <p class="muted">{move || tr!("setup-loading")}</p> }>
-                    {move || match member_name.get() {
-                        Some(Ok(name)) => view! {
-                            <SetupForm name token error pending />
-                        }.into_any(),
-                        Some(Err(_)) => view! {
-                            <p class="form-error" data-testid="setup-error" role="alert">{move || tr!("setup-invalid")}</p>
-                        }.into_any(),
-                        None => view! { <p class="muted">{move || tr!("setup-loading")}</p> }.into_any(),
-                    }}
-                </Suspense>
-            </div>
-        </section>
+        <main>
+            <section class="login-page">
+                <div class="login-card">
+                    <div class="brand">
+                        <span class="mark">"♪"</span>
+                        <span class="name" data-testid="brand-name">"Bandman"</span>
+                    </div>
+                    <p class="eyebrow">{move || tr!("login-eyebrow")}</p>
+                    <h1 class="login-title" data-testid="setup-title">{move || tr!("setup-title")}</h1>
+                    <Suspense fallback=move || view! { <p class="muted">{move || tr!("setup-loading")}</p> }>
+                        {move || match member_name.get() {
+                            Some(Ok(name)) => view! {
+                                <SetupForm name token error pending />
+                            }.into_any(),
+                            Some(Err(_)) => view! {
+                                <p class="form-error" data-testid="setup-error" role="alert">{move || tr!("setup-invalid")}</p>
+                            }.into_any(),
+                            None => view! { <p class="muted">{move || tr!("setup-loading")}</p> }.into_any(),
+                        }}
+                    </Suspense>
+                </div>
+            </section>
+        </main>
     }
 }
 
