@@ -1595,7 +1595,7 @@ fn validate_targets(targets: &[String]) -> Result<Vec<String>, WishlistError> {
 #[cfg(all(test, feature = "ssr"))]
 mod tests {
     use super::*;
-    use crate::models::Member;
+    use crate::models::{Member, MemberRole};
 
     #[test]
     fn wishlist_category_round_trips() {
@@ -2913,5 +2913,84 @@ mod tests {
             .await,
             Err(WishlistError::DuplicateMedleyName)
         ));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn concurrent_catalog_and_member_writes_commit(pool: PgPool) {
+        let member = Member::find_active_by_name(&pool, "Admin")
+            .await
+            .expect("seeded member lookup should succeed")
+            .expect("migration should seed an admin");
+
+        let mut tasks = Vec::new();
+        for index in 0..12 {
+            let pool = pool.clone();
+            let member_id = member.id;
+            let member_name = member.name.clone();
+            tasks.push(tokio::spawn(async move {
+                let first = WishlistItem::create_with_music_details(
+                    &pool,
+                    WishlistSongDetails {
+                        title: &format!("Concurrent song {index}a {}", Uuid::new_v4()),
+                        artist: None,
+                        link: None,
+                        link_title: None,
+                        tempo: None,
+                        musical_key: None,
+                    },
+                    &[],
+                    WishlistCategory::Song,
+                    member_id,
+                    &member_name,
+                )
+                .await?;
+                let second = WishlistItem::create_with_music_details(
+                    &pool,
+                    WishlistSongDetails {
+                        title: &format!("Concurrent song {index}b {}", Uuid::new_v4()),
+                        artist: None,
+                        link: None,
+                        link_title: None,
+                        tempo: None,
+                        musical_key: None,
+                    },
+                    &[],
+                    WishlistCategory::Song,
+                    member_id,
+                    &member_name,
+                )
+                .await?;
+                WishlistItem::create_medley(
+                    &pool,
+                    &[first.id, second.id],
+                    &format!("Concurrent medley {index} {}", Uuid::new_v4()),
+                    member_id,
+                )
+                .await?;
+                let mut created = Member::create(
+                    &pool,
+                    &format!("Concurrent member {index} {}", Uuid::new_v4()),
+                    MemberRole::Member,
+                )
+                .await
+                .expect("concurrent member should be created");
+                created
+                    .update_details(
+                        &pool,
+                        &format!("{} renamed", created.name),
+                        MemberRole::Member,
+                        true,
+                    )
+                    .await
+                    .expect("concurrent member should update");
+                Ok::<_, WishlistError>(())
+            }));
+        }
+
+        for task in tasks {
+            task.await
+                .expect("concurrent catalog task should join")
+                .expect("concurrent catalog writes should commit");
+        }
     }
 }

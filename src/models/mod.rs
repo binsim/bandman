@@ -44,12 +44,14 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T, E>>,
 {
-    for attempt in 0..24 {
+    for attempt in 0u32..24 {
         match operation().await {
             Err(error) if error.is_write_conflict() => {
-                for _ in 0..attempt {
-                    tokio::task::yield_now().await;
+                if attempt == 23 {
+                    break;
                 }
+                let delay_ms = 8 * u64::from(attempt + 1);
+                tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
             }
             result => return result,
         }
