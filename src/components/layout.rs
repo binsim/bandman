@@ -98,11 +98,10 @@ pub fn AppShell(children: Children) -> impl IntoView {
                         {
                             let pathname = location.pathname.get();
                             if !crate::auth::is_public_path(&pathname) {
-                                let href = crate::auth::login_href_with_search(
+                                leptos_axum::redirect(&crate::auth::login_href_with_search(
                                     &pathname,
                                     &location.search.get(),
-                                );
-                                leptos_axum::redirect(&href);
+                                ));
                             }
                         }
                         view! { <LoginButton /> }.into_any()

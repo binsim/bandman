@@ -1,10 +1,9 @@
 //! Signed-in members change their own password here.
 
-use crate::auth::{change_password, login_href, password_length_ok, server_wait_seconds};
+use crate::auth::{change_password, password_length_ok, server_wait_seconds};
 use crate::components::password_strength::PasswordStrengthMeter;
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::{use_location, use_navigate};
 
 #[component]
 pub fn ChangePasswordPage() -> impl IntoView {
@@ -17,18 +16,6 @@ pub fn ChangePasswordPage() -> impl IntoView {
     let error = RwSignal::new(Option::<String>::None);
     let success = RwSignal::new(false);
     let pending = RwSignal::new(false);
-    let navigate = use_navigate();
-    let pathname = use_location().pathname;
-    let signed_in = Resource::new(
-        || (),
-        |_| async move { crate::auth::current_member().await.ok().flatten().is_some() },
-    );
-
-    Effect::new(move |_| {
-        if signed_in.get() == Some(false) {
-            navigate(&login_href(&pathname.get()), Default::default());
-        }
-    });
 
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
@@ -75,6 +62,7 @@ pub fn ChangePasswordPage() -> impl IntoView {
                     }
                     success.set(true);
                 }
+                Err(error_value) if crate::auth::is_unauthenticated(&error_value) => {}
                 Err(error_value) => error.set(Some(error_value.to_string())),
             }
             pending.set(false);

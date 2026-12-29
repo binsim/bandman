@@ -26,7 +26,7 @@ test.describe("Finance access", () => {
     const response = await request.post("/api/finance_overview", {
       form: { year: String(new Date().getFullYear()) },
     });
-    expect(response.ok()).toBeFalsy();
+    expect(response.status()).toBe(419);
   });
 
   test.describe("as a member", () => {

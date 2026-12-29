@@ -10,6 +10,8 @@ pub(crate) mod password;
 pub(crate) mod session;
 
 pub const UNAUTHENTICATED: &str = "unauthenticated";
+/// Missing session on `/api` requests. Distinct from login `401` and finance `403`.
+pub const UNAUTHENTICATED_STATUS: u16 = 419;
 
 use crate::models::Member;
 use leptos::prelude::*;
@@ -123,7 +125,9 @@ pub(crate) fn unauthenticated_error() -> ServerFnError {
 
     let is_api = use_context::<Parts>().is_some_and(|parts| parts.uri.path().starts_with("/api/"));
     if is_api && let Some(response) = use_context::<ResponseOptions>() {
-        response.set_status(axum::http::StatusCode::UNAUTHORIZED);
+        response.set_status(
+            axum::http::StatusCode::from_u16(UNAUTHENTICATED_STATUS).expect("valid status"),
+        );
     }
     ServerFnError::new(UNAUTHENTICATED)
 }
