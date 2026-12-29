@@ -104,7 +104,7 @@ async fn entries_can_move_within_and_across_sections(pool: PgPool) {
     )
     .await
     .unwrap();
-    add_entry(
+    let c = add_entry(
         &pool,
         ProgramEntryRef::Song(third.id),
         PlanSection::Preparing,
@@ -112,7 +112,7 @@ async fn entries_can_move_within_and_across_sections(pool: PgPool) {
     .await
     .unwrap();
 
-    move_entry(&pool, a.id, PlanSection::Preparing, 2)
+    move_entry(&pool, a.id, PlanSection::Preparing, None)
         .await
         .unwrap();
     let entries = list(&pool).await.unwrap();
@@ -125,7 +125,7 @@ async fn entries_can_move_within_and_across_sections(pool: PgPool) {
         ]
     );
 
-    move_entry(&pool, b.id, PlanSection::Repeat, 0)
+    move_entry(&pool, b.id, PlanSection::Repeat, None)
         .await
         .unwrap();
     let entries = list(&pool).await.unwrap();
@@ -149,6 +149,23 @@ async fn entries_can_move_within_and_across_sections(pool: PgPool) {
     assert_eq!(catalog_ids(&repeat), vec![ProgramEntryRef::Song(second.id)]);
     assert_eq!(preparing[0].position, 0);
     assert_eq!(preparing[1].position, 1);
+
+    move_entry(&pool, a.id, PlanSection::Preparing, Some(c.id))
+        .await
+        .unwrap();
+    let preparing: Vec<_> = list(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|entry| entry.section == PlanSection::Preparing)
+        .collect();
+    assert_eq!(
+        catalog_ids(&preparing),
+        vec![
+            ProgramEntryRef::Song(first.id),
+            ProgramEntryRef::Song(third.id)
+        ]
+    );
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -441,7 +458,7 @@ async fn special_wishes_are_plan_only_songs(pool: PgPool) {
         Err(PlanError::Wishlist(WishlistError::InvalidLink))
     ));
 
-    move_entry(&pool, entry.id, PlanSection::Repeat, 0)
+    move_entry(&pool, entry.id, PlanSection::Repeat, None)
         .await
         .unwrap();
     assert!(matches!(

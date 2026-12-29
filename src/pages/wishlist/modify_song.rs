@@ -81,7 +81,7 @@ async fn create_wishlist_item(
 }
 
 #[server(WishlistDelete, "/api")]
-async fn wishlist_delete(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
+pub(crate) async fn wishlist_delete(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
     WishlistItem::delete(
@@ -95,7 +95,7 @@ async fn wishlist_delete(item_id: uuid::Uuid) -> Result<(), ServerFnError> {
 }
 
 #[server(WishlistUpdateSongInformation, "/api")]
-pub(super) async fn wishlist_update_song_information(
+pub(crate) async fn wishlist_update_song_information(
     item_id: uuid::Uuid,
     link: String,
     tempo: String,
@@ -118,7 +118,7 @@ pub(super) async fn wishlist_update_song_information(
 }
 
 #[server(WishlistUpdateSongTitle, "/api")]
-pub(super) async fn wishlist_update_song_title(
+pub(crate) async fn wishlist_update_song_title(
     item_id: uuid::Uuid,
     title: String,
     artist: String,
@@ -138,7 +138,7 @@ pub(super) async fn wishlist_update_song_title(
 }
 
 #[server(WishlistUpdateSongLabels, "/api")]
-pub(super) async fn wishlist_update_song_labels(
+pub(crate) async fn wishlist_update_song_labels(
     item_id: uuid::Uuid,
     label_ids: Option<Vec<uuid::Uuid>>,
 ) -> Result<SongMetadataAssignment, ServerFnError> {
@@ -274,55 +274,6 @@ pub fn WishlistSongFields(
                 </select>
             </label>
         </div>
-    }
-}
-
-#[component]
-pub fn DeleteConfirmationForm(
-    item_id: uuid::Uuid,
-    item_name: String,
-    confirm_delete: RwSignal<bool>,
-    on_deleted: Callback<uuid::Uuid>,
-) -> impl IntoView {
-    let pending = RwSignal::new(false);
-    let error = RwSignal::new(Option::<String>::None);
-
-    let delete_item = move |_| {
-        pending.set(true);
-        error.set(None);
-        leptos::task::spawn_local(async move {
-            match wishlist_delete(item_id).await {
-                Ok(()) => on_deleted.run(item_id),
-                Err(message) => error.set(Some(message.to_string())),
-            }
-            confirm_delete.set(false);
-            pending.set(false);
-        });
-    };
-
-    view! {
-        <super::detail_chrome::ConfirmDeleteDialog
-            popup_test_id="edit-song-form"
-            dialog_test_id="delete-confirmation-popup"
-            title=Signal::derive(move || tr!("wishlist-delete-title").to_string())
-            message=Signal::derive({
-                let item_name = item_name.clone();
-                move || tr!("wishlist-confirm-delete", {"name" => item_name.clone()}).to_string()
-            })
-            confirm_label=Signal::derive(move || {
-                if pending.get() {
-                    tr!("wishlist-deleting").to_string()
-                } else {
-                    tr!("wishlist-delete").to_string()
-                }
-            })
-            confirm_test_id="wishlist-confirm-delete"
-            cancel_test_id="wishlist-cancel-delete"
-            pending=pending.into()
-            error=error.into()
-            on_confirm=Callback::new(move |_| delete_item(()))
-            on_cancel=Callback::new(move |_| confirm_delete.set(false))
-        />
     }
 }
 

@@ -1,4 +1,4 @@
-use super::song_save::{apply_saved_song, save_song_information};
+use super::song_save::apply_saved_song;
 use crate::{
     components::{
         dismissible::listen_dismiss,
@@ -6,6 +6,7 @@ use crate::{
         inline_edit::{EditableField, focus_first_field, focus_left_editor},
     },
     models::{WISHLIST_MUSICAL_KEYS, WishlistItem},
+    pages::wishlist::modify_song::wishlist_update_song_information,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -58,7 +59,13 @@ pub(super) fn SongInformationPanel(
         error.set(None);
         let current = item.get_untracked();
         leptos::task::spawn_local(async move {
-            match save_song_information(&current, link.get(), tempo.get(), musical_key.get()).await
+            match wishlist_update_song_information(
+                current.id,
+                link.get(),
+                tempo.get(),
+                musical_key.get(),
+            )
+            .await
             {
                 Ok(updated) => {
                     apply_saved_song(item, updated);

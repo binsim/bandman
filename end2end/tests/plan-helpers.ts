@@ -104,6 +104,7 @@ export async function addPlanSpecial(
 async function settledBox(locator: Locator) {
   await expect(locator).toBeVisible();
   let previous = await locator.boundingBox();
+  let stableCount = 0;
   await expect
     .poll(async () => {
       const next = await locator.boundingBox();
@@ -115,7 +116,8 @@ async function settledBox(locator: Locator) {
         Math.abs(previous.width - next.width) < 0.5 &&
         Math.abs(previous.height - next.height) < 0.5;
       previous = next;
-      return stable;
+      stableCount = stable ? stableCount + 1 : 0;
+      return stableCount >= 3;
     })
     .toBe(true);
   return previous!;
@@ -132,9 +134,13 @@ export async function dragPlanEntry(
     element.scrollIntoView({ inline: "nearest", block: "nearest" }),
   );
   const dropBox = await settledBox(target);
+  const dropOnSection =
+    (await target.getAttribute("data-plan-section")) !== null;
   await page.mouse.move(
     dropBox.x + dropBox.width / 2,
-    dropBox.y + dropBox.height / 2,
+    dropOnSection
+      ? dropBox.y + dropBox.height / 2
+      : dropBox.y + Math.min(16, dropBox.height / 3),
     { steps: 10 },
   );
   if (apiPath) {
@@ -156,13 +162,17 @@ export async function startPlanDrag(
   page: Page,
   source: Locator,
 ): Promise<void> {
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  });
   await source.evaluate((element) => element.scrollIntoView({ block: "end" }));
   const startBox = await settledBox(source);
-  const startX = startBox.x + 12;
-  const startY = startBox.y + 12;
+  const startX = startBox.x + 24;
+  const startY = startBox.y + Math.min(24, startBox.height / 3);
   await page.mouse.move(startX, startY);
   await page.mouse.down();
   await page.mouse.move(startX + 20, startY + 16, { steps: 4 });
+  await expect(source).toHaveClass(/is-pointer-dragging/);
 }
 
 type PlanListSong = {

@@ -15,10 +15,9 @@ pub(super) fn detail_return() -> (String, String) {
 }
 
 pub(super) fn program_return_path() -> String {
-    if detail_query() == "?from=plan" {
-        "/plan".to_string()
-    } else {
-        "/".to_string()
+    match from_page().as_deref() {
+        Some("plan") => "/plan".to_string(),
+        _ => "/".to_string(),
     }
 }
 

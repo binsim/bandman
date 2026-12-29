@@ -1,6 +1,16 @@
-#[cfg(test)]
-use crate::models::WishlistCategory;
-use crate::models::{SongCategory, WishlistItem};
+use crate::models::{SongCategory, WishlistCategory, WishlistItem};
+use leptos_fluent::tr;
+
+pub(crate) fn category_label(category: WishlistCategory) -> String {
+    match category {
+        WishlistCategory::Song => tr!("wishlist-category-song"),
+        WishlistCategory::Medley => tr!("wishlist-category-medley"),
+        WishlistCategory::Try => tr!("wishlist-category-try"),
+        WishlistCategory::Unplayable => tr!("wishlist-category-unplayable"),
+        WishlistCategory::OtherOrdering => tr!("wishlist-category-other-ordering"),
+        WishlistCategory::NotFitMedley => tr!("wishlist-category-not-fit-medley"),
+    }
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum WishlistDisplayEntry {
@@ -107,7 +117,7 @@ pub(super) fn group_wishlist_items(items: Vec<WishlistItem>) -> Vec<WishlistDisp
     entries
 }
 
-pub(super) fn sort_wishlist_items(items: &mut [WishlistItem]) {
+pub(crate) fn sort_wishlist_items(items: &mut [WishlistItem]) {
     let mut group_titles = std::collections::HashMap::new();
     for item in items.iter() {
         if let Some(medley_id) = item.medley_id {

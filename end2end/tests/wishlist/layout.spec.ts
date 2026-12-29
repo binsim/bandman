@@ -1,17 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { gotoHydrated, MEMBER_FILE } from "../helpers";
 import { createSong, testRunId, type CreatedSong } from "../wishlist-fixtures";
+import { openSongDetails } from "../detail/ui";
 import {
   createWishlistFixtures,
   deleteWishlistFixtures,
   watchCreatedSongs,
   type WishlistFixtures,
-} from "./support";
+} from "../wishlist-support";
 import {
   expectInCategory,
   getSongRow,
   openAddSongDialog,
-  openSongDetails,
   visibleColumnDropPoint,
 } from "./ui";
 

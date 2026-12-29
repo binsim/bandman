@@ -244,7 +244,7 @@ pub(super) fn PlanEntryCard(
             </div>
         </article>
         <Show when=move || confirming.get()>
-            <crate::pages::wishlist::detail_chrome::ConfirmDeleteDialog
+            <crate::pages::detail::ConfirmDeleteDialog
                 popup_test_id="plan-finish-confirmation"
                 dialog_test_id="plan-finish-dialog"
                 title=Signal::derive(move || tr!("plan-finish-title").to_string())

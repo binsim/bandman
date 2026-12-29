@@ -4,9 +4,6 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { moveSongToCategory } from "./wishlist-fixtures";
-
-export { moveSongToCategory };
 
 export function category(page: Page, name: string) {
   return page
@@ -29,24 +26,6 @@ export async function createCategory(
   });
   expect(response.ok(), await response.text()).toBeTruthy();
   return ((await response.json()) as { id: string }).id;
-}
-
-export async function createMedley(
-  request: APIRequestContext,
-  itemIds: string[],
-  name: string,
-  categoryId: string,
-): Promise<string> {
-  const body = new URLSearchParams();
-  itemIds.forEach((id, index) => body.append(`item_ids[${index}]`, id));
-  body.set("name", name);
-  body.set("category_id", categoryId);
-  const response = await request.post("/api/wishlist_create_medley", {
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    data: body.toString(),
-  });
-  expect(response.ok(), await response.text()).toBeTruthy();
-  return (await response.json()) as string;
 }
 
 export async function moveSongToProgram(

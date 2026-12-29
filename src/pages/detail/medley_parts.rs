@@ -1,11 +1,10 @@
-use super::{
-    api::{wishlist_rename_medley, wishlist_update_medley_labels},
-    labels_panel::WishlistLabelsPanel,
-    medley_detail::{medley_error_message, medley_name_taken, medley_songs},
-    song_information::SongInformationPanel,
-    song_title_edit::SongTitleEditor,
-    wishlist_feedback_form::WishlistFeedbackControl,
-};
+use super::feedback::FeedbackControl;
+use super::labels::LabelsPanel;
+use super::medley::medley_songs;
+use super::song_information::SongInformationPanel;
+use super::song_title::SongTitleEditor;
+use crate::pages::wishlist::api::{wishlist_rename_medley, wishlist_update_medley_labels};
+use crate::pages::wishlist::medley::{medley_error_message, medley_name_taken};
 use crate::{
     components::{
         dismissible::listen_dismiss, icons::EditIconButton, inline_edit::focus_first_field,
@@ -185,7 +184,7 @@ pub(super) fn MedleySongEntry(
                 compact=true
             />
             <Show when=move || !in_program>
-                <WishlistFeedbackControl
+                <FeedbackControl
                     item=song
                     current_member=current_member.clone()
                     on_feedback_changed
@@ -202,22 +201,23 @@ pub(super) fn MedleyLabelsPanel(
     medley_id: uuid::Uuid,
     pending: RwSignal<bool>,
 ) -> impl IntoView {
-    let label_ids = RwSignal::new(
+    let current_label_ids = move || {
         medley_songs(&items.get_untracked(), medley_id)
             .first()
-            .map(|item| item.medley_labels.iter().map(|label| label.id).collect())
-            .unwrap_or_default(),
-    );
+            .map(|item| {
+                item.medley_labels
+                    .iter()
+                    .map(|label| label.id)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    let label_ids = RwSignal::new(current_label_ids());
     let save_pending = RwSignal::new(false);
     let save_error = RwSignal::new(Option::<String>::None);
     let save_labels = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
         if pending.get_untracked() {
-            label_ids.set(
-                medley_songs(&items.get_untracked(), medley_id)
-                    .first()
-                    .map(|item| item.medley_labels.iter().map(|label| label.id).collect())
-                    .unwrap_or_default(),
-            );
+            label_ids.set(current_label_ids());
             save_error.set(Some(tr!("wishlist-label-save-pending")));
             return;
         }
@@ -238,12 +238,7 @@ pub(super) fn MedleyLabelsPanel(
                     });
                 }
                 Err(message) => {
-                    label_ids.set(
-                        medley_songs(&items.get_untracked(), medley_id)
-                            .first()
-                            .map(|item| item.medley_labels.iter().map(|label| label.id).collect())
-                            .unwrap_or_default(),
-                    );
+                    label_ids.set(current_label_ids());
                     save_error.set(Some(message.to_string()));
                 }
             }
@@ -253,7 +248,7 @@ pub(super) fn MedleyLabelsPanel(
     });
 
     view! {
-        <WishlistLabelsPanel
+        <LabelsPanel
             selected_ids=label_ids
             pending
             save_pending

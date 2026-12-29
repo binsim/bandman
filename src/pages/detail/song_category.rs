@@ -1,4 +1,5 @@
-use super::api::wishlist_move_category;
+use super::medley::medley_songs;
+use crate::pages::wishlist::api::wishlist_move_category;
 use crate::{
     components::option_picker::{OptionPicker, SelectOption},
     models::{SongCategory, SongMetadataOptions, WishlistItem},
@@ -39,7 +40,7 @@ fn category_name(category: &Option<SongCategory>) -> String {
 }
 
 #[component]
-fn WishlistCategoryPanel(
+fn CategoryPanel(
     selected_id: Signal<String>,
     trigger_label: Signal<String>,
     pending: RwSignal<bool>,
@@ -110,7 +111,7 @@ pub(super) fn SongCategoryField(
     });
 
     view! {
-        <WishlistCategoryPanel selected_id trigger_label pending error on_select/>
+        <CategoryPanel selected_id trigger_label pending error on_select/>
     }
 }
 
@@ -122,15 +123,7 @@ pub(super) fn MedleyCategoryField(
 ) -> impl IntoView {
     let options = expect_context::<RwSignal<SongMetadataOptions>>();
     let error = RwSignal::new(Option::<String>::None);
-    let songs = Memo::new(move |_| {
-        let mut songs: Vec<_> = items
-            .get()
-            .into_iter()
-            .filter(|item| item.medley_id == Some(medley_id))
-            .collect();
-        songs.sort_by_key(|item| item.medley_position);
-        songs
-    });
+    let songs = Memo::new(move |_| medley_songs(&items.get(), medley_id));
     let selected_id = Signal::derive(move || {
         songs
             .get()
@@ -177,6 +170,6 @@ pub(super) fn MedleyCategoryField(
     });
 
     view! {
-        <WishlistCategoryPanel selected_id trigger_label pending error on_select/>
+        <CategoryPanel selected_id trigger_label pending error on_select/>
     }
 }

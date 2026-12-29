@@ -8,6 +8,7 @@ Browser tests for critical server-rendered and hydrated flows.
 - Theme and language controls
 - Admin access, member validation and CRUD, last-admin protections, sorting, and delete confirmation
 - Wishlist flows for member, participant, and admin roles
+- Song and medley detail pages, including editing, labels, feedback, and medley membership
 - Program rounds, moving songs from the wishlist, phone placement buttons, and detail links
 - Plan sections, special wishes, notes, finishing entries, drag-and-drop removal, medley updates, and detail links for songs, medleys, and special wishes
 

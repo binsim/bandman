@@ -2,7 +2,7 @@ use super::api::plan_dispose_item;
 use super::catalog::entry_title;
 use crate::{
     models::{PlanEntry, ProgramEntryRef, WishlistItem},
-    pages::wishlist::detail_chrome::ConfirmDeleteDialog,
+    pages::detail::ConfirmDeleteDialog,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;

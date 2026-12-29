@@ -3,12 +3,13 @@ use crate::components::theme::{ThemeRoot, provide_theme};
 use crate::pages::{
     account::ChangePasswordPage,
     admin::AdminPage,
+    detail::{MedleyDetailPage, SongDetailPage},
     finance::FinancePage,
     login::LoginPage,
     plan::PlanPage,
     program::ProgramPage,
     setup::SetupPage,
-    wishlist::{WishlistMedleyDetailPage, WishlistPage, WishlistSongDetailPage},
+    wishlist::WishlistPage,
 };
 use leptos::prelude::*;
 use leptos_fluent::{I18n, leptos_fluent};
@@ -16,7 +17,7 @@ use leptos_meta::{MetaTags, Title, provide_meta_context};
 use leptos_router::{
     ParamSegment, StaticSegment,
     components::{Redirect, Route, Router, Routes},
-    hooks::{use_params_map, use_query_map},
+    hooks::use_location,
 };
 
 pub fn shell(options: LeptosOptions) -> impl IntoView {
@@ -91,10 +92,10 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("setup"), ParamSegment("token")) view=SetupPage/>
                             <Route path=(StaticSegment("account"), StaticSegment("password")) view=ChangePasswordPage/>
                             <Route path=StaticSegment("wishlist") view=WishlistPage/>
-                            <Route path=(StaticSegment("song"), ParamSegment("id")) view=WishlistSongDetailPage/>
-                            <Route path=(StaticSegment("medley"), ParamSegment("id")) view=WishlistMedleyDetailPage/>
-                            <Route path=(StaticSegment("wishlist"), StaticSegment("song"), ParamSegment("id")) view=LegacySongDetailRedirect/>
-                            <Route path=(StaticSegment("wishlist"), StaticSegment("medley"), ParamSegment("id")) view=LegacyMedleyDetailRedirect/>
+                            <Route path=(StaticSegment("song"), ParamSegment("id")) view=SongDetailPage/>
+                            <Route path=(StaticSegment("medley"), ParamSegment("id")) view=MedleyDetailPage/>
+                            <Route path=(StaticSegment("wishlist"), StaticSegment("song"), ParamSegment("id")) view=LegacyDetailRedirect/>
+                            <Route path=(StaticSegment("wishlist"), StaticSegment("medley"), ParamSegment("id")) view=LegacyDetailRedirect/>
                             <Route path=StaticSegment("plan") view=PlanPage/>
                             <Route path=StaticSegment("finance") view=FinancePage/>
                             <Route path=StaticSegment("admin") view=AdminPage/>
@@ -151,19 +152,17 @@ fn LanguagePreferenceSync() -> impl IntoView {
 }
 
 #[component]
-fn LegacySongDetailRedirect() -> impl IntoView {
-    view! { <Redirect path=legacy_detail_path("song")/> }
-}
-
-#[component]
-fn LegacyMedleyDetailRedirect() -> impl IntoView {
-    view! { <Redirect path=legacy_detail_path("medley")/> }
-}
-
-fn legacy_detail_path(kind: &str) -> String {
-    let id = use_params_map().with(|params| params.get("id").unwrap_or_default());
-    let query = use_query_map().with(|query| query.to_query_string());
-    format!("/{kind}/{id}{query}")
+fn LegacyDetailRedirect() -> impl IntoView {
+    let location = use_location();
+    let path = format!(
+        "{}{}",
+        location
+            .pathname
+            .get_untracked()
+            .replacen("/wishlist", "", 1),
+        location.query.get_untracked().to_query_string()
+    );
+    view! { <Redirect path=path/> }
 }
 
 pub(crate) fn persist_language(language_id: &str) {

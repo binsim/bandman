@@ -1,4 +1,4 @@
-use super::song_save::{apply_saved_song, save_song_title};
+use super::song_save::apply_saved_song;
 use crate::{
     components::{
         dismissible::listen_dismiss,
@@ -6,6 +6,7 @@ use crate::{
         inline_edit::{focus_first_field, focus_left_editor},
     },
     models::WishlistItem,
+    pages::wishlist::modify_song::wishlist_update_song_title,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -45,7 +46,7 @@ pub(super) fn SongTitleEditor(
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            match save_song_title(&current, title.get(), artist.get()).await {
+            match wishlist_update_song_title(current.id, title.get(), artist.get()).await {
                 Ok(updated) => {
                     apply_saved_song(item, updated);
                     on_updated.run(item.get_untracked());

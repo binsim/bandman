@@ -5,7 +5,7 @@ import {
   type Browser,
   type Page,
 } from "@playwright/test";
-import { ADMIN_FILE, gotoHydrated } from "../helpers";
+import { ADMIN_FILE, gotoHydrated } from "./helpers";
 import {
   baseURL,
   createSong,
@@ -13,10 +13,11 @@ import {
   wishlistRoles,
   type CreatedSong,
   type WishlistRole,
-} from "../wishlist-fixtures";
-import { readAddSongFields, type AddSongFields } from "./ui";
+} from "./wishlist-fixtures";
+import { readAddSongFields, type AddSongFields } from "./wishlist/ui";
 
-export type WishlistSuiteName = "board" | "detail" | "medley" | "layout";
+export type WishlistSuiteName =
+  "board" | "detail" | "medley" | "medleys" | "layout";
 
 export type WishlistFixtures = {
   categoryId: string;
@@ -276,7 +277,11 @@ export function testWishlistRoles(
   options: { heavyCross: boolean },
   defineTests: (tools: WishlistRoleTools) => void,
 ): void {
-  test.describe(`Wishlist ${suite}`, () => {
+  const title =
+    suite === "detail" || suite === "medleys"
+      ? `Detail ${suite}`
+      : `Wishlist ${suite}`;
+  test.describe(title, () => {
     for (const [role, storageState] of wishlistRoles) {
       test.describe(`${role} user logged in`, () => {
         test.describe.configure({ mode: "serial" });

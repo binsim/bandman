@@ -10,7 +10,7 @@ use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
 
 #[component]
-pub(super) fn WishlistSongPicker(
+pub(crate) fn WishlistSongPicker(
     candidates: Memo<Vec<WishlistItem>>,
     selected_ids: RwSignal<Vec<uuid::Uuid>>,
     disabled: Signal<bool>,
@@ -279,7 +279,7 @@ pub(super) fn WishlistMedley(
 }
 
 #[component]
-pub(super) fn MedleyNewSongForm(
+pub(crate) fn MedleyNewSongForm(
     initial_title: String,
     category_id: Option<uuid::Uuid>,
     pending: RwSignal<bool>,
@@ -367,4 +367,28 @@ pub(super) fn MedleyNewSongForm(
             </div>
         </form>
     }
+}
+
+pub(crate) fn medley_error_message(message: impl ToString) -> String {
+    let message = message.to_string();
+    if message.contains("A medley with this name already exists") {
+        tr!("wishlist-duplicate-medley")
+    } else {
+        message
+    }
+}
+
+pub(crate) fn medley_name_taken(
+    items: &[WishlistItem],
+    name: &str,
+    except_id: Option<uuid::Uuid>,
+) -> bool {
+    let name = name.trim();
+    items.iter().any(|item| {
+        item.medley_id != except_id
+            && item
+                .medley_name
+                .as_deref()
+                .is_some_and(|existing| existing.trim().eq_ignore_ascii_case(name))
+    })
 }

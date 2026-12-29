@@ -1,12 +1,5 @@
-import type { APIRequestContext, Browser } from "@playwright/test";
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readFileSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { expect, type APIRequestContext } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ADMIN_FILE, MEMBER_FILE, PARTICIPANT_FILE } from "./helpers";
 
@@ -28,33 +21,17 @@ export type WishlistRole = (typeof wishlistRoles)[number][0];
 
 export type CreatedSong = { id: string; title: string; role?: WishlistRole };
 
-export type RoleFixtures = {
-  role: WishlistRole;
-  heavyCross: CreatedSong;
-  medleySongs: CreatedSong[];
-};
-
-const fixtureCache = new Map<WishlistRole, Promise<RoleFixtures>>();
-
-export function heavyCrossTitleFor(role: WishlistRole): string {
-  return `Heavy Cross ${role} ${testRunId}`;
-}
-
-export function medleySongTitleFor(role: WishlistRole, index: number): string {
-  return `Medley Song ${role} ${index} ${testRunId}`;
-}
-
 export const testSongTitlePattern =
-  /^(?:Heavy Cross .+|Medley Song (?:Member|Participant|Admin) .+|TestSong (?:Member|Participant|Admin) .+|Metadata song (?:Member|Participant|Admin) .+|Column song (?:Member|Participant|Admin) .+|Existing category song (?:Member|Participant|Admin) .+|Editable metadata (?:Member|Participant|Admin) .+|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) .+|Medley source (?:Member|Participant|Admin) .+|Medley addition (?:Member|Participant|Admin) .+|Uncategorized group (?:Member|Participant|Admin) .+|Dummy Title (?:Member|Participant|Admin) .+|Detail title (?:Member|Participant|Admin) .+|Detail info (?:Member|Participant|Admin) .+|Detail field (?:Member|Participant|Admin) .+|Detail feedback (?:Member|Participant|Admin) .+|Detail delete (?:Member|Participant|Admin) .+|Detail category (?:Member|Participant|Admin) .+|Medley candidate (?:Member|Participant|Admin) .+|Medley edit candidate (?:Member|Participant|Admin) .+|Detail viewport .+|Move menu .+|Drag move .+|Mobile drag .+|Medley created song (?:Member|Participant|Admin) .+|Program song (?:mobile |layout |link |link edited )?\d{13}b?|Program medley [AB] (?:layout |link )?\d{13}|Plan song (?:.+\s)?\d{13}[a-z]?|Plan special (?:.+\s)?\d{13}|Plan medley [AB] \d{13})$/;
+  /^(?:Heavy Cross .+|Medley Song (?:Member|Participant|Admin) .+|TestSong (?:Member|Participant|Admin) .+|Metadata song (?:Member|Participant|Admin) .+|Column song (?:Member|Participant|Admin) .+|Existing category song (?:Member|Participant|Admin) .+|Editable metadata (?:Member|Participant|Admin) .+|A very long formatted song title that must stay inside its card (?:Member|Participant|Admin) .+|Medley source (?:Member|Participant|Admin) .+|Medley addition (?:Member|Participant|Admin) .+|Uncategorized group (?:Member|Participant|Admin) .+|Dummy Title (?:Member|Participant|Admin) .+|Detail title (?:Member|Participant|Admin) .+|Detail info (?:Member|Participant|Admin) .+|Detail field (?:Member|Participant|Admin) .+|Detail feedback (?:Member|Participant|Admin) .+|Detail delete (?:Member|Participant|Admin) .+|Detail category (?:Member|Participant|Admin) .+|Medley candidate (?:Member|Participant|Admin) .+|Medley edit candidate (?:Member|Participant|Admin) .+|Medley label (?:song|partner) (?:Member|Participant|Admin) .+|Detail viewport .+|Move menu .+|Drag move .+|Mobile drag .+|Medley created song (?:Member|Participant|Admin) .+|Program song (?:mobile |layout |link |link edited )?\d{13}b?|Program medley [AB] (?:layout |link )?\d{13}|Plan song (?:.+\s)?\d{13}[a-z]?|Plan special (?:.+\s)?\d{13}|Plan medley [AB] \d{13})$/;
 
 export const testMedleyNamePattern =
-  /^(?:(?:Test Medley|Edit Medley|Details medley) (?:Member|Participant|Admin) .+|A medley title that should wrap safely within its column .+|Program medley (?:layout |link )?\d{13}|Plan medley (?:link |drag )?\d{13})$/;
+  /^(?:(?:Test Medley|Edit medley|Details medley|Detail medley labels) (?:Member|Participant|Admin) .+|A medley title that should wrap safely within its column .+|Program medley (?:layout |link )?\d{13}|Plan medley (?:link |drag )?\d{13})$/;
 
 const testCategoryNamePattern =
-  /^(?:Party (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|Party \d{13}|Program (?:mobile |layout |columns |link )?\d{13}|Plan (?:link |drag )?\d{13})$/;
+  /^(?:Party (?:board|detail|medley|medleys|layout) (?:Member|Participant|Admin) \d{13}|Party \d{13}|Program (?:mobile |layout |columns |link )?\d{13}|Plan (?:link |drag )?\d{13})$/;
 
 const testLabelNamePattern =
-  /^(?:(?:Short|Zed) (?:board|detail|medley|layout) (?:Member|Participant|Admin) \d{13}|(?:Short|Two guitars) \d{13})$/;
+  /^(?:(?:Short|Zed) (?:board|detail|medley|medleys|layout) (?:Member|Participant|Admin) \d{13}|(?:Short|Two guitars) \d{13})$/;
 
 export async function createSong(
   request: APIRequestContext,
@@ -114,110 +91,22 @@ export async function deleteSong(
   }
 }
 
-function fixturePath(role: WishlistRole): string {
-  return join(fixtureDir, `.fixture-${role}.json`);
-}
-
-function readSharedFixtures(role: WishlistRole): RoleFixtures | undefined {
-  const path = fixturePath(role);
-  if (!existsSync(path)) return undefined;
-  return JSON.parse(readFileSync(path, "utf8")) as RoleFixtures;
-}
-
-async function withRoleFixtureLock(
-  role: WishlistRole,
-  run: () => Promise<RoleFixtures>,
-): Promise<RoleFixtures> {
-  const lock = join(fixtureDir, `.fixture-${role}.lock`);
-  const started = Date.now();
-  while (true) {
-    try {
-      closeSync(openSync(lock, "wx"));
-      break;
-    } catch {
-      const shared = readSharedFixtures(role);
-      if (shared) return shared;
-      if (Date.now() - started > 30_000) {
-        throw new Error(`Timed out waiting for ${role} wishlist fixtures`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
-
-  try {
-    const shared = readSharedFixtures(role);
-    if (shared) return shared;
-    return await run();
-  } finally {
-    try {
-      unlinkSync(lock);
-    } catch {
-      // Another worker may already have cleaned up the lock file.
-    }
-  }
-}
-
-async function createRoleFixtures(
-  browser: Browser,
-  role: WishlistRole,
-): Promise<RoleFixtures> {
-  const storageState =
-    wishlistRoles.find(([name]) => name === role)?.[1] ?? MEMBER_FILE;
-  const roleContext = await browser.newContext({ baseURL, storageState });
-  try {
-    const heavyCross = await createSong(
-      roleContext.request,
-      {
-        title: heavyCrossTitleFor(role),
-        artist: "Gossip",
-        link: "https://www.youtube.com/watch?v=tjc36rR4Mq0",
-        tempo: "120",
-        musical_key: "C major",
-      },
-      role,
-    );
-    const medleySongs = await Promise.all(
-      [1, 2, 3].map((index) =>
-        createSong(
-          roleContext.request,
-          { title: medleySongTitleFor(role, index) },
-          role,
-        ),
-      ),
-    );
-    const fixtures = { role, heavyCross, medleySongs };
-    writeFileSync(fixturePath(role), JSON.stringify(fixtures));
-    return fixtures;
-  } finally {
-    await roleContext.close();
-  }
-}
-
-export async function ensureRoleFixtures(
-  browser: Browser,
-  role: WishlistRole,
-): Promise<RoleFixtures> {
-  const cached = fixtureCache.get(role);
-  if (cached) return cached;
-
-  const pending = (async () => {
-    const shared = readSharedFixtures(role);
-    if (shared) return shared;
-    return withRoleFixtureLock(role, () => createRoleFixtures(browser, role));
-  })();
-
-  fixtureCache.set(role, pending);
-  return pending;
-}
-
-export async function ensureAllRoleFixtures(
-  browser: Browser,
-): Promise<RoleFixtures[]> {
-  const fixtures = [];
-  for (const [role] of wishlistRoles) {
-    fixtures.push(await ensureRoleFixtures(browser, role));
-  }
-  return fixtures;
+export async function createMedley(
+  request: APIRequestContext,
+  itemIds: string[],
+  name: string,
+  categoryId: string,
+): Promise<string> {
+  const body = new URLSearchParams();
+  itemIds.forEach((id, index) => body.append(`item_ids[${index}]`, id));
+  body.set("name", name);
+  body.set("category_id", categoryId);
+  const response = await request.post("/api/wishlist_create_medley", {
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    data: body.toString(),
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  return (await response.json()) as string;
 }
 
 type CleanupSong = {

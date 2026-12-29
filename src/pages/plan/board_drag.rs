@@ -1,6 +1,7 @@
 use super::{
     api::plan_move_entry,
     board::apply_local_move,
+    catalog::section_entries,
     drag::{ENTRY_ATTR, PlanDrag},
 };
 use crate::{
@@ -15,7 +16,7 @@ pub(super) struct PlanMoveQueue {
     entries: RwSignal<Vec<PlanEntry>>,
     save_error: RwSignal<Option<String>>,
     reload: Callback<()>,
-    pending: StoredValue<VecDeque<(uuid::Uuid, PlanSection, usize)>>,
+    pending: StoredValue<VecDeque<(uuid::Uuid, PlanSection, Option<uuid::Uuid>)>>,
     saving: RwSignal<bool>,
     reload_after: RwSignal<bool>,
 }
@@ -49,6 +50,11 @@ pub(super) fn persist_move(
     section: PlanSection,
     index: usize,
 ) {
+    let before_id = section_entries(&queue.entries.get_untracked(), section)
+        .into_iter()
+        .map(|entry| entry.id)
+        .filter(|id| *id != entry_id)
+        .nth(index);
     let previous = item_tops(".plan-board", ENTRY_ATTR);
     queue
         .entries
@@ -57,7 +63,7 @@ pub(super) fn persist_move(
     queue.save_error.set(None);
     queue
         .pending
-        .update_value(|pending| pending.push_back((entry_id, section, index)));
+        .update_value(|pending| pending.push_back((entry_id, section, before_id)));
     flush_moves(queue);
 }
 
@@ -65,7 +71,7 @@ fn flush_moves(queue: PlanMoveQueue) {
     if queue.saving.get_untracked() {
         return;
     }
-    let Some((entry_id, section, index)) = queue
+    let Some((entry_id, section, before_id)) = queue
         .pending
         .try_update_value(|pending| pending.pop_front())
         .flatten()
@@ -74,7 +80,7 @@ fn flush_moves(queue: PlanMoveQueue) {
     };
     queue.saving.set(true);
     leptos::task::spawn_local(async move {
-        if let Err(error) = plan_move_entry(entry_id, section, index as i32).await {
+        if let Err(error) = plan_move_entry(entry_id, section, before_id).await {
             queue.save_error.set(Some(error.to_string()));
             queue.reload.run(());
             queue.pending.update_value(|pending| pending.clear());

@@ -241,7 +241,7 @@ pub async fn move_entry(
     pool: &PgPool,
     entry_id: Uuid,
     section: PlanSection,
-    index: i32,
+    before_id: Option<Uuid>,
 ) -> Result<(), PlanError> {
     crate::models::retry_write(|| async {
         let mut transaction = crate::models::begin_serializable(pool).await?;
@@ -259,8 +259,9 @@ pub async fn move_entry(
 
         let mut target_ids = section_ids(&mut transaction, section.as_str()).await?;
         target_ids.retain(|id| *id != entry_id);
-        let index = index.max(0) as usize;
-        let index = index.min(target_ids.len());
+        let index = before_id
+            .and_then(|id| target_ids.iter().position(|target| *target == id))
+            .unwrap_or(target_ids.len());
         target_ids.insert(index, entry_id);
 
         sqlx::query("UPDATE rehearsal_plan_entries SET section = $1 WHERE id = $2")
@@ -284,7 +285,10 @@ pub async fn set_entry_note(
     entry_id: Uuid,
     note: Option<&str>,
 ) -> Result<(), PlanError> {
-    let note = validate_note(note, 500)?;
+    let note = note.map(str::trim).filter(|note| !note.is_empty());
+    if note.is_some_and(|note| note.chars().count() > 500) {
+        return Err(PlanError::InvalidNote(500));
+    }
     let updated = sqlx::query("UPDATE rehearsal_plan_entries SET note = $1 WHERE id = $2")
         .bind(note)
         .bind(entry_id)
@@ -299,14 +303,14 @@ pub async fn set_entry_note(
 
 #[cfg(feature = "ssr")]
 pub async fn remove_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError> {
-    let Some(entry) = load_entry(pool, entry_id).await? else {
-        return Ok(());
-    };
-    if song_is_plan_only(pool, entry.kind).await? {
-        return Err(PlanError::PlanOnlySong);
-    }
     crate::models::retry_write(|| async {
         let mut transaction = crate::models::begin_serializable(pool).await?;
+        let Some(entry) = load_entry(&mut transaction, entry_id).await? else {
+            return Ok(());
+        };
+        if song_is_plan_only(&mut transaction, entry.kind).await? {
+            return Err(PlanError::PlanOnlySong);
+        }
         delete_plan_entry_on(&mut transaction, entry.id).await?;
         transaction.commit().await?;
         Ok(())
@@ -335,7 +339,13 @@ pub async fn dispose_plan_item(
                 Err(PlanError::NotFound)
             };
         };
-        let entry = load_song_entry(&mut transaction, song_id).await?;
+        let entry = sqlx::query_as::<_, PlanEntry>(
+            "SELECT id, wishlist_item_id, medley_id, section, position, note
+             FROM rehearsal_plan_entries WHERE wishlist_item_id = $1",
+        )
+        .bind(song_id)
+        .fetch_optional(&mut *transaction)
+        .await?;
 
         if delete_song {
             if plan_only {
@@ -346,20 +356,17 @@ pub async fn dispose_plan_item(
                     .execute(&mut *transaction)
                     .await?;
                 compact_sections(&mut transaction, sections).await?;
-                transaction.commit().await?;
-                return Ok(());
-            }
-            if let Some(entry) = entry {
+            } else if let Some(entry) = entry {
                 delete_plan_entry_on(&mut transaction, entry.id).await?;
             }
             transaction.commit().await?;
             return Ok(());
         }
 
-        if !plan_only && program_position.is_none() {
-            return Err(PlanError::NotFound);
-        }
         if program_position.is_none() {
+            if !plan_only {
+                return Err(PlanError::NotFound);
+            }
             match program::move_song_on(&mut transaction, song_id).await {
                 Ok(()) | Err(ProgramError::AlreadyInProgram) => {}
                 Err(error) => return Err(error.into()),
@@ -379,17 +386,17 @@ pub async fn dispose_plan_item(
 /// Marks a plan entry as done. Wishlist songs and medleys move into the program.
 #[cfg(feature = "ssr")]
 pub async fn finish_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError> {
-    let Some(entry) = load_entry(pool, entry_id).await? else {
-        return Ok(());
-    };
-    if song_is_plan_only(pool, entry.kind).await? {
-        return Err(PlanError::PlanOnlySong);
-    }
-    if entry.section != PlanSection::Repeat {
-        return Err(PlanError::NotFound);
-    }
     crate::models::retry_write(|| async {
         let mut transaction = crate::models::begin_serializable(pool).await?;
+        let Some(entry) = load_entry(&mut transaction, entry_id).await? else {
+            return Ok(());
+        };
+        if song_is_plan_only(&mut transaction, entry.kind).await? {
+            return Err(PlanError::PlanOnlySong);
+        }
+        if entry.section != PlanSection::Repeat {
+            return Err(PlanError::NotFound);
+        }
         match entry.kind {
             ProgramEntryRef::Song(id) => match program::move_song_on(&mut transaction, id).await {
                 Ok(()) | Err(ProgramError::AlreadyInProgram) => {}
@@ -494,17 +501,6 @@ async fn rewrite_positions(connection: &mut PgConnection, ids: &[Uuid]) -> Resul
 }
 
 #[cfg(feature = "ssr")]
-fn validate_note(note: Option<&str>, max: usize) -> Result<Option<String>, PlanError> {
-    let Some(note) = note.map(str::trim).filter(|note| !note.is_empty()) else {
-        return Ok(None);
-    };
-    if note.chars().count() > max {
-        return Err(PlanError::InvalidNote(max));
-    }
-    Ok(Some(note.to_string()))
-}
-
-#[cfg(feature = "ssr")]
 async fn insert_plan_entry(
     connection: &mut PgConnection,
     wishlist_item_id: Option<Uuid>,
@@ -525,7 +521,15 @@ async fn insert_plan_entry(
     .bind(position)
     .fetch_one(connection)
     .await
-    .map_err(map_unique_violation)
+    .map_err(|error| {
+        if error.as_database_error().is_some_and(|database| {
+            database.is_unique_violation() && !crate::models::is_write_conflict(&error)
+        }) {
+            PlanError::AlreadyOnPlan
+        } else {
+            PlanError::Database(error)
+        }
+    })
 }
 
 #[cfg(feature = "ssr")]
@@ -539,17 +543,6 @@ async fn next_position(
     .bind(section.as_str())
     .fetch_one(connection)
     .await?)
-}
-
-#[cfg(feature = "ssr")]
-fn map_unique_violation(error: sqlx::Error) -> PlanError {
-    if error.as_database_error().is_some_and(|database| {
-        database.is_unique_violation() && !crate::models::is_write_conflict(&error)
-    }) {
-        PlanError::AlreadyOnPlan
-    } else {
-        PlanError::Database(error)
-    }
 }
 
 #[cfg(feature = "ssr")]
@@ -574,38 +567,34 @@ async fn delete_plan_entry_on(
 }
 
 #[cfg(feature = "ssr")]
-async fn load_entry(pool: &PgPool, entry_id: Uuid) -> Result<Option<PlanEntry>, PlanError> {
+async fn load_entry(
+    connection: &mut PgConnection,
+    entry_id: Uuid,
+) -> Result<Option<PlanEntry>, PlanError> {
     Ok(sqlx::query_as::<_, PlanEntry>(
         "SELECT id, wishlist_item_id, medley_id, section, position, note
          FROM rehearsal_plan_entries WHERE id = $1",
     )
     .bind(entry_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *connection)
     .await?)
 }
 
 #[cfg(feature = "ssr")]
-async fn load_song_entry(
+async fn song_is_plan_only(
     connection: &mut PgConnection,
-    song_id: Uuid,
-) -> Result<Option<PlanEntry>, PlanError> {
-    Ok(sqlx::query_as::<_, PlanEntry>(
-        "SELECT id, wishlist_item_id, medley_id, section, position, note
-         FROM rehearsal_plan_entries WHERE wishlist_item_id = $1",
-    )
-    .bind(song_id)
-    .fetch_optional(connection)
-    .await?)
-}
-
-#[cfg(feature = "ssr")]
-async fn song_is_plan_only(pool: &PgPool, kind: ProgramEntryRef) -> Result<bool, PlanError> {
+    kind: ProgramEntryRef,
+) -> Result<bool, PlanError> {
     let ProgramEntryRef::Song(song_id) = kind else {
         return Ok(false);
     };
-    crate::models::WishlistItem::is_plan_only(pool, song_id)
-        .await
-        .map_err(Into::into)
+    Ok(
+        sqlx::query_scalar("SELECT plan_only FROM wishlist_items WHERE id = $1")
+            .bind(song_id)
+            .fetch_optional(&mut *connection)
+            .await?
+            .unwrap_or(false),
+    )
 }
 
 #[cfg(all(test, feature = "ssr"))]

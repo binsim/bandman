@@ -1,15 +1,11 @@
-use super::{
-    api::wishlist_disband_medley,
-    api::wishlist_move_medley_to_program,
-    detail_chrome::{
-        ConfirmDeleteDialog, MoveToProgramButton, WishlistDiscussionPanel, WishlistPdfPanel,
-        member_initial,
-    },
-    detail_nav::{detail_return, program_return_path},
-    medley_detail_parts::{MedleyLabelsPanel, MedleySongEntry, MedleyTitleEditor},
-    medley_editor::MedleySongsEditor,
-    song_category::MedleyCategoryField,
+use super::chrome::{
+    ConfirmDeleteDialog, DiscussionPanel, MoveToProgramButton, PdfPanel, member_initial,
 };
+use super::medley_editor::MedleySongsEditor;
+use super::medley_parts::{MedleyLabelsPanel, MedleySongEntry, MedleyTitleEditor};
+use super::nav::{detail_return, program_return_path};
+use super::song_category::MedleyCategoryField;
+use crate::pages::wishlist::api::{wishlist_disband_medley, wishlist_move_medley_to_program};
 use crate::{
     components::icons::EditIconButton,
     models::{Member, MemberRole, WishlistFeedback, WishlistItem},
@@ -29,7 +25,7 @@ pub(super) fn medley_songs(items: &[WishlistItem], medley_id: uuid::Uuid) -> Vec
 }
 
 #[component]
-pub(super) fn WishlistMedleyDetail(
+pub(super) fn MedleyDetail(
     id: uuid::Uuid,
     items: RwSignal<Vec<WishlistItem>>,
     member: Member,
@@ -98,8 +94,10 @@ pub(super) fn WishlistMedleyDetail(
             });
         }
     });
+    let (back_href, back_label) = detail_return();
     let disband = Callback::new({
         let navigate = navigate.clone();
+        let return_to = back_href.clone();
         move |_: ()| {
             if pending.get() {
                 return;
@@ -107,7 +105,7 @@ pub(super) fn WishlistMedleyDetail(
             pending.set(true);
             error.set(None);
             let navigate = navigate.clone();
-            let return_to = detail_return().0;
+            let return_to = return_to.clone();
             leptos::task::spawn_local(async move {
                 match wishlist_disband_medley(id).await {
                     Ok(()) => navigate(&return_to, Default::default()),
@@ -117,8 +115,6 @@ pub(super) fn WishlistMedleyDetail(
             });
         }
     });
-
-    let (back_href, back_label) = detail_return();
     view! {
         <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
         <Show when=move || error.get().is_some()>
@@ -189,14 +185,14 @@ pub(super) fn WishlistMedleyDetail(
                         editing=editing_songs
                     />
                 </Show>
-                <WishlistDiscussionPanel initial=discussion_initial.clone()/>
+                <DiscussionPanel initial=discussion_initial.clone()/>
             </div>
             <aside class="wishlist-issue-sidebar">
                 <Show when=move || !in_program>
                     <MedleyCategoryField items medley_id=id pending/>
                 </Show>
                 <MedleyLabelsPanel items medley_id=id pending/>
-                <WishlistPdfPanel />
+                <PdfPanel />
                 <Show when=move || !in_program>
                     <MoveToProgramButton
                         name=Signal::derive(move || medley_name.get())
@@ -239,28 +235,4 @@ pub(super) fn WishlistMedleyDetail(
             />
         </Show>
     }
-}
-
-pub(super) fn medley_error_message(message: impl ToString) -> String {
-    let message = message.to_string();
-    if message.contains("A medley with this name already exists") {
-        tr!("wishlist-duplicate-medley")
-    } else {
-        message
-    }
-}
-
-pub(super) fn medley_name_taken(
-    items: &[WishlistItem],
-    name: &str,
-    except_id: Option<uuid::Uuid>,
-) -> bool {
-    let name = name.trim();
-    items.iter().any(|item| {
-        item.medley_id != except_id
-            && item
-                .medley_name
-                .as_deref()
-                .is_some_and(|existing| existing.trim().eq_ignore_ascii_case(name))
-    })
 }

@@ -7,7 +7,7 @@ use leptos::prelude::*;
 use leptos_fluent::tr;
 
 #[component]
-pub(super) fn WishlistLabelsPanel(
+pub(super) fn LabelsPanel(
     selected_ids: RwSignal<Vec<uuid::Uuid>>,
     pending: RwSignal<bool>,
     save_pending: RwSignal<bool>,

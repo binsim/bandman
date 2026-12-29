@@ -54,7 +54,7 @@ pub(super) async fn plan_add_special(
 }
 
 #[server(PlanDisposeItem, "/api")]
-pub async fn plan_dispose_item(
+pub(super) async fn plan_dispose_item(
     item_id: uuid::Uuid,
     delete_song: bool,
 ) -> Result<(), ServerFnError> {
@@ -69,11 +69,11 @@ pub async fn plan_dispose_item(
 pub(super) async fn plan_move_entry(
     entry_id: uuid::Uuid,
     section: PlanSection,
-    index: i32,
+    #[server(default)] before_id: Option<uuid::Uuid>,
 ) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
-    plan::move_entry(&pool, entry_id, section, index)
+    plan::move_entry(&pool, entry_id, section, before_id)
         .await
         .map_err(server_error)
 }

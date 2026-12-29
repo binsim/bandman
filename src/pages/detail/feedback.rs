@@ -1,21 +1,11 @@
-use super::detail_chrome::member_initial;
+use super::chrome::member_initial;
 use crate::{
     components::option_picker::{OptionPicker, SelectOption},
     models::{Member, WishlistCategory, WishlistFeedback, WishlistItem},
+    pages::wishlist::grouping::category_label,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
-
-pub fn category_label(category: WishlistCategory) -> String {
-    match category {
-        WishlistCategory::Song => tr!("wishlist-category-song"),
-        WishlistCategory::Medley => tr!("wishlist-category-medley"),
-        WishlistCategory::Try => tr!("wishlist-category-try"),
-        WishlistCategory::Unplayable => tr!("wishlist-category-unplayable"),
-        WishlistCategory::OtherOrdering => tr!("wishlist-category-other-ordering"),
-        WishlistCategory::NotFitMedley => tr!("wishlist-category-not-fit-medley"),
-    }
-}
 
 fn feedback_options(is_medley: bool, has_own_feedback: bool) -> Vec<SelectOption> {
     let mut options = Vec::new();
@@ -45,7 +35,7 @@ fn feedback_options(is_medley: bool, has_own_feedback: bool) -> Vec<SelectOption
 }
 
 #[component]
-pub fn WishlistFeedbackControl(
+pub(super) fn FeedbackControl(
     item: RwSignal<WishlistItem>,
     current_member: Member,
     on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
@@ -73,7 +63,12 @@ pub fn WishlistFeedbackControl(
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            match super::api::wishlist_set_feedback(item.get_untracked().id, category).await {
+            match crate::pages::wishlist::api::wishlist_set_feedback(
+                item.get_untracked().id,
+                category,
+            )
+            .await
+            {
                 Ok(feedback) => {
                     item.update(|item| {
                         item.feedback
@@ -97,7 +92,7 @@ pub fn WishlistFeedbackControl(
 
     view! {
         <div class="wishlist-feedback-inline" data-testid="wishlist-feedback-popup">
-            <WishlistReviewList
+            <ReviewList
                 item
                 member_id
                 member_name=member_name.get_value()
@@ -113,7 +108,7 @@ pub fn WishlistFeedbackControl(
 }
 
 #[component]
-fn WishlistReviewList(
+fn ReviewList(
     item: RwSignal<WishlistItem>,
     member_id: uuid::Uuid,
     member_name: String,
@@ -145,7 +140,7 @@ fn WishlistReviewList(
                     each=move || other_reviews.get()
                     key=|feedback| feedback.member_id
                     children=move |feedback| {
-                        view! { <WishlistReviewItem feedback/> }
+                        view! { <ReviewItem feedback/> }
                     }
                 />
             </Show>
@@ -188,7 +183,7 @@ fn WishlistReviewList(
                         each=move || other_reviews.get()
                         key=|feedback| feedback.member_id
                         children=move |feedback| {
-                            view! { <WishlistReviewItem feedback/> }
+                            view! { <ReviewItem feedback/> }
                         }
                     />
                 </ul>
@@ -201,7 +196,7 @@ fn WishlistReviewList(
 }
 
 #[component]
-fn WishlistReviewItem(feedback: WishlistFeedback) -> impl IntoView {
+fn ReviewItem(feedback: WishlistFeedback) -> impl IntoView {
     let initial = member_initial(&feedback.member_name);
     let label = category_label(feedback.category);
     view! {
