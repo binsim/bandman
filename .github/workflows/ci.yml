@@ -79,7 +79,7 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Run tests
-        run: cargo test --locked --features ssr --no-default-features
+        run: cargo test --locked --lib --features ssr --no-default-features
 
   e2e:
     name: End-to-end tests
@@ -155,7 +155,7 @@ jobs:
 
       - name: Cache Playwright browsers
         id: playwright-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
           # WebKit builds are specific to the Ubuntu version.

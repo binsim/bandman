@@ -1,6 +1,4 @@
-use super::chrome::{
-    ConfirmDeleteDialog, DiscussionPanel, MoveToProgramButton, PdfPanel, member_initial,
-};
+use super::chrome::{DiscussionPanel, MoveToProgramButton, PdfPanel, member_initial};
 use super::medley_editor::MedleySongsEditor;
 use super::medley_parts::{MedleyLabelsPanel, MedleySongEntry, MedleyTitleEditor};
 use super::nav::{detail_return, program_return_path};
@@ -217,22 +215,20 @@ pub(super) fn MedleyDetail(
                 </Show>
             </aside>
         </div>
-        <Show when=move || confirm_disband.get()>
-            <ConfirmDeleteDialog
-                popup_test_id="medley-delete-confirmation"
-                dialog_test_id="medley-delete-confirmation-dialog"
-                title=Signal::derive(move || tr!("wishlist-medley-disband-title").to_string())
-                message=Signal::derive(move || {
-                    tr!("wishlist-medley-disband-confirm", {"name" => medley_name.get()}).to_string()
-                })
-                confirm_label=Signal::derive(move || tr!("wishlist-medley-disband").to_string())
-                confirm_test_id="medley-confirm-delete-button"
-                cancel_test_id="medley-cancel-delete-button"
-                pending=pending.into()
-                error=error.into()
-                on_confirm=disband
-                on_cancel=Callback::new(move |_| confirm_disband.set(false))
-            />
-        </Show>
+        <crate::components::confirm_dialog::ConfirmDeleteDialog
+            open=confirm_disband
+            pending
+            title=Signal::derive(move || tr!("wishlist-medley-disband-title").to_string())
+            message=Signal::derive(move || {
+                tr!("wishlist-medley-disband-confirm", {"name" => medley_name.get()}).to_string()
+            })
+            confirm_label=Signal::derive(move || tr!("wishlist-medley-disband").to_string())
+            error=Signal::derive(move || error.get())
+            on_confirm=disband
+            popup_test_id="medley-delete-confirmation"
+            dialog_test_id="medley-delete-confirmation-dialog"
+            confirm_test_id="medley-confirm-delete-button"
+            cancel_test_id="medley-cancel-delete-button"
+        />
     }
 }

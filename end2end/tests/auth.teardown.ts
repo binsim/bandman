@@ -3,11 +3,11 @@ import {
   ADMIN_FILE,
   ADMIN_PASSWORD,
   ADMIN_USERNAME,
-  MEMBER_USERNAME,
-  PARTICIPANT_USERNAME,
+  PARTICIPANT_FILE,
+  cleanupTestMembers,
 } from "./helpers";
+import { cleanupFinanceTestData } from "./finance/fixtures";
 import { cleanupWishlistTestData } from "./wishlist-fixtures";
-import { UUID } from "node:crypto";
 
 test("remove test users", async ({ browser }) => {
   const context = await browser.newContext();
@@ -22,19 +22,13 @@ test("remove test users", async ({ browser }) => {
 
   await context.storageState({ path: ADMIN_FILE });
   await cleanupWishlistTestData(context.request);
-
-  const repsonseJson = await (
-    await context.request.post("/api/admin_list_members")
-  ).json();
-  await Promise.all(
-    repsonseJson.map((user: { name: string; id: UUID }) => {
-      if (user.name !== PARTICIPANT_USERNAME && user.name !== MEMBER_USERNAME) {
-        return;
-      }
-
-      return context.request.post("/api/admin_delete_member", {
-        form: { member_id: user.id },
-      });
-    }),
-  );
+  await cleanupFinanceTestData(context.request, undefined, { allYears: true });
+  const participant = await browser.newContext({
+    storageState: PARTICIPANT_FILE,
+  });
+  await cleanupFinanceTestData(participant.request, undefined, {
+    allYears: true,
+  });
+  await participant.close();
+  await cleanupTestMembers(context.request);
 });

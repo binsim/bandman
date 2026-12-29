@@ -1,8 +1,8 @@
 use super::api::plan_dispose_item;
 use super::catalog::entry_title;
 use crate::{
+    components::confirm_dialog::ConfirmDeleteDialog,
     models::{PlanEntry, ProgramEntryRef, WishlistItem},
-    pages::detail::ConfirmDeleteDialog,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -11,6 +11,7 @@ use leptos_fluent::tr;
 #[component]
 pub(crate) fn PlanOnlySongDelete(
     item_id: uuid::Uuid,
+    open: RwSignal<bool>,
     name: Signal<String>,
     on_cancel: Callback<()>,
     on_done: Callback<()>,
@@ -19,24 +20,25 @@ pub(crate) fn PlanOnlySongDelete(
     let error = RwSignal::new(Option::<String>::None);
     view! {
         <ConfirmDeleteDialog
-            popup_test_id="plan-song-leave-confirmation"
-            dialog_test_id="plan-song-leave-dialog"
+            open
+            pending
             title=Signal::derive(move || tr!("plan-song-leave-title").to_string())
             message=Signal::derive(move || tr!("plan-song-leave-confirm", {"name" => name.get()}))
             confirm_label=Signal::derive(move || tr!("plan-song-leave-delete").to_string())
             confirm_test_id="plan-song-leave-delete"
             cancel_test_id="plan-song-leave-cancel"
-            pending=pending.into()
-            error=error.into()
+            error=Signal::derive(move || error.get())
             on_confirm=Callback::new(move |_| {
                 dispose_item(item_id, true, pending, error, move || on_done.run(()));
             })
-            on_cancel=on_cancel
             extra_label=Signal::derive(move || tr!("wishlist-move-to-program").to_string())
             extra_test_id="plan-song-leave-program"
             on_extra=Callback::new(move |_| {
                 dispose_item(item_id, false, pending, error, move || on_done.run(()));
             })
+            on_cancel
+            popup_test_id="plan-song-leave-confirmation"
+            dialog_test_id="plan-song-leave-dialog"
         />
     }
 }
@@ -59,10 +61,17 @@ pub(super) fn PlanLeaveHost(
         };
         Some((song_id, entry_title(&entry, &catalog.get())))
     });
+    let open = RwSignal::new(false);
+    Effect::new(move |_| {
+        if leaving.get().is_some() {
+            open.set(true);
+        }
+    });
     view! {
         <Show when=move || song.get().is_some()>
             <PlanOnlySongDelete
                 item_id=song.get().map(|(song_id, _)| song_id).unwrap_or_default()
+                open
                 name=Signal::derive(move || {
                     song.get().map(|(_, title)| title).unwrap_or_default()
                 })

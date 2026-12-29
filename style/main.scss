@@ -3,6 +3,7 @@
 @use "base/layout";
 
 @use "pages/admin";
+@use "pages/finance";
 @use "pages/login";
 @use "pages/plan";
 @use "pages/program";
@@ -111,7 +112,8 @@ body:has(.wishlist-page) > main {
 }
 
 button,
-a.btn {
+a.btn,
+label.btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -131,7 +133,8 @@ a.btn {
     opacity var(--transition);
   height: fit-content;
 
-  &:disabled {
+  &:disabled,
+  &:has(:disabled) {
     opacity: 0.55;
     cursor: not-allowed;
   }

@@ -7,6 +7,7 @@ Browser tests for critical server-rendered and hydrated flows.
 - Server-rendered home page and member login
 - Theme and language controls
 - Admin access, member validation and CRUD, last-admin protections, sorting, and delete confirmation
+- Finance access, GbR expenses, gigs, planned fees, member shares, payouts, carry-over, partial repayments, and private expenses
 - Wishlist flows for member, participant, and admin roles
 - Song and medley detail pages, including editing, labels, feedback, and medley membership
 - Program rounds, moving songs from the wishlist, phone placement buttons, and detail links
@@ -53,7 +54,8 @@ npm run test:failed
 
 1. Prefer `data-testid` hooks over brittle CSS/text-only selectors when possible.
 2. Use `gotoHydrated()` and `reloadHydrated()` from `tests/helpers.ts`.
-3. Use the UI only for the behavior under test. Create and delete supporting songs through the API helpers in `tests/wishlist-fixtures.ts`.
+3. Use the UI only for the behavior under test. Create and delete supporting songs through the API helpers in `tests/wishlist-fixtures.ts`, and supporting finance entries through `tests/finance/fixtures.ts`.
 4. Tag layout, navigation, and viewport checks with `@mobile`. The mobile project runs only those tests.
 5. Keep wishlist data unique per role and test run (`testRunId`) so tests can run in parallel. All workers share one run ID.
 6. Admin tests that change the member list use the `admin-members` lock.
+7. GbR payout and carry-over tests share one ledger, so they use the `finance-books` lock. Access, form, expense, and unpaid gig tests can run in parallel and clean up by id.

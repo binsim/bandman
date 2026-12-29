@@ -1,0 +1,750 @@
+@use "../shared/tokens";
+
+.finance-page,
+.finance-detail {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+
+  h1 {
+    margin: 0;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 1.1rem;
+  }
+}
+
+.finance-detail {
+  width: min(100%, 42rem);
+}
+
+.finance-expense-detail {
+  width: 100%;
+}
+
+.finance-expense-detail .finance-expense-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 42rem) minmax(14rem, 1fr);
+  align-items: start;
+  gap: var(--space-8);
+}
+
+.finance-expense-main,
+.finance-expense-detail .finance-edit-identity {
+  width: min(100%, 42rem);
+}
+
+.finance-expense-main,
+.finance-expense-sidebar {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.finance-gig-detail {
+  width: min(100%, 58rem);
+  gap: var(--space-3);
+}
+
+.finance-statement {
+  display: grid;
+  gap: var(--space-4);
+
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+
+  header strong {
+    font-variant-numeric: tabular-nums lining-nums;
+    font-size: 1.05rem;
+  }
+}
+
+.finance-gig-members > header,
+.finance-gig-detail .finance-section-head {
+  flex-direction: row;
+  align-items: baseline;
+}
+
+.finance-detail .finance-form {
+  gap: var(--space-3);
+}
+
+.finance-detail .finance-statement {
+  gap: var(--space-3);
+}
+
+.finance-gig-detail .finance-costs,
+.finance-gig-detail .finance-repayments {
+  gap: var(--space-2);
+}
+
+.finance-gig-detail .finance-costs h2 {
+  font-size: 1rem;
+}
+
+.finance-detail-header.finance-edit-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+}
+
+.finance-edit-identity .finance-field:first-child {
+  min-width: 0;
+}
+
+.finance-form .field {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.finance-form .field-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.finance-form-fields {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.finance-detail .finance-form .finance-edit-title {
+  width: 100%;
+  min-width: 0;
+}
+
+.finance-detail .finance-form .finance-edit-date {
+  width: auto;
+  min-width: 10.5rem;
+  height: 2.5rem;
+  min-height: 2.5rem;
+  max-height: 2.5rem;
+  padding-block: 0.35rem;
+  line-height: 1.2;
+  appearance: none;
+}
+
+.finance-detail .finance-form .finance-edit-date::-webkit-datetime-edit,
+.finance-detail .finance-form .finance-edit-date::-webkit-datetime-edit-fields-wrapper {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0;
+}
+
+.finance-detail .finance-form .finance-edit-date::-webkit-date-and-time-value {
+  min-height: 0;
+  margin: 0;
+  line-height: inherit;
+  text-align: left;
+}
+
+.finance-detail .finance-form .finance-edit-date::-webkit-calendar-picker-indicator {
+  margin: 0;
+  padding: 0;
+}
+
+.finance-field {
+  display: grid;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.finance-field .form-error {
+  min-width: 0;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.finance-field.is-invalid .input,
+.finance-field.is-invalid .select {
+  border-color: var(--color-danger);
+  background: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface-raised));
+}
+
+.finance-edit-fee {
+  align-items: center;
+}
+
+.finance-repayment-row .finance-field {
+  width: 7rem;
+  max-width: 100%;
+
+  .field-label {
+    justify-self: end;
+  }
+
+  &.is-invalid {
+    width: 16rem;
+  }
+}
+
+.finance-edit-amount .input,
+.finance-repayment-row .finance-field .input {
+  justify-self: end;
+}
+
+.finance-edit-amount,
+.finance-edit-paid-by {
+  display: grid;
+  align-items: start;
+  gap: var(--space-3);
+}
+
+.finance-edit-amount {
+  grid-template-columns: minmax(0, 1fr) auto;
+
+  .input {
+    width: 8rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+}
+
+.finance-edit-paid-by {
+  grid-template-columns: minmax(0, 1fr) minmax(10rem, 14rem);
+}
+
+.finance-receipt-panel {
+  a {
+    color: inherit;
+    overflow-wrap: anywhere;
+  }
+
+  label.btn {
+    width: fit-content;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+}
+
+.finance-add-button {
+  min-width: 2.25rem;
+  padding-inline: 0.55rem;
+
+  svg {
+    width: 1rem;
+    height: 1rem;
+  }
+}
+
+.finance-detail-actions .wishlist-icon-button.is-danger {
+  color: var(--color-danger);
+}
+
+.finance-person-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.finance-person {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+
+  > header {
+    margin-bottom: 0;
+  }
+}
+
+.finance-statement-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-size: 0.95rem;
+
+  td {
+    padding: 0.4rem 0;
+    vertical-align: baseline;
+    text-align: left;
+    font-weight: 400;
+  }
+
+  .finance-amount {
+    width: 7.5rem;
+    padding-left: var(--space-3);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  tbody td:first-child {
+    min-width: 0;
+  }
+
+  tbody tr + tr td {
+    border-top: 1px solid var(--color-border);
+  }
+
+  .finance-statement-total td {
+    font-weight: 600;
+  }
+
+  .finance-statement-total .finance-amount {
+    border-top: 1px solid var(--color-border);
+    border-bottom: 3px double var(--color-border);
+  }
+
+  .finance-statement-paid td {
+    vertical-align: middle;
+  }
+
+  .finance-statement-paid label {
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .finance-statement-paid .input {
+    width: 7rem;
+    height: 2.1rem;
+    padding: 0.25rem 0.5rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+}
+
+.finance-payout-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+}
+
+.finance-statement-party,
+.finance-statement-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  row-gap: 0.1rem;
+  min-width: 0;
+}
+
+.finance-statement-link {
+  color: inherit;
+  text-decoration: none;
+
+  &:hover strong,
+  &:focus-visible strong {
+    color: var(--color-accent);
+  }
+}
+
+.finance-gig-split,
+.finance-gig-gbr {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+}
+
+.finance-header,
+.finance-detail-header,
+.finance-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.finance-detail-header {
+  align-items: start;
+}
+
+.finance-detail-header > div:first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.finance-detail-actions {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+}
+
+.finance-header-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.finance-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.finance-year .select {
+  width: auto;
+  min-width: 5.5rem;
+  height: 2.25rem;
+  padding: 0.25rem 0.65rem;
+  font-size: 0.95rem;
+}
+
+.finance-summary {
+  display: grid;
+  gap: var(--space-4);
+
+  p {
+    margin: 0;
+  }
+
+  .muted {
+    font-size: 0.875rem;
+  }
+}
+
+.finance-summary-main {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.finance-result {
+  font-size: 1.75rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+
+  &.is-positive {
+    color: var(--color-success);
+  }
+
+  &.is-negative {
+    color: var(--color-danger);
+  }
+}
+
+.finance-summary-breakdown {
+  display: grid;
+  gap: var(--space-2);
+
+  p {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  strong {
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+}
+
+.finance-income {
+  color: var(--color-success);
+}
+
+.finance-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.finance-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  padding-top: var(--space-1);
+
+  .finance-field,
+  .form-error {
+    margin: 0 auto 0 0;
+  }
+}
+
+.finance-form .form-error {
+  margin: 0;
+}
+
+.finance-lists {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.finance-list {
+  display: grid;
+  padding: 0;
+  overflow: hidden;
+
+  header {
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  > .wishlist-empty {
+    margin: 0;
+    padding: var(--space-4);
+  }
+}
+
+.finance-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  color: inherit;
+  font-size: 0.95rem;
+  text-decoration: none;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--color-accent-soft);
+  }
+
+  strong {
+    font-weight: 600;
+  }
+
+  .muted {
+    font-size: 0.875rem;
+  }
+}
+
+.finance-row:last-child {
+  border-bottom: 0;
+}
+
+.finance-row > span:first-child,
+.finance-amounts {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.finance-amounts {
+  justify-items: end;
+  text-align: right;
+}
+
+.finance-row-note {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.finance-hint {
+  color: var(--color-warning);
+  font-size: 0.875rem;
+}
+
+.finance-form,
+.finance-costs,
+.finance-repayments {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.finance-form .finance-share-option {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.95rem;
+
+  input {
+    width: 1.15rem;
+    height: 1.15rem;
+    margin-top: 0.15rem;
+    accent-color: var(--color-accent);
+  }
+
+  span {
+    display: grid;
+    gap: 0.15rem;
+  }
+
+  strong {
+    font-weight: 600;
+  }
+
+  .muted {
+    font-size: 0.875rem;
+  }
+}
+
+.finance-cost-head {
+  display: none;
+}
+
+.finance-cost-row {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+
+.finance-cost-row > .finance-field:first-child {
+  grid-column: 1 / -1;
+}
+
+.finance-cost-row .select {
+  min-width: 0;
+}
+
+.wishlist-icon-button.finance-cost-remove {
+  justify-self: end;
+  align-self: center;
+  color: var(--color-danger);
+}
+
+.finance-repayment-row > span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.finance-repayment-row .input {
+  width: 7rem;
+}
+
+.finance-repayment-row {
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  margin: 0;
+}
+
+.finance-settled {
+  margin: 0;
+  color: var(--color-success);
+  font-size: 0.875rem;
+}
+
+.finance-detail-header p {
+  margin: 0;
+}
+
+@media (min-width: 700px) {
+  .finance-gig-split.has-members {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .finance-summary-main:has(.finance-summary-breakdown) {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
+    align-items: end;
+  }
+
+  .finance-lists {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .finance-cost-head,
+  .finance-cost-row {
+    grid-template-columns: minmax(0, 1.4fr) minmax(6.5rem, 0.7fr) minmax(8rem, 0.9fr) auto;
+    align-items: start;
+  }
+
+  .finance-cost-head {
+    display: grid;
+    gap: var(--space-2);
+    color: var(--color-text);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .finance-cost-row {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .finance-cost-row > .finance-field:first-child {
+    grid-column: auto;
+  }
+
+  .finance-cost-row .field-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .finance-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .finance-header-title {
+    justify-content: space-between;
+  }
+
+  .finance-tabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .finance-tabs .wishlist-filter-button {
+    flex: 1;
+  }
+
+  .finance-list header {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .finance-expense-detail .finance-expense-layout {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+  }
+
+  .finance-edit-amount,
+  .finance-repayment-row,
+  .finance-edit-paid-by {
+    grid-template-columns: 1fr;
+  }
+
+  .finance-repayment-row .finance-field,
+  .finance-edit-amount .input,
+  .finance-repayment-row .finance-field .input {
+    width: 100%;
+  }
+
+  .finance-edit-fee {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .finance-edit-fee .input {
+    width: 8rem;
+    justify-self: end;
+  }
+
+  .finance-repayment-row .finance-field .field-label {
+    justify-self: start;
+  }
+
+  .finance-detail .finance-form .finance-edit-date {
+    width: max-content;
+    min-width: 0;
+    max-width: 100%;
+    padding-inline: 0.65rem;
+  }
+}

@@ -1,4 +1,3 @@
-use crate::components::layout::PopupModal;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -66,132 +65,25 @@ pub(super) fn MoveToProgramButton(
                 {move || tr!("wishlist-move-to-program")}
             </button>
         </section>
-        <Show when=move || confirming.get()>
-            <ConfirmDeleteDialog
-                popup_test_id="wishlist-move-to-program-confirmation"
-                dialog_test_id="wishlist-move-to-program-dialog"
-                title=Signal::derive(move || tr!("wishlist-move-to-program-title").to_string())
-                message=Signal::derive(move || {
-                    if is_medley {
-                        tr!("wishlist-move-medley-to-program-confirm", {"name" => name.get()})
-                    } else {
-                        tr!("wishlist-move-to-program-confirm", {"name" => name.get()})
-                    }
-                    .to_string()
-                })
-                confirm_label=Signal::derive(move || tr!("wishlist-move-to-program").to_string())
-                confirm_test_id="wishlist-confirm-move-to-program"
-                cancel_test_id="wishlist-cancel-move-to-program"
-                pending=pending.into()
-                error=error.into()
-                on_confirm=on_confirm
-                on_cancel=Callback::new(move |_| confirming.set(false))
-            />
-        </Show>
+        <crate::components::confirm_dialog::ConfirmDeleteDialog
+            open=confirming
+            pending
+            title=Signal::derive(move || tr!("wishlist-move-to-program-title").to_string())
+            message=Signal::derive(move || {
+                if is_medley {
+                    tr!("wishlist-move-medley-to-program-confirm", {"name" => name.get()})
+                } else {
+                    tr!("wishlist-move-to-program-confirm", {"name" => name.get()})
+                }
+                .to_string()
+            })
+            confirm_label=Signal::derive(move || tr!("wishlist-move-to-program").to_string())
+            confirm_test_id="wishlist-confirm-move-to-program"
+            cancel_test_id="wishlist-cancel-move-to-program"
+            error=Signal::derive(move || error.get())
+            on_confirm
+            popup_test_id="wishlist-move-to-program-confirmation"
+            dialog_test_id="wishlist-move-to-program-dialog"
+        />
     }
 }
-
-#[component]
-pub(crate) fn ConfirmDeleteDialog(
-    popup_test_id: &'static str,
-    dialog_test_id: &'static str,
-    title: Signal<String>,
-    message: Signal<String>,
-    confirm_label: Signal<String>,
-    confirm_test_id: &'static str,
-    cancel_test_id: &'static str,
-    pending: Signal<bool>,
-    error: Signal<Option<String>>,
-    on_confirm: Callback<()>,
-    on_cancel: Callback<()>,
-    #[prop(optional)] extra_label: Option<Signal<String>>,
-    #[prop(optional)] extra_test_id: Option<&'static str>,
-    #[prop(optional)] on_extra: Option<Callback<()>>,
-) -> impl IntoView {
-    let dialog_ref = NodeRef::<leptos::html::Section>::new();
-    Effect::new(move |_| {
-        if let Some(dialog) = dialog_ref.get() {
-            focus_dialog(&dialog);
-        }
-    });
-    crate::components::dismissible::listen_dismiss(
-        Signal::derive(|| true),
-        dialog_ref,
-        Callback::new(|_| {}),
-        on_cancel,
-        None,
-        pending,
-    );
-    view! {
-        <PopupModal data_testid=popup_test_id>
-            <div class="admin-delete-backdrop" data-testid=dialog_test_id>
-                <section
-                    class="admin-delete-dialog"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-label=move || title.get()
-                    node_ref=dialog_ref
-                    on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                        if event.key() == "Escape" && !pending.get() {
-                            on_cancel.run(());
-                        }
-                    }
-                >
-                    <div class="admin-delete-dialog-content">
-                        <h2>{move || title.get()}</h2>
-                        <p>{move || message.get()}</p>
-                        <Show when=move || error.get().is_some()>
-                            <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-                        </Show>
-                        <div class="admin-delete-dialog-actions">
-                            <button
-                                class="btn btn-ghost btn-danger btn-sm"
-                                type="button"
-                                data-testid=confirm_test_id
-                                on:click=move |_| on_confirm.run(())
-                                disabled=move || pending.get()
-                            >
-                                {move || confirm_label.get()}
-                            </button>
-                            {extra_label.zip(extra_test_id).zip(on_extra).map(|((label, test_id), on_extra)| {
-                                view! {
-                                    <button
-                                        class="btn btn-primary btn-sm"
-                                        type="button"
-                                        data-testid=test_id
-                                        on:click=move |_| on_extra.run(())
-                                        disabled=move || pending.get()
-                                    >
-                                        {move || label.get()}
-                                    </button>
-                                }
-                            })}
-                            <button
-                                class="btn btn-ghost btn-sm"
-                                type="button"
-                                data-testid=cancel_test_id
-                                on:click=move |_| on_cancel.run(())
-                                disabled=move || pending.get()
-                            >
-                                {move || tr!("admin-cancel")}
-                            </button>
-                        </div>
-                    </div>
-                </section>
-            </div>
-        </PopupModal>
-    }
-}
-
-#[cfg(feature = "hydrate")]
-fn focus_dialog(dialog: &web_sys::HtmlElement) {
-    use wasm_bindgen::JsCast;
-    if let Ok(Some(button)) = dialog.query_selector("button")
-        && let Ok(button) = button.dyn_into::<web_sys::HtmlElement>()
-    {
-        let _ = button.focus();
-    }
-}
-
-#[cfg(not(feature = "hydrate"))]
-fn focus_dialog<T>(_dialog: &T) {}

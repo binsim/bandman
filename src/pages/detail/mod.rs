@@ -14,5 +14,4 @@ mod song_information;
 mod song_save;
 mod song_title;
 
-pub(crate) use chrome::ConfirmDeleteDialog;
 pub use page::{MedleyDetailPage, SongDetailPage};

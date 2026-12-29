@@ -243,21 +243,18 @@ pub(super) fn PlanEntryCard(
                 </Show>
             </div>
         </article>
-        <Show when=move || confirming.get()>
-            <crate::pages::detail::ConfirmDeleteDialog
-                popup_test_id="plan-finish-confirmation"
-                dialog_test_id="plan-finish-dialog"
-                title=Signal::derive(move || tr!("plan-finish-title").to_string())
-                message=Signal::derive(move || tr!("plan-finish-confirm").to_string())
-                confirm_label=Signal::derive(move || tr!("plan-entry-finish").to_string())
-                confirm_test_id="plan-confirm-finish"
-                cancel_test_id="plan-cancel-finish"
-                pending=pending.into()
-                error=Signal::derive(|| None)
-                on_confirm=Callback::new(move |_| finish())
-                on_cancel=Callback::new(move |_| confirming.set(false))
-            />
-        </Show>
+        <crate::components::confirm_dialog::ConfirmDeleteDialog
+            open=confirming
+            pending
+            title=Signal::derive(move || tr!("plan-finish-title").to_string())
+            message=Signal::derive(move || tr!("plan-finish-confirm").to_string())
+            confirm_label=Signal::derive(move || tr!("plan-entry-finish").to_string())
+            confirm_test_id="plan-confirm-finish"
+            cancel_test_id="plan-cancel-finish"
+            on_confirm=Callback::new(move |_| finish())
+            popup_test_id="plan-finish-confirmation"
+            dialog_test_id="plan-finish-dialog"
+        />
     }
 }
 

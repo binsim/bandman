@@ -1,12 +1,11 @@
-use super::chrome::{
-    ConfirmDeleteDialog, DiscussionPanel, MoveToProgramButton, PdfPanel, member_initial,
-};
+use super::chrome::{DiscussionPanel, MoveToProgramButton, PdfPanel, member_initial};
 use super::feedback::FeedbackControl;
 use super::labels::LabelsPanel;
 use super::nav::{detail_query, detail_return, program_return_path};
 use super::song_category::SongCategoryField;
 use super::song_information::SongInformationPanel;
 use super::song_title::SongTitleEditor;
+use crate::components::confirm_dialog::ConfirmDeleteDialog;
 use crate::models::{Member, MemberRole, WishlistFeedback, WishlistItem};
 use crate::pages::wishlist::{
     api::{wishlist_create_medley, wishlist_move_to_program},
@@ -179,10 +178,12 @@ pub(super) fn SongDetail(
         delete_error.set(None);
         leptos::task::spawn_local(async move {
             match wishlist_delete(id).await {
-                Ok(()) => on_deleted.run(id),
+                Ok(()) => {
+                    on_deleted.run(id);
+                    confirm_delete.set(false);
+                }
                 Err(message) => delete_error.set(Some(message.to_string())),
             }
-            confirm_delete.set(false);
             delete_pending.set(false);
         });
     });
@@ -317,45 +318,44 @@ pub(super) fn SongDetail(
                 </Show>
             </aside>
         </div>
-        <Show when=move || confirm_delete.get()>
-            {move || {
-                if item.get().plan_only {
-                    view! {
-                        <crate::pages::plan::PlanOnlySongDelete
-                            item_id=id
-                            name=Signal::derive(move || item.get().title)
-                            on_cancel=Callback::new(move |_| confirm_delete.set(false))
-                            on_done=Callback::new(move |_| on_deleted.run(id))
-                        />
-                    }
-                    .into_any()
-                } else {
-                    view! {
-                        <ConfirmDeleteDialog
-                            popup_test_id="edit-song-form"
-                            dialog_test_id="delete-confirmation-popup"
-                            title=Signal::derive(move || tr!("wishlist-delete-title").to_string())
-                            message=Signal::derive(move || {
-                                tr!("wishlist-confirm-delete", {"name" => item.get().title}).to_string()
-                            })
-                            confirm_label=Signal::derive(move || {
-                                if delete_pending.get() {
-                                    tr!("wishlist-deleting").to_string()
-                                } else {
-                                    tr!("wishlist-delete").to_string()
-                                }
-                            })
-                            confirm_test_id="wishlist-confirm-delete"
-                            cancel_test_id="wishlist-cancel-delete"
-                            pending=delete_pending.into()
-                            error=delete_error.into()
-                            on_confirm=delete_song
-                            on_cancel=Callback::new(move |_| confirm_delete.set(false))
-                        />
-                    }
-                    .into_any()
+        {move || {
+            if item.get().plan_only {
+                view! {
+                    <crate::pages::plan::PlanOnlySongDelete
+                        item_id=id
+                        open=confirm_delete
+                        name=Signal::derive(move || item.get().title)
+                        on_cancel=Callback::new(move |_| confirm_delete.set(false))
+                        on_done=Callback::new(move |_| on_deleted.run(id))
+                    />
                 }
-            }}
-        </Show>
+                .into_any()
+            } else {
+                view! {
+                    <ConfirmDeleteDialog
+                        open=confirm_delete
+                        pending=delete_pending
+                        title=Signal::derive(move || tr!("wishlist-delete-title").to_string())
+                        message=Signal::derive(move || {
+                            tr!("wishlist-confirm-delete", {"name" => item.get().title}).to_string()
+                        })
+                        confirm_label=Signal::derive(move || {
+                            if delete_pending.get() {
+                                tr!("wishlist-deleting").to_string()
+                            } else {
+                                tr!("wishlist-delete").to_string()
+                            }
+                        })
+                        error=Signal::derive(move || delete_error.get())
+                        on_confirm=delete_song
+                        popup_test_id="edit-song-form"
+                        dialog_test_id="delete-confirmation-popup"
+                        confirm_test_id="wishlist-confirm-delete"
+                        cancel_test_id="wishlist-cancel-delete"
+                    />
+                }
+                .into_any()
+            }
+        }}
     }
 }

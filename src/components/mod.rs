@@ -1,3 +1,4 @@
+pub mod confirm_dialog;
 pub mod dismissible;
 pub mod icons;
 pub mod inline_edit;

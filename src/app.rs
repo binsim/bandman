@@ -4,7 +4,11 @@ use crate::pages::{
     account::ChangePasswordPage,
     admin::AdminPage,
     detail::{MedleyDetailPage, SongDetailPage},
-    finance::FinancePage,
+    finance::{
+        FinanceExpenseDetailPage, FinanceExpenseEditPage, FinanceExpenseNewPage,
+        FinanceGigDetailPage, FinanceGigEditPage, FinanceGigNewPage, FinancePage,
+        FinancePrivateDetailPage, FinancePrivateEditPage, FinancePrivateNewPage,
+    },
     login::LoginPage,
     plan::PlanPage,
     program::ProgramPage,
@@ -98,6 +102,15 @@ pub fn App() -> impl IntoView {
                             <Route path=(StaticSegment("wishlist"), StaticSegment("medley"), ParamSegment("id")) view=LegacyDetailRedirect/>
                             <Route path=StaticSegment("plan") view=PlanPage/>
                             <Route path=StaticSegment("finance") view=FinancePage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("gig"), StaticSegment("new")) view=FinanceGigNewPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("gig"), ParamSegment("id"), StaticSegment("edit")) view=FinanceGigEditPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("gig"), ParamSegment("id")) view=FinanceGigDetailPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("expense"), StaticSegment("new")) view=FinanceExpenseNewPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("expense"), ParamSegment("id"), StaticSegment("edit")) view=FinanceExpenseEditPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("expense"), ParamSegment("id")) view=FinanceExpenseDetailPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("private"), StaticSegment("new")) view=FinancePrivateNewPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("private"), ParamSegment("id"), StaticSegment("edit")) view=FinancePrivateEditPage/>
+                            <Route path=(StaticSegment("finance"), StaticSegment("private"), ParamSegment("id")) view=FinancePrivateDetailPage/>
                             <Route path=StaticSegment("admin") view=AdminPage/>
                         </Routes>
                     </AppShell>
