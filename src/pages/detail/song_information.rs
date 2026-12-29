@@ -6,7 +6,7 @@ use crate::{
         inline_edit::{EditableField, focus_first_field, focus_left_editor},
     },
     models::{WISHLIST_MUSICAL_KEYS, WishlistItem},
-    pages::wishlist::modify_song::wishlist_update_song_information,
+    pages::wishlist::api::wishlist_update_song_information,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;

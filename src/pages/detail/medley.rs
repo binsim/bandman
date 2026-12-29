@@ -6,7 +6,7 @@ use super::song_category::MedleyCategoryField;
 use crate::pages::wishlist::api::{wishlist_disband_medley, wishlist_move_medley_to_program};
 use crate::{
     components::icons::EditIconButton,
-    models::{Member, MemberRole, WishlistFeedback, WishlistItem},
+    models::{Member, MemberRole, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -55,22 +55,10 @@ pub(super) fn MedleyDetail(
     let editing_songs = RwSignal::new(false);
     let confirm_disband = RwSignal::new(false);
     let navigate = use_navigate();
+    let (back_href, back_label) = detail_return();
+    let program_return = program_return_path();
     let member_store = StoredValue::new(member.clone());
     let discussion_initial = member_initial(&member.name);
-    let feedback_member_id = member.id;
-    let on_feedback_changed = Callback::new(
-        move |(item_id, feedback): (uuid::Uuid, Option<WishlistFeedback>)| {
-            items.update(|items| {
-                if let Some(item) = items.iter_mut().find(|item| item.id == item_id) {
-                    item.feedback
-                        .retain(|entry| entry.member_id != feedback_member_id);
-                    if let Some(feedback) = feedback {
-                        item.feedback.push(feedback);
-                    }
-                }
-            });
-        },
-    );
     let move_pending = RwSignal::new(false);
     let move_error = RwSignal::new(Option::<String>::None);
     let move_to_program = Callback::new({
@@ -82,20 +70,17 @@ pub(super) fn MedleyDetail(
             move_pending.set(true);
             move_error.set(None);
             let navigate = navigate.clone();
-            let return_to = program_return_path();
             leptos::task::spawn_local(async move {
                 match wishlist_move_medley_to_program(id).await {
-                    Ok(()) => navigate(&return_to, Default::default()),
+                    Ok(()) => navigate(program_return, Default::default()),
                     Err(message) => move_error.set(Some(message.to_string())),
                 }
                 move_pending.set(false);
             });
         }
     });
-    let (back_href, back_label) = detail_return();
     let disband = Callback::new({
         let navigate = navigate.clone();
-        let return_to = back_href.clone();
         move |_: ()| {
             if pending.get() {
                 return;
@@ -103,10 +88,9 @@ pub(super) fn MedleyDetail(
             pending.set(true);
             error.set(None);
             let navigate = navigate.clone();
-            let return_to = return_to.clone();
             leptos::task::spawn_local(async move {
                 match wishlist_disband_medley(id).await {
-                    Ok(()) => navigate(&return_to, Default::default()),
+                    Ok(()) => navigate(back_href, Default::default()),
                     Err(message) => error.set(Some(message.to_string())),
                 }
                 pending.set(false);
@@ -164,7 +148,6 @@ pub(super) fn MedleyDetail(
                                                     item
                                                     items
                                                     current_member=member_store.get_value()
-                                                    on_feedback_changed
                                                     in_program
                                                 />
                                             }

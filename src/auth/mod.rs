@@ -95,6 +95,14 @@ pub fn login_href(path: &str) -> String {
     }
 }
 
+pub fn login_href_with_search(pathname: &str, search: &str) -> String {
+    if search.is_empty() {
+        login_href(pathname)
+    } else {
+        login_href(&format!("{pathname}?{search}"))
+    }
+}
+
 fn encode_query(value: &str) -> String {
     let mut encoded = String::new();
     for byte in value.bytes() {
@@ -354,6 +362,10 @@ mod tests {
         assert_eq!(safe_next_path("/login"), None);
         assert_eq!(safe_next_path("/setup/token"), None);
         assert_eq!(login_href("/wishlist"), "/login?next=/wishlist");
+        assert_eq!(
+            login_href_with_search("/song/1", "from=plan"),
+            "/login?next=/song/1%3Ffrom%3Dplan"
+        );
         assert_eq!(login_href("/setup/secret"), "/login");
     }
 }

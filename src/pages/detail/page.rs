@@ -4,7 +4,7 @@ use crate::models::{Member, WishlistData};
 use crate::pages::wishlist::api::wishlist_detail_list;
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::use_params_map;
+use leptos_router::hooks::{use_location, use_params_map};
 
 #[component]
 pub fn SongDetailPage() -> impl IntoView {
@@ -19,6 +19,7 @@ pub fn MedleyDetailPage() -> impl IntoView {
 #[component]
 fn DetailPage(is_medley: bool) -> impl IntoView {
     let member = expect_context::<Resource<Option<Member>>>();
+    let location = use_location();
     let params = use_params_map();
     let item_id = Memo::new(move |_| {
         params.with(|params| {
@@ -50,17 +51,11 @@ fn DetailPage(is_medley: bool) -> impl IntoView {
                     },
                     None => view! {
                         <p>{move || tr!("wishlist-sign-in")}</p>
-                        <a class="btn btn-primary" href={
-                            let location = leptos_router::hooks::use_location();
-                            move || {
-                                let pathname = location.pathname.get();
-                                let search = location.search.get();
-                                if search.is_empty() {
-                                    crate::auth::login_href(&pathname)
-                                } else {
-                                    crate::auth::login_href(&format!("{pathname}?{search}"))
-                                }
-                            }
+                        <a class="btn btn-primary" href=move || {
+                            crate::auth::login_href_with_search(
+                                &location.pathname.get(),
+                                &location.search.get(),
+                            )
                         }>{move || tr!("nav-login")}</a>
                     }.into_any(),
                 }}
@@ -79,14 +74,10 @@ fn DetailLoaded(
     let items = RwSignal::new(data.items);
     provide_context(RwSignal::new(data.metadata));
 
+    let loaded = items.get_untracked();
     let content = if is_medley {
-        if items
-            .get_untracked()
-            .iter()
-            .any(|item| item.medley_id == Some(id))
-        {
-            let in_program = items
-                .get_untracked()
+        if loaded.iter().any(|item| item.medley_id == Some(id)) {
+            let in_program = loaded
                 .iter()
                 .any(|item| item.medley_id == Some(id) && item.program_position.is_some());
             view! { <MedleyDetail id items member in_program/> }.into_any()
@@ -96,7 +87,7 @@ fn DetailLoaded(
             }
             .into_any()
         }
-    } else if let Some(item) = items.get_untracked().into_iter().find(|item| item.id == id) {
+    } else if let Some(item) = loaded.into_iter().find(|item| item.id == id) {
         view! { <SongDetail item items member/> }.into_any()
     } else {
         view! {

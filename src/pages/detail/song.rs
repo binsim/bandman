@@ -6,11 +6,14 @@ use super::song_category::SongCategoryField;
 use super::song_information::SongInformationPanel;
 use super::song_title::SongTitleEditor;
 use crate::components::confirm_dialog::ConfirmDeleteDialog;
-use crate::models::{Member, MemberRole, WishlistFeedback, WishlistItem};
+use crate::models::{Member, MemberRole, WishlistItem};
+use crate::pages::plan::PlanOnlySongDelete;
 use crate::pages::wishlist::{
-    api::{wishlist_create_medley, wishlist_move_to_program},
+    api::{
+        wishlist_create_medley, wishlist_delete, wishlist_move_to_program,
+        wishlist_update_song_labels,
+    },
     medley::{WishlistSongPicker, medley_error_message, medley_name_taken},
-    modify_song::{wishlist_delete, wishlist_update_song_labels},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -55,27 +58,14 @@ pub(super) fn SongDetail(
         });
     });
     let (back_href, back_label) = detail_return();
+    let query = detail_query();
+    let program_return = program_return_path();
     let on_deleted = Callback::new({
         let navigate = navigate.clone();
-        let return_to = back_href.clone();
         move |_: uuid::Uuid| {
-            navigate(&return_to, Default::default());
+            navigate(back_href, Default::default());
         }
     });
-    let feedback_member_id = member.id;
-    let on_feedback_changed = Callback::new(
-        move |(item_id, feedback): (uuid::Uuid, Option<WishlistFeedback>)| {
-            items.update(|items| {
-                if let Some(item) = items.iter_mut().find(|item| item.id == item_id) {
-                    item.feedback
-                        .retain(|entry| entry.member_id != feedback_member_id);
-                    if let Some(feedback) = feedback {
-                        item.feedback.push(feedback);
-                    }
-                }
-            });
-        },
-    );
     let candidates = Memo::new(move |_| {
         items
             .get()
@@ -108,7 +98,6 @@ pub(super) fn SongDetail(
                 .as_ref()
                 .map(|category| category.id);
             let navigate = navigate.clone();
-            let query = detail_query();
             leptos::task::spawn_local(async move {
                 match wishlist_create_medley(ids, name, category_id).await {
                     Ok(medley_id) => {
@@ -161,10 +150,9 @@ pub(super) fn SongDetail(
             move_pending.set(true);
             move_error.set(None);
             let navigate = navigate.clone();
-            let return_to = program_return_path();
             leptos::task::spawn_local(async move {
                 match wishlist_move_to_program(id).await {
-                    Ok(()) => navigate(&return_to, Default::default()),
+                    Ok(()) => navigate(program_return, Default::default()),
                     Err(message) => move_error.set(Some(message.to_string())),
                 }
                 move_pending.set(false);
@@ -278,11 +266,7 @@ pub(super) fn SongDetail(
                         <header>
                             <h2>{move || tr!("wishlist-reviews-title")}</h2>
                         </header>
-                        <FeedbackControl
-                            item
-                            current_member=reviews_member.clone()
-                            on_feedback_changed
-                        />
+                        <FeedbackControl item items current_member=reviews_member.clone()/>
                     </section>
                 </Show>
                 <LabelsPanel
@@ -321,7 +305,7 @@ pub(super) fn SongDetail(
         {move || {
             if item.get().plan_only {
                 view! {
-                    <crate::pages::plan::PlanOnlySongDelete
+                    <PlanOnlySongDelete
                         item_id=id
                         open=confirm_delete
                         name=Signal::derive(move || item.get().title)

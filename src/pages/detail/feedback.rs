@@ -37,8 +37,8 @@ fn feedback_options(is_medley: bool, has_own_feedback: bool) -> Vec<SelectOption
 #[component]
 pub(super) fn FeedbackControl(
     item: RwSignal<WishlistItem>,
+    items: RwSignal<Vec<WishlistItem>>,
     current_member: Member,
-    on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
     #[prop(optional)] expandable: bool,
 ) -> impl IntoView {
     let initial_item = item.get_untracked();
@@ -73,7 +73,7 @@ pub(super) fn FeedbackControl(
                     item.update(|item| {
                         item.feedback
                             .retain(|existing| existing.member_id != member_id);
-                        if let Some(feedback) = feedback.clone() {
+                        if let Some(feedback) = feedback {
                             item.feedback.push(feedback);
                             item.feedback.sort_by(|left, right| {
                                 left.member_name
@@ -82,7 +82,12 @@ pub(super) fn FeedbackControl(
                             });
                         }
                     });
-                    on_feedback_changed.run((item.get_untracked().id, feedback));
+                    let updated = item.get_untracked();
+                    items.update(|items| {
+                        if let Some(entry) = items.iter_mut().find(|entry| entry.id == updated.id) {
+                            entry.feedback = updated.feedback;
+                        }
+                    });
                 }
                 Err(message) => error.set(Some(message.to_string())),
             }

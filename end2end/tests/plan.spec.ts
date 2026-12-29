@@ -5,7 +5,6 @@ import {
   addPlanEntry,
   addPlanSpecial,
   addSpecialWish,
-  cleanupPlanEntries,
   cleanupPlanSongs,
   deleteSongs,
   dragPlanEntry,
@@ -39,6 +38,7 @@ test("songs and special wishes can be planned for rehearsal", async ({
   const specialTitle = `Plan special ${testRunId}`;
   const editedTitle = `Plan special edited ${testRunId}`;
   const song = await createSong(request, { title: songTitle });
+  let specialId = "";
   try {
     await gotoHydrated(page, "/plan");
     await expect(
@@ -63,6 +63,7 @@ test("songs and special wishes can be planned for rehearsal", async ({
       .getByTestId("wishlist-open-details")
       .click();
     await expect(page).toHaveURL(/\/song\/.+\?from=plan/);
+    specialId = new URL(page.url()).pathname.split("/").pop() ?? "";
     await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
     await expect(
       page.getByRole("heading", { name: specialTitle, exact: true }),
@@ -121,7 +122,9 @@ test("songs and special wishes can be planned for rehearsal", async ({
       true,
     );
   } finally {
-    await cleanupPlanEntries(request, [specialTitle, editedTitle]);
+    if (specialId) {
+      await cleanupPlanSongs(request, [specialId]);
+    }
     await deleteSongs(request, [song.id]);
   }
 });

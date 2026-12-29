@@ -40,25 +40,3 @@ export async function openSongDetails(
   await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
   await waitForHydration(page);
 }
-
-export async function moveItemToCategory(
-  page: Page,
-  item: Locator,
-  categoryId: string,
-  categoryName: string,
-): Promise<void> {
-  const isMedley = (await item.getAttribute("data-medley-name")) !== null;
-  if (isMedley) {
-    await item.getByTestId("wishlist-open-medley-details").click();
-    await expect(page).toHaveURL(/\/medley\//);
-  } else {
-    await openSongDetails(page, item);
-  }
-  await page.getByTestId("wishlist-detail-category").click();
-  await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
-  await expect(page.getByTestId("wishlist-detail-category")).toHaveText(
-    categoryName,
-  );
-  await page.getByRole("link", { name: "Back to wishlist" }).click();
-  await expect(page).toHaveURL(/\/wishlist$/);
-}

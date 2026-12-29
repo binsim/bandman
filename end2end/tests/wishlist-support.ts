@@ -278,9 +278,11 @@ export function testWishlistRoles(
   defineTests: (tools: WishlistRoleTools) => void,
 ): void {
   const title =
-    suite === "detail" || suite === "medleys"
-      ? `Detail ${suite}`
-      : `Wishlist ${suite}`;
+    suite === "detail"
+      ? "Detail song"
+      : suite === "medleys"
+        ? "Detail medley"
+        : `Wishlist ${suite}`;
   test.describe(title, () => {
     for (const [role, storageState] of wishlistRoles) {
       test.describe(`${role} user logged in`, () => {
@@ -351,7 +353,9 @@ export function testWishlistRoles(
         test.beforeEach(async ({ page }) => {
           watchCreatedSongs(page, createdResponses);
           await gotoHydrated(page, "/wishlist");
-          Object.assign(fields, readAddSongFields(page));
+          if (suite === "board") {
+            Object.assign(fields, readAddSongFields(page));
+          }
         });
 
         defineTests(tools);

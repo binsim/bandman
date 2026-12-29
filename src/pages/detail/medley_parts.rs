@@ -9,7 +9,7 @@ use crate::{
     components::{
         dismissible::listen_dismiss, icons::EditIconButton, inline_edit::focus_first_field,
     },
-    models::{Member, WishlistFeedback, WishlistItem},
+    models::{Member, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -139,7 +139,6 @@ pub(super) fn MedleySongEntry(
     item: WishlistItem,
     items: RwSignal<Vec<WishlistItem>>,
     current_member: Member,
-    on_feedback_changed: Callback<(uuid::Uuid, Option<WishlistFeedback>)>,
     in_program: bool,
 ) -> impl IntoView {
     let song_id = item.id;
@@ -186,8 +185,8 @@ pub(super) fn MedleySongEntry(
             <Show when=move || !in_program>
                 <FeedbackControl
                     item=song
+                    items
                     current_member=current_member.clone()
-                    on_feedback_changed
                     expandable=true
                 />
             </Show>

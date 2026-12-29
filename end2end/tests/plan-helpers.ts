@@ -175,43 +175,18 @@ export async function startPlanDrag(
   await expect(source).toHaveClass(/is-pointer-dragging/);
 }
 
-type PlanListSong = {
-  id: string;
-  title: string;
-  plan_only: boolean;
-};
-
 export async function cleanupPlanSongs(
   request: APIRequestContext,
   songIds: string[],
 ): Promise<void> {
   for (const id of songIds) {
-    const disposed = await request.post("/api/plan_dispose_item", {
+    await request.post("/api/plan_dispose_item", {
       form: { item_id: id, delete_song: true },
     });
-    if (disposed.ok()) {
-      continue;
-    }
-    await deleteSong(request, id);
+    await request.post("/api/wishlist_delete", {
+      form: { item_id: id },
+    });
   }
-}
-
-export async function cleanupPlanEntries(
-  request: APIRequestContext,
-  titles: string[],
-): Promise<void> {
-  const response = await request.post("/api/plan_list");
-  if (!response.ok()) {
-    throw new Error(
-      `Could not list plan for cleanup: ${await response.text()}`,
-    );
-  }
-  const data = (await response.json()) as { catalog: PlanListSong[] };
-  const titleSet = new Set(titles);
-  const songIds = data.catalog
-    .filter((song) => song.plan_only && titleSet.has(song.title))
-    .map((song) => song.id);
-  await cleanupPlanSongs(request, songIds);
 }
 
 export async function expectProgramHasTitle(

@@ -44,8 +44,6 @@ fn category_at_point(x: i32, y: i32) -> Option<Option<uuid::Uuid>> {
     })
 }
 
-pub(super) use crate::pages::pointer_drag::click_target_is_interactive;
-
 pub(super) fn start_pointer_drag(
     pointer_drag: RwSignal<Option<PointerDragState>>,
     item_id: uuid::Uuid,
@@ -364,7 +362,7 @@ pub(super) fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
                 event.stop_propagation();
-                if !click_target_is_interactive(&event) {
+                if !crate::pages::pointer_drag::click_target_is_interactive(&event) {
                     navigate(&format!("/song/{item_id}"), Default::default());
                 }
             }

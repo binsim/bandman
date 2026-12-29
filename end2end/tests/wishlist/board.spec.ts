@@ -4,11 +4,15 @@ import { testRunId } from "../wishlist-fixtures";
 import {
   chooseFeedback,
   feedbackMemberName,
-  moveItemToCategory,
   openSongDetails,
 } from "../detail/ui";
 import { testWishlistRoles } from "../wishlist-support";
-import { expectInCategory, getSongRow, openAddSongDialog } from "./ui";
+import {
+  expectInCategory,
+  getSongRow,
+  moveItemToCategory,
+  openAddSongDialog,
+} from "./ui";
 
 const duplicateWarning = "wishlist-duplicate-warning";
 

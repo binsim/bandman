@@ -1,8 +1,9 @@
 use super::{
     add_dialog::WishlistAddDialog,
+    api::wishlist_create_with_metadata,
     cards::MedleyCardInner,
     listing::{pointer_drag_transform, start_pointer_drag},
-    modify_song::{WishlistSongFields, wishlist_create_with_metadata},
+    modify_song::WishlistSongFields,
 };
 use crate::models::WishlistItem;
 use leptos::prelude::*;
@@ -265,7 +266,7 @@ pub(super) fn WishlistMedley(
             }
             on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
-                if !super::listing::click_target_is_interactive(&event) {
+                if !crate::pages::pointer_drag::click_target_is_interactive(&event) {
                     navigate(&format!("/medley/{id}"), Default::default());
                 }
             }

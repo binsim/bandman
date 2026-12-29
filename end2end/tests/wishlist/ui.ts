@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { openSongDetails } from "../detail/ui";
 
 export type AddSongFields = {
   titleInput: Locator;
@@ -48,6 +49,28 @@ export async function visibleColumnDropPoint(
       Math.min(box.y + box.height - 16, maxY),
     ),
   };
+}
+
+export async function moveItemToCategory(
+  page: Page,
+  item: Locator,
+  categoryId: string,
+  categoryName: string,
+): Promise<void> {
+  const isMedley = (await item.getAttribute("data-medley-name")) !== null;
+  if (isMedley) {
+    await item.getByTestId("wishlist-open-medley-details").click();
+    await expect(page).toHaveURL(/\/medley\//);
+  } else {
+    await openSongDetails(page, item);
+  }
+  await page.getByTestId("wishlist-detail-category").click();
+  await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
+  await expect(page.getByTestId("wishlist-detail-category")).toHaveText(
+    categoryName,
+  );
+  await page.getByRole("link", { name: "Back to wishlist" }).click();
+  await expect(page).toHaveURL(/\/wishlist$/);
 }
 
 export async function expectInCategory(
