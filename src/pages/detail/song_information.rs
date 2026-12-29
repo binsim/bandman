@@ -6,7 +6,11 @@ use crate::{
         inline_edit::{EditableField, focus_first_field, focus_left_editor},
     },
     models::{WISHLIST_MUSICAL_KEYS, WishlistItem},
-    pages::wishlist::api::{wishlist_update_song_information, wishlist_update_song_title},
+    pages::wishlist::{
+        api::{wishlist_update_song_information, wishlist_update_song_title},
+        song_lookup::{SongFeatureLookupButton, SongFeatureLookupSaveButton},
+        song_suggest::{SuggestField, SuggestKind},
+    },
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -81,6 +85,10 @@ pub(super) fn SongInformationPanel(
     let missing_any = Memo::new(move |_| {
         let current = item.get();
         current.link.is_none() || current.tempo.is_none() || current.musical_key.is_none()
+    });
+    let missing_features = Memo::new(move |_| {
+        let current = item.get();
+        current.tempo.is_none() || current.musical_key.is_none()
     });
     let start_edit = Callback::new(move |_: ()| fill_from_item());
     let add_editor_ref = NodeRef::<leptos::html::Div>::new();
@@ -180,6 +188,14 @@ pub(super) fn SongInformationPanel(
                             {WISHLIST_MUSICAL_KEYS.iter().map(|key| view! { <option value=*key>{*key}</option> }).collect_view()}
                         </select>
                     </label>
+                    <SongFeatureLookupButton
+                        title=Signal::derive(move || item.get().title)
+                        artist=Signal::derive(move || item.get().artist.unwrap_or_default())
+                        tempo
+                        musical_key
+                        disabled=pending.into()
+                        test_id="wishlist-song-lookup-features"
+                    />
                 </div>
             </Show>
             <Show when=move || !adding.get()>
@@ -272,6 +288,9 @@ pub(super) fn SongInformationPanel(
                                 {WISHLIST_MUSICAL_KEYS.iter().map(|key| view! { <option value=*key>{*key}</option> }).collect_view()}
                             </select>
                         </EditableField>
+                    </Show>
+                    <Show when=move || can_edit && missing_features.get() && !adding.get()>
+                        <SongFeatureLookupSaveButton item pending on_updated error/>
                     </Show>
                     <Show when=move || compact && can_edit && missing_any.get()>
                         {add_button()}
@@ -433,24 +452,20 @@ pub(super) fn SongTitleEditor(
                     }
                 }
             >
-                <input
-                    class="input"
-                    data-testid="add-song-name"
-                    maxlength="120"
-                    required
-                    aria-label=move || tr!("wishlist-song-label")
-                    prop:value=move || title.get()
-                    on:input=move |event| title.set(event_target_value(&event))
-                    disabled=move || pending.get()
+                <SuggestField
+                    kind=SuggestKind::Title
+                    title
+                    artist
+                    disabled=pending.into()
+                    test_id="add-song-name".to_string()
+                    required=true
                 />
-                <input
-                    class="input"
-                    data-testid="wishlist-artist"
-                    maxlength="120"
-                    aria-label=move || tr!("wishlist-artist-label")
-                    prop:value=move || artist.get()
-                    on:input=move |event| artist.set(event_target_value(&event))
-                    disabled=move || pending.get()
+                <SuggestField
+                    kind=SuggestKind::Artist
+                    title
+                    artist
+                    disabled=pending.into()
+                    test_id="wishlist-artist".to_string()
                 />
                 <Show when=move || error.get().is_some()>
                     <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>

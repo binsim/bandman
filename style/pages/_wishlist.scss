@@ -198,6 +198,60 @@ body:has(.wishlist-detail-page) > main {
   gap: var(--space-2);
 }
 
+.wishlist-feature-lookup {
+  display: grid;
+  gap: var(--space-2);
+  grid-column: 1 / -1;
+
+  .form-error {
+    margin: 0;
+  }
+}
+
+.wishlist-suggest-field {
+  position: relative;
+  min-width: 0;
+}
+
+.wishlist-suggest-list {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 0.2rem);
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: 0.15rem;
+  max-height: 14rem;
+  overflow: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.wishlist-suggest-option {
+  display: grid;
+  justify-content: stretch;
+  justify-items: start;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: transparent;
+  color: inherit;
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--color-accent-soft);
+  }
+}
+
 .wishlist-song-information-details {
   display: flex;
   flex-wrap: wrap;
@@ -2276,6 +2330,11 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
 
 .wishlist-title-edit .input {
   width: 100%;
+}
+
+.wishlist-title-edit .form-error,
+.wishlist-title-edit .wishlist-suggest-field {
+  min-width: 0;
 }
 
 .wishlist-title-edit .form-error {

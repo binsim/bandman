@@ -11,10 +11,11 @@ use std::str::FromStr;
 use uuid::Uuid;
 
 pub const WISHLIST_MUSICAL_KEYS: &[&str] = &[
-    "C major", "G major", "D major", "A major", "E major", "B major", "F# major", "C# major",
-    "F major", "Bb major", "Eb major", "Ab major", "Db major", "Gb major", "Cb major", "A minor",
-    "E minor", "B minor", "F# minor", "C# minor", "G# minor", "D# minor", "D minor", "G minor",
-    "C minor", "F minor", "Bb minor", "Eb minor", "Ab minor", "A# minor",
+    "C major", "C# major", "Db major", "D major", "D# major", "Eb major", "E major", "F major",
+    "F# major", "Gb major", "G major", "G# major", "Ab major", "A major", "A# major", "Bb major",
+    "B major", "Cb major", "C minor", "C# minor", "Db minor", "D minor", "D# minor", "Eb minor",
+    "E minor", "F minor", "F# minor", "Gb minor", "G minor", "G# minor", "Ab minor", "A minor",
+    "A# minor", "Bb minor", "B minor", "Cb minor",
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -1630,6 +1631,14 @@ mod tests {
         assert_eq!(
             validate_musical_key(Some(" G major ")).unwrap(),
             Some("G major".into())
+        );
+        assert_eq!(
+            validate_musical_key(Some("Db minor")).unwrap(),
+            Some("Db minor".into())
+        );
+        assert_eq!(
+            validate_musical_key(Some("Bb major")).unwrap(),
+            Some("Bb major".into())
         );
         assert_eq!(
             validate_targets(&["Party".into(), "party".into(), "Slow dance".into()]).unwrap(),

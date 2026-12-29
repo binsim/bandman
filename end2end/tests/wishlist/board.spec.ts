@@ -31,9 +31,52 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(tools.fields.linkInput).toBeVisible();
     await expect(tools.fields.tempoInput).toBeVisible();
     await expect(tools.fields.musicalKeyInput).toBeVisible();
+    await expect(page.getByTestId("wishlist-lookup-features")).toBeVisible();
+    await expect(page.getByTestId("wishlist-lookup-features")).toBeDisabled();
     await expect(tools.fields.addSongButton).toBeVisible();
     await expect(tools.fields.addSongButton).toBeEnabled();
     await expect(page.getByTestId(duplicateWarning)).toBeHidden();
+  });
+
+  test("Add song can look up tempo and key", async ({ page }) => {
+    await openAddSongDialog(page);
+    await tools.fields.titleInput.fill("Master of Puppets");
+    await tools.fields.artistInput.fill("Metallica");
+    await expect(page.getByTestId("wishlist-lookup-features")).toBeEnabled();
+    await page.getByTestId("wishlist-lookup-features").click();
+    await expect(tools.fields.tempoInput).not.toHaveValue("", {
+      timeout: 25000,
+    });
+    await expect(tools.fields.musicalKeyInput).not.toHaveValue("", {
+      timeout: 25000,
+    });
+    await expect(tools.fields.musicalKeyInput).toHaveValue("E minor");
+  });
+
+  test("Add song suggests titles and artists", async ({ page }) => {
+    await openAddSongDialog(page);
+    await tools.fields.artistInput.fill("Metallica");
+    await expect(
+      page.getByTestId("wishlist-artist-suggestion").first(),
+    ).toBeVisible({
+      timeout: 15000,
+    });
+    await page.getByTestId("wishlist-artist-suggestion").first().click();
+    await expect(tools.fields.artistInput).toHaveValue(/Metallica/i);
+
+    await tools.fields.titleInput.fill("Master of Puppets");
+    await expect(
+      page.getByTestId("wishlist-title-suggestion").first(),
+    ).toBeVisible({
+      timeout: 15000,
+    });
+    await page.getByTestId("wishlist-title-suggestion").first().click();
+    await expect(tools.fields.titleInput).not.toHaveValue("");
+    await expect(tools.fields.artistInput).not.toHaveValue("");
+    await expect(tools.fields.tempoInput).not.toHaveValue("", {
+      timeout: 15000,
+    });
+    await expect(tools.fields.musicalKeyInput).not.toHaveValue("");
   });
 
   test("Add song shows warning for same title", async ({ page }) => {

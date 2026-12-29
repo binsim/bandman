@@ -3,6 +3,8 @@ use super::{
     api::{wishlist_create_with_metadata, wishlist_move_category},
     grouping::sort_wishlist_items,
     metadata::SongLabelPicker,
+    song_lookup::SongFeatureLookupButton,
+    song_suggest::{SuggestField, SuggestKind},
 };
 use crate::models::WISHLIST_MUSICAL_KEYS;
 use crate::{
@@ -43,6 +45,10 @@ pub(super) fn WishlistSongFields(
         Some(prefix) => format!("{prefix}-key"),
         None => "wishlist-key".to_string(),
     };
+    let lookup_test_id = match test_id_prefix {
+        Some("medley-new-song") => "medley-new-song-lookup-features",
+        _ => "wishlist-lookup-features",
+    };
     let key_options = WISHLIST_MUSICAL_KEYS
         .iter()
         .map(|key| view! { <option value=*key>{*key}</option> })
@@ -50,33 +56,29 @@ pub(super) fn WishlistSongFields(
 
     view! {
         <div class="form-fields">
-            <label class="field">
-                <span class="field-label">{move || tr!("wishlist-song-label")}</span>
-                <input
-                    class="input"
-                    data-testid=title_test_id
-                    type="text"
-                    maxlength="120"
-                    placeholder=move || tr!("wishlist-song-placeholder")
-                    required
-                    prop:value=move || title.get()
-                    on:input=move |event| title.set(event_target_value(&event))
-                    disabled=move || is_disabled.get()
-                />
-            </label>
-            <label class="field">
-                <span class="field-label">{move || tr!("wishlist-artist-label")}</span>
-                <input
-                    class="input"
-                    data-testid=artist_test_id
-                    type="text"
-                    maxlength="120"
-                    placeholder=move || tr!("wishlist-artist-placeholder")
-                    prop:value=move || artist.get()
-                    on:input=move |event| artist.set(event_target_value(&event))
-                    disabled=move || is_disabled.get()
-                />
-            </label>
+            <SuggestField
+                kind=SuggestKind::Title
+                title
+                artist
+                tempo
+                musical_key
+                disabled=is_disabled
+                test_id=title_test_id
+                with_label=true
+                with_placeholders=true
+                required=true
+            />
+            <SuggestField
+                kind=SuggestKind::Artist
+                title
+                artist
+                tempo
+                musical_key
+                disabled=is_disabled
+                test_id=artist_test_id
+                with_label=true
+                with_placeholders=true
+            />
             <label class="field">
                 <span class="field-label">{move || tr!("wishlist-link-label")}</span>
                 <input
@@ -118,6 +120,14 @@ pub(super) fn WishlistSongFields(
                     {key_options}
                 </select>
             </label>
+            <SongFeatureLookupButton
+                title=title.into()
+                artist=artist.into()
+                tempo
+                musical_key
+                disabled=is_disabled
+                test_id=lookup_test_id
+            />
         </div>
     }
 }
