@@ -185,6 +185,7 @@ pub(crate) fn SongFeatureLookupButton(
                 type="button"
                 data-testid=test_id
                 disabled=move || disabled.get() || pending.get() || !can_lookup.get()
+                on:mousedown=move |event| event.prevent_default()
                 on:click=lookup
             >
                 {move || {

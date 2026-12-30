@@ -137,7 +137,7 @@ pub(super) fn SongInformationPanel(
             } else {
                 "wishlist-song-information-panel"
             }
-            class:is-empty=move || compact && !adding.get() && !has_details.get() && !can_edit
+            class:is-empty=move || compact && !has_details.get()
             class:is-editing=move || {
                 compact
                     && (adding.get()
@@ -161,7 +161,14 @@ pub(super) fn SongInformationPanel(
                     node_ref=add_editor_ref
                     on:focusout=move |event| {
                         if !pending.get() && focus_left_editor(&event) {
-                            save_fields.run(());
+                            set_timeout(
+                                move || {
+                                    if !pending.get_untracked() {
+                                        save_fields.run(());
+                                    }
+                                },
+                                std::time::Duration::ZERO,
+                            );
                         }
                     }
                     on:keydown=move |event: leptos::ev::KeyboardEvent| {
@@ -291,7 +298,7 @@ pub(super) fn SongInformationPanel(
                             </select>
                         </EditableField>
                     </Show>
-                    <Show when=move || can_edit && missing_features.get() && !adding.get()>
+                    <Show when=move || !compact && can_edit && missing_features.get() && !adding.get()>
                         <SongFeatureLookupSaveButton
                             item
                             pending
@@ -301,9 +308,6 @@ pub(super) fn SongInformationPanel(
                                 on_updated.run(item.get_untracked());
                             })
                         />
-                    </Show>
-                    <Show when=move || compact && can_edit && missing_any.get()>
-                        {add_button()}
                     </Show>
                 </div>
             </Show>
@@ -325,6 +329,14 @@ pub(super) fn SongTitleEditor(
 ) -> impl IntoView {
     let title = RwSignal::new(item.get_untracked().title.clone());
     let artist = RwSignal::new(item.get_untracked().artist.clone().unwrap_or_default());
+    let link = RwSignal::new(item.get_untracked().link.clone().unwrap_or_default());
+    let tempo = RwSignal::new(
+        item.get_untracked()
+            .tempo
+            .map(|value| value.to_string())
+            .unwrap_or_default(),
+    );
+    let musical_key = RwSignal::new(item.get_untracked().musical_key.clone().unwrap_or_default());
     let error = RwSignal::new(Option::<String>::None);
     let form_ref = NodeRef::<leptos::html::Form>::new();
 
@@ -332,6 +344,14 @@ pub(super) fn SongTitleEditor(
         let current = item.get_untracked();
         title.set(current.title);
         artist.set(current.artist.unwrap_or_default());
+        link.set(current.link.unwrap_or_default());
+        tempo.set(
+            current
+                .tempo
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        );
+        musical_key.set(current.musical_key.unwrap_or_default());
         error.set(None);
         editing.set(false);
     };
@@ -340,23 +360,57 @@ pub(super) fn SongTitleEditor(
             return;
         }
         let current = item.get_untracked();
-        if title.get() == current.title
-            && artist.get() == current.artist.clone().unwrap_or_default()
-        {
+        let title_changed = title.get() != current.title
+            || artist.get() != current.artist.clone().unwrap_or_default();
+        let info_changed = compact
+            && (link.get() != current.link.clone().unwrap_or_default()
+                || tempo.get()
+                    != current
+                        .tempo
+                        .map(|value| value.to_string())
+                        .unwrap_or_default()
+                || musical_key.get() != current.musical_key.clone().unwrap_or_default());
+        if !title_changed && !info_changed {
             editing.set(false);
             return;
         }
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            match wishlist_update_song_title(current.id, title.get(), artist.get()).await {
-                Ok(updated) => {
-                    apply_saved_song(item, updated);
-                    on_updated.run(item.get_untracked());
-                    editing.set(false);
+            if title_changed {
+                match wishlist_update_song_title(current.id, title.get(), artist.get()).await {
+                    Ok(updated) => {
+                        apply_saved_song(item, updated);
+                        on_updated.run(item.get_untracked());
+                    }
+                    Err(message) => {
+                        error.set(Some(message.to_string()));
+                        pending.set(false);
+                        return;
+                    }
                 }
-                Err(message) => error.set(Some(message.to_string())),
             }
+            if info_changed {
+                match wishlist_update_song_information(
+                    current.id,
+                    link.get(),
+                    tempo.get(),
+                    musical_key.get(),
+                )
+                .await
+                {
+                    Ok(updated) => {
+                        apply_saved_song(item, updated);
+                        on_updated.run(item.get_untracked());
+                    }
+                    Err(message) => {
+                        error.set(Some(message.to_string()));
+                        pending.set(false);
+                        return;
+                    }
+                }
+            }
+            editing.set(false);
             pending.set(false);
         });
     });
@@ -449,7 +503,14 @@ pub(super) fn SongTitleEditor(
                 }
                 on:focusout=move |event| {
                     if !pending.get() && focus_left_editor(&event) {
-                        save.run(());
+                        set_timeout(
+                            move || {
+                                if !pending.get_untracked() {
+                                    save.run(());
+                                }
+                            },
+                            std::time::Duration::ZERO,
+                        );
                     }
                 }
                 on:keydown=move |event: leptos::ev::KeyboardEvent| {
@@ -477,6 +538,35 @@ pub(super) fn SongTitleEditor(
                     disabled=pending.into()
                     test_id="wishlist-artist".to_string()
                 />
+                <Show when=move || compact>
+                    <div class="wishlist-song-information-add">
+                        <label class="field">
+                            <span class="field-label">{move || tr!("wishlist-link-label")}</span>
+                            <input class="input" data-testid="wishlist-link" type="url" maxlength="2048" prop:value=move || link.get() on:input=move |event| link.set(event_target_value(&event)) disabled=move || pending.get()/>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">{move || tr!("wishlist-tempo-label")}</span>
+                            <input class="input" data-testid="wishlist-tempo" type="number" min="20" max="300" prop:value=move || tempo.get() on:input=move |event| tempo.set(event_target_value(&event)) disabled=move || pending.get()/>
+                        </label>
+                        <label class="field">
+                            <span class="field-label">{move || tr!("wishlist-key-label")}</span>
+                            <select class="input" data-testid="wishlist-key" prop:value=move || musical_key.get() on:change=move |event| musical_key.set(event_target_value(&event)) disabled=move || pending.get()>
+                                <option value="">{move || tr!("wishlist-key-unknown")}</option>
+                                {wishlist_musical_keys().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
+                            </select>
+                        </label>
+                        <SongFeatureLookupButton
+                            title=Signal::derive(move || title.get())
+                            artist=Signal::derive(move || artist.get())
+                            tempo
+                            musical_key
+                            disabled=pending.into()
+                            pending
+                            error
+                            test_id="wishlist-song-lookup-features"
+                        />
+                    </div>
+                </Show>
                 <Show when=move || error.get().is_some()>
                     <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
                 </Show>

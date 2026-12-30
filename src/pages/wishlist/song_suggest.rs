@@ -336,10 +336,7 @@ pub(crate) fn SuggestField(
                 }
                 on:focus=move |_| {
                     focused.set(true);
-                    if suggestions.get().is_empty() {
-                        searching.set(suggest_query_ready(&value.get_untracked()));
-                        job.schedule(refresh);
-                    } else {
+                    if !suggestions.get().is_empty() {
                         open.set(true);
                     }
                 }

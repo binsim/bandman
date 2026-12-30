@@ -210,7 +210,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
       medleySongs.push(
         await tools.createSong(page.request, {
           title: `Medley edit candidate ${role} ${testRunId} ${Date.now()} ${index}`,
-          artist: "",
+          artist: "Band",
           link: "",
           tempo: "",
           musical_key: "",
@@ -264,10 +264,19 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     const songInfo = medleyLine.locator(
       `[data-song-name="${medleySongs[0].title}"]`,
     );
-    await songInfo.getByTestId("wishlist-song-information-add").click();
-    await songInfo.getByTestId("wishlist-tempo").fill("110");
-    await songInfo.getByTestId("wishlist-key").selectOption("C major");
-    await songInfo.getByTestId("wishlist-tempo").press("Enter");
+    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    const songEditForm = songInfo.getByTestId("wishlist-medley-song-edit-form");
+    await expect(
+      songEditForm.getByTestId("wishlist-song-lookup-features"),
+    ).toBeEnabled();
+    await songEditForm.getByTestId("wishlist-song-lookup-features").click();
+    await expect(songEditForm).toBeVisible();
+    await reloadHydrated(page);
+    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    await expect(songEditForm).toBeVisible();
+    await songEditForm.getByTestId("wishlist-tempo").fill("110");
+    await songEditForm.getByTestId("wishlist-key").selectOption("C major");
+    await songEditForm.getByTestId("wishlist-tempo").press("Enter");
     await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
       /110.*BPM/,
     );
@@ -278,7 +287,6 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     const originalSongTitle = medleySongs[0].title;
     const renamedSongTitle = `${originalSongTitle} renamed`;
     await songInfo.getByTestId("wishlist-medley-song-edit").click();
-    const songEditForm = songInfo.getByTestId("wishlist-medley-song-edit-form");
     await expect(songEditForm).toBeVisible();
     await songEditForm.getByTestId("add-song-name").fill(renamedSongTitle);
     await songEditForm.getByTestId("add-song-name").press("Escape");
