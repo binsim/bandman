@@ -365,6 +365,23 @@ pub async fn record_event(
     }
 }
 
+/// Drops a recent opposite label change so a quick toggle does not clutter the history.
+#[cfg(feature = "ssr")]
+pub async fn record_label_event(
+    pool: &PgPool,
+    target: ProgramEntryRef,
+    actor_id: Uuid,
+    actor_name: &str,
+    detail: &str,
+) {
+    match cancel_recent_label_toggle(pool, target, actor_id, detail).await {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(error) => tracing::warn!(%error, "Could not check recent label events"),
+    }
+    record_event(pool, target, actor_id, actor_name, "labels", detail).await;
+}
+
 #[cfg(feature = "ssr")]
 pub async fn target_for_comment(
     pool: &PgPool,
@@ -440,6 +457,58 @@ pub async fn remove_target_files_if_gone(pool: &PgPool, target: ProgramEntryRef)
     {
         tracing::warn!(%error, "Could not remove discussion files");
     }
+}
+
+#[cfg(feature = "ssr")]
+async fn cancel_recent_label_toggle(
+    pool: &PgPool,
+    target: ProgramEntryRef,
+    actor_id: Uuid,
+    detail: &str,
+) -> Result<bool, sqlx::Error> {
+    let Some((change, name)) = label_change_parts(detail) else {
+        return Ok(false);
+    };
+    let (item_id, medley_id) = split_target(target);
+    let last: Option<(Uuid, Option<Uuid>, String, String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, actor_id, kind, detail, created_at
+         FROM wishlist_events
+         WHERE wishlist_item_id IS NOT DISTINCT FROM $1
+           AND medley_id IS NOT DISTINCT FROM $2
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1",
+    )
+    .bind(item_id)
+    .bind(medley_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((id, last_actor, kind, last_detail, created_at)) = last else {
+        return Ok(false);
+    };
+    let Some((last_change, last_name)) = label_change_parts(&last_detail) else {
+        return Ok(false);
+    };
+    if kind != "labels"
+        || last_actor != Some(actor_id)
+        || last_name != name
+        || last_change == change
+        || Utc::now() - created_at > chrono::Duration::minutes(5)
+    {
+        return Ok(false);
+    }
+    sqlx::query("DELETE FROM wishlist_events WHERE id = $1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(true)
+}
+
+#[cfg(feature = "ssr")]
+fn label_change_parts(detail: &str) -> Option<(&str, &str)> {
+    let mut parts = detail.splitn(3, '\n');
+    let change = parts.next()?;
+    let name = parts.next()?;
+    matches!(change, "added" | "removed").then_some((change, name))
 }
 
 #[cfg(feature = "ssr")]

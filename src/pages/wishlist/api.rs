@@ -60,7 +60,16 @@ async fn note_song_label_changes(
     next: &[SongLabel],
 ) {
     for detail in label_change_details(previous, next) {
-        note_song_event(pool, member, item_id, "labels", &detail).await;
+        if let Ok(target) = crate::models::discussion::target_for_song(pool, item_id).await {
+            crate::models::discussion::record_label_event(
+                pool,
+                target,
+                member.id,
+                &member.name,
+                &detail,
+            )
+            .await;
+        }
     }
 }
 
@@ -73,7 +82,14 @@ async fn note_medley_label_changes(
     next: &[SongLabel],
 ) {
     for detail in label_change_details(previous, next) {
-        note_medley_event(pool, member, medley_id, "labels", &detail).await;
+        crate::models::discussion::record_label_event(
+            pool,
+            crate::models::ProgramEntryRef::Medley(medley_id),
+            member.id,
+            &member.name,
+            &detail,
+        )
+        .await;
     }
 }
 

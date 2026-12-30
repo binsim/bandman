@@ -387,3 +387,57 @@ async fn medley_and_plan_deletes_remove_files(pool: PgPool) {
         .unwrap();
     assert!(!file_exists(special_target, special_file));
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn quick_label_toggle_does_not_stay_in_history(pool: PgPool) {
+    let author = member(&pool, "Labeler").await;
+    let item = song(&pool, "Label song", &author).await;
+    let target = ProgramEntryRef::Song(item.id);
+    record_label_event(
+        &pool,
+        target,
+        author.id,
+        &author.name,
+        "added\nParty\n#0e7c66",
+    )
+    .await;
+    assert_eq!(load_thread(&pool, target).await.unwrap().events.len(), 1);
+
+    record_label_event(
+        &pool,
+        target,
+        author.id,
+        &author.name,
+        "removed\nParty\n#0e7c66",
+    )
+    .await;
+    assert!(load_thread(&pool, target).await.unwrap().events.is_empty());
+
+    record_label_event(
+        &pool,
+        target,
+        author.id,
+        &author.name,
+        "added\nParty\n#0e7c66",
+    )
+    .await;
+    record_label_event(
+        &pool,
+        target,
+        author.id,
+        &author.name,
+        "added\nBallad\n#0969da",
+    )
+    .await;
+    record_label_event(
+        &pool,
+        target,
+        author.id,
+        &author.name,
+        "removed\nParty\n#0e7c66",
+    )
+    .await;
+    let events = load_thread(&pool, target).await.unwrap().events;
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[2].detail, "removed\nParty\n#0e7c66");
+}

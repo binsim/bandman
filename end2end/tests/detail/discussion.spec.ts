@@ -257,5 +257,18 @@ test("label changes show the affected label in the history", async ({
       .locator(".wishlist-label-badge"),
   ).toBeVisible();
 
+  await page.getByTestId("wishlist-label-picker-open").click();
+  await page
+    .getByTestId("wishlist-label-picker-panel")
+    .locator(".label-picker-option")
+    .first()
+    .click();
+  await expect(page.getByTestId("wishlist-song-labels-panel")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  await page.keyboard.press("Escape");
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(0);
+
   await deleteSong(page.request, song.id);
 });
