@@ -194,6 +194,7 @@ pub(super) fn SongInformationPanel(
                         tempo
                         musical_key
                         disabled=pending.into()
+                        pending
                         test_id="wishlist-song-lookup-features"
                     />
                 </div>

@@ -54,7 +54,7 @@ fn http_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .timeout(Duration::from_secs(8))
+            .timeout(Duration::from_secs(15))
             .build()
             .expect("song lookup client")
     })
@@ -178,6 +178,16 @@ fn store_tracks(key: String, tracks: &[ReccoTrack]) {
     }
 }
 
+async fn get_content<T: serde::de::DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+) -> Result<Vec<T>, String> {
+    Ok(
+        read_json::<ReccoContent<T>>(send_with_retry(request).await?)
+            .await?
+            .content,
+    )
+}
+
 async fn search_tracks(
     title: &str,
     artist: Option<&str>,
@@ -193,37 +203,29 @@ async fn search_tracks(
     if let Some(artist) = artist {
         request = request.query(&[("artist", artist)]);
     }
-    let tracks = read_json::<ReccoContent<ReccoTrack>>(send_with_retry(request).await?)
-        .await?
-        .content;
+    let tracks = get_content(request).await?;
     store_tracks(cache_key, &tracks);
     Ok(tracks)
 }
 
 async fn search_artists(query: &str) -> Result<Vec<ReccoArtist>, String> {
-    let response = send_with_retry(
+    get_content(
         http_client()
             .get("https://api.reccobeats.com/v1/artist/search")
             .query(&[("searchText", query), ("size", "8")]),
     )
-    .await?;
-    Ok(read_json::<ReccoContent<ReccoArtist>>(response)
-        .await?
-        .content)
+    .await
 }
 
 async fn artist_tracks(artist_id: &str) -> Result<Vec<ReccoTrack>, String> {
-    let response = send_with_retry(
+    get_content(
         http_client()
             .get(format!(
                 "https://api.reccobeats.com/v1/artist/{artist_id}/track"
             ))
             .query(&[("size", "50"), ("page", "0")]),
     )
-    .await?;
-    Ok(read_json::<ReccoContent<ReccoTrack>>(response)
-        .await?
-        .content)
+    .await
 }
 
 pub(super) async fn track_features(track_id: &str) -> Result<AudioFeatures, String> {

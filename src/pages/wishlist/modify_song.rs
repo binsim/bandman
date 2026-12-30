@@ -22,9 +22,11 @@ pub(super) fn WishlistSongFields(
     tempo: RwSignal<String>,
     musical_key: RwSignal<String>,
     #[prop(optional, into)] disabled: Option<Signal<bool>>,
+    pending: RwSignal<bool>,
     #[prop(optional)] test_id_prefix: Option<&'static str>,
 ) -> impl IntoView {
     let is_disabled = disabled.unwrap_or_else(|| Signal::derive(|| false));
+    let locked = Signal::derive(move || is_disabled.get() || pending.get());
     let title_test_id = match test_id_prefix {
         Some(prefix) => format!("{prefix}-title"),
         None => "add-song-name".to_string(),
@@ -62,7 +64,8 @@ pub(super) fn WishlistSongFields(
                 artist
                 tempo
                 musical_key
-                disabled=is_disabled
+                pending
+                disabled=locked
                 test_id=title_test_id
                 with_label=true
                 with_placeholders=true
@@ -74,7 +77,8 @@ pub(super) fn WishlistSongFields(
                 artist
                 tempo
                 musical_key
-                disabled=is_disabled
+                pending
+                disabled=locked
                 test_id=artist_test_id
                 with_label=true
                 with_placeholders=true
@@ -89,7 +93,7 @@ pub(super) fn WishlistSongFields(
                     placeholder="https://"
                     prop:value=move || link.get()
                     on:input=move |event| link.set(event_target_value(&event))
-                    disabled=move || is_disabled.get()
+                    disabled=move || locked.get()
                 />
             </label>
             <label class="field">
@@ -104,7 +108,7 @@ pub(super) fn WishlistSongFields(
                     placeholder="120"
                     prop:value=move || tempo.get()
                     on:input=move |event| tempo.set(event_target_value(&event))
-                    disabled=move || is_disabled.get()
+                    disabled=move || locked.get()
                 />
             </label>
             <label class="field">
@@ -114,7 +118,7 @@ pub(super) fn WishlistSongFields(
                     data-testid=key_test_id
                     prop:value=move || musical_key.get()
                     on:change=move |event| musical_key.set(event_target_value(&event))
-                    disabled=move || is_disabled.get()
+                    disabled=move || locked.get()
                 >
                     <option value="">{move || tr!("wishlist-key-unknown")}</option>
                     {key_options}
@@ -126,6 +130,7 @@ pub(super) fn WishlistSongFields(
                 tempo
                 musical_key
                 disabled=is_disabled
+                pending
                 test_id=lookup_test_id
             />
         </div>
@@ -157,6 +162,8 @@ pub(super) fn CreateSong(
     });
     let selected_metadata_count = Memo::new(move |_| label_ids.get().len());
     let pending = RwSignal::new(false);
+    let lookup_pending = RwSignal::new(false);
+    let busy = Signal::derive(move || pending.get() || lookup_pending.get());
     let metadata_escape_listener = window_event_listener(
         leptos::ev::keydown,
         move |event: leptos::ev::KeyboardEvent| {
@@ -195,7 +202,7 @@ pub(super) fn CreateSong(
     });
 
     let move_existing_song = move |item_id: uuid::Uuid| {
-        if pending.get() || medley_pending.get() {
+        if busy.get() || medley_pending.get() {
             return;
         }
         pending.set(true);
@@ -237,7 +244,7 @@ pub(super) fn CreateSong(
 
     let on_create = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
-        if matching_title.get() == Some(true) {
+        if busy.get() || matching_title.get() == Some(true) {
             return;
         }
         let title_value = title.get().trim().to_string();
@@ -281,7 +288,7 @@ pub(super) fn CreateSong(
     };
 
     let close_dialog = Callback::new(move |_: ()| {
-        if !pending.get() {
+        if !busy.get() {
             metadata_open.set(false);
             open.set(false);
         }
@@ -318,7 +325,7 @@ pub(super) fn CreateSong(
                         autocomplete="off"
                         prop:value=move || existing_search.get()
                         on:input=move |event| existing_search.set(event_target_value(&event))
-                        disabled=move || pending.get() || medley_pending.get()
+                        disabled=move || busy.get() || medley_pending.get()
                         data-testid="wishlist-add-existing-song-search"
                     />
                 </label>
@@ -337,7 +344,7 @@ pub(super) fn CreateSong(
                                         class="wishlist-existing-song-option"
                                         type="button"
                                         on:click=move |_| move_existing_song(item_id)
-                                        disabled=move || pending.get() || medley_pending.get()
+                                        disabled=move || busy.get() || medley_pending.get()
                                         data-testid=format!("wishlist-add-existing-song-{item_id}")
                                     >
                                         <span class="wishlist-existing-song-details">
@@ -367,6 +374,8 @@ pub(super) fn CreateSong(
                     link
                     tempo
                     musical_key
+                    pending=lookup_pending
+                    disabled=pending
                 />
 
                 <Show when=move || matching_title.get().is_some()>
@@ -405,7 +414,7 @@ pub(super) fn CreateSong(
                         class="btn btn-primary"
                         type="submit"
                         data-testid="create-song"
-                        disabled=move || pending.get() || matching_title.get() == Some(true)
+                        disabled=move || busy.get() || matching_title.get() == Some(true)
                     >
                         {move || if pending.get() {
                             tr!("wishlist-saving")

@@ -65,10 +65,14 @@ pub(super) fn apply_lookup_to_fields(
     musical_key: RwSignal<String>,
     lookup: &SongFeatureLookup,
 ) {
-    if let Some(value) = lookup.tempo {
+    if tempo.get_untracked().trim().is_empty()
+        && let Some(value) = lookup.tempo
+    {
         tempo.set(value.to_string());
     }
-    if let Some(value) = lookup.musical_key.as_ref() {
+    if musical_key.get_untracked().trim().is_empty()
+        && let Some(value) = lookup.musical_key.as_ref()
+    {
         musical_key.set(value.clone());
     }
 }
@@ -141,8 +145,8 @@ pub(crate) fn SongFeatureLookupButton(
     musical_key: RwSignal<String>,
     disabled: Signal<bool>,
     #[prop(optional)] test_id: Option<&'static str>,
+    pending: RwSignal<bool>,
 ) -> impl IntoView {
-    let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     let test_id = test_id.unwrap_or("wishlist-lookup-features");
     let can_lookup = Signal::derive(move || lookup_query_ready(&title.get(), &artist.get()));
@@ -156,9 +160,17 @@ pub(crate) fn SongFeatureLookupButton(
         let title_value = title.get();
         let artist_value = artist.get();
         leptos::task::spawn_local(async move {
-            match wishlist_lookup_song_features(title_value, artist_value).await {
-                Ok(result) => apply_lookup_to_fields(tempo, musical_key, &result),
-                Err(message) => error.set(Some(lookup_error_text(&message))),
+            match wishlist_lookup_song_features(title_value.clone(), artist_value.clone()).await {
+                Ok(result) => {
+                    if title.get() == title_value && artist.get() == artist_value {
+                        apply_lookup_to_fields(tempo, musical_key, &result);
+                    }
+                }
+                Err(message) => {
+                    if title.get() == title_value && artist.get() == artist_value {
+                        error.set(Some(lookup_error_text(&message)));
+                    }
+                }
             }
             pending.set(false);
         });
@@ -220,31 +232,40 @@ pub(crate) fn SongFeatureLookupSaveButton(
             .await
             {
                 Ok(result) => {
-                    let tempo = result
-                        .tempo
-                        .map(|value| value.to_string())
-                        .or_else(|| current.tempo.map(|value| value.to_string()))
-                        .unwrap_or_default();
-                    let musical_key = result
-                        .musical_key
-                        .or_else(|| current.musical_key.clone())
-                        .unwrap_or_default();
-                    match wishlist_update_song_information(
-                        current.id,
-                        current.link.clone().unwrap_or_default(),
-                        tempo,
-                        musical_key,
-                    )
-                    .await
-                    {
-                        Ok(updated) => {
-                            apply_saved_song(item, updated);
-                            on_updated.run(item.get_untracked());
+                    let latest = item.get_untracked();
+                    if latest.title == current.title && latest.artist == current.artist {
+                        let tempo = current
+                            .tempo
+                            .map(|value| value.to_string())
+                            .or_else(|| result.tempo.map(|value| value.to_string()))
+                            .unwrap_or_default();
+                        let musical_key = current
+                            .musical_key
+                            .clone()
+                            .or(result.musical_key)
+                            .unwrap_or_default();
+                        match wishlist_update_song_information(
+                            current.id,
+                            current.link.clone().unwrap_or_default(),
+                            tempo,
+                            musical_key,
+                        )
+                        .await
+                        {
+                            Ok(updated) => {
+                                apply_saved_song(item, updated);
+                                on_updated.run(item.get_untracked());
+                            }
+                            Err(message) => error.set(Some(message.to_string())),
                         }
-                        Err(message) => error.set(Some(message.to_string())),
                     }
                 }
-                Err(message) => error.set(Some(lookup_error_text(&message))),
+                Err(message) => {
+                    let latest = item.get_untracked();
+                    if latest.title == current.title && latest.artist == current.artist {
+                        error.set(Some(lookup_error_text(&message)));
+                    }
+                }
             }
             pending.set(false);
         });

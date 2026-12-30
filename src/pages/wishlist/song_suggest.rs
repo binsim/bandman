@@ -104,16 +104,33 @@ impl SuggestJob {
 }
 
 fn fill_tempo_and_key(
+    title: RwSignal<String>,
+    artist: RwSignal<String>,
     tempo: Option<RwSignal<String>>,
     musical_key: Option<RwSignal<String>>,
+    pending: Option<RwSignal<bool>>,
     lookup: impl std::future::Future<Output = Result<SongFeatureLookup, ServerFnError>> + 'static,
 ) {
     let (Some(tempo), Some(musical_key)) = (tempo, musical_key) else {
         return;
     };
+    let expected_title = title.get_untracked();
+    let expected_artist = artist.get_untracked();
+    tempo.set(String::new());
+    musical_key.set(String::new());
+    if let Some(pending) = pending {
+        pending.set(true);
+    }
     leptos::task::spawn_local(async move {
-        if let Ok(result) = lookup.await {
+        let result = lookup.await;
+        if title.get_untracked() == expected_title
+            && artist.get_untracked() == expected_artist
+            && let Ok(result) = result
+        {
             apply_lookup_to_fields(tempo, musical_key, &result);
+        }
+        if let Some(pending) = pending {
+            pending.set(false);
         }
     });
 }
@@ -127,6 +144,7 @@ pub(crate) fn SuggestField(
     test_id: String,
     #[prop(optional)] tempo: Option<RwSignal<String>>,
     #[prop(optional)] musical_key: Option<RwSignal<String>>,
+    #[prop(optional)] pending: Option<RwSignal<bool>>,
     #[prop(optional)] with_label: bool,
     #[prop(optional)] with_placeholders: bool,
     #[prop(optional)] required: bool,
@@ -247,6 +265,7 @@ pub(crate) fn SuggestField(
                                     } else {
                                         "wishlist-artist-suggestion"
                                     }
+                                    disabled=move || disabled.get()
                                     on:mousedown=move |event| event.prevent_default()
                                     on:click=move |_| {
                                         match selected.clone() {
@@ -254,8 +273,11 @@ pub(crate) fn SuggestField(
                                                 title.set(next_title);
                                                 artist.set(next_artist);
                                                 fill_tempo_and_key(
+                                                    title,
+                                                    artist,
                                                     tempo,
                                                     musical_key,
+                                                    pending,
                                                     wishlist_lookup_track_features(id),
                                                 );
                                             }
@@ -263,13 +285,23 @@ pub(crate) fn SuggestField(
                                                 artist.set(name.clone());
                                                 if lookup_query_ready(&title.get_untracked(), &name) {
                                                     fill_tempo_and_key(
+                                                        title,
+                                                        artist,
                                                         tempo,
                                                         musical_key,
+                                                        pending,
                                                         wishlist_lookup_song_features(
                                                             title.get_untracked(),
                                                             name,
                                                         ),
                                                     );
+                                                } else {
+                                                    if let Some(tempo) = tempo {
+                                                        tempo.set(String::new());
+                                                    }
+                                                    if let Some(musical_key) = musical_key {
+                                                        musical_key.set(String::new());
+                                                    }
                                                 }
                                             }
                                         }

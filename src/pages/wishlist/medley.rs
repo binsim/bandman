@@ -288,13 +288,11 @@ pub(crate) fn MedleyNewSongForm(
     let tempo = RwSignal::new(String::new());
     let musical_key = RwSignal::new(String::new());
     let error = RwSignal::new(Option::<String>::None);
-    let create_pending = RwSignal::new(false);
     let create = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
-        if pending.get() || create_pending.get() || title.get().trim().is_empty() {
+        if pending.get() || title.get().trim().is_empty() {
             return;
         }
-        create_pending.set(true);
         pending.set(true);
         error.set(None);
         let title_value = title.get();
@@ -317,7 +315,6 @@ pub(crate) fn MedleyNewSongForm(
                 Ok(item) => on_created.run(item),
                 Err(message) => error.set(Some(message.to_string())),
             }
-            create_pending.set(false);
             pending.set(false);
         });
     };
@@ -335,7 +332,7 @@ pub(crate) fn MedleyNewSongForm(
                 link
                 tempo
                 musical_key
-                disabled=Signal::derive(move || pending.get() || create_pending.get())
+                pending
                 test_id_prefix="medley-new-song"
             />
             <Show when=move || error.get().is_some()>
@@ -345,7 +342,7 @@ pub(crate) fn MedleyNewSongForm(
                 <button
                     class="btn btn-primary btn-sm"
                     type="submit"
-                    disabled=move || pending.get() || create_pending.get() || title.get().trim().is_empty()
+                    disabled=move || pending.get() || title.get().trim().is_empty()
                     data-testid="medley-new-song-save"
                 >
                     {move || tr!("wishlist-medley-create-song")}
@@ -353,7 +350,7 @@ pub(crate) fn MedleyNewSongForm(
                 <button
                     class="btn btn-ghost btn-sm"
                     type="button"
-                    disabled=move || create_pending.get()
+                    disabled=move || pending.get()
                     data-testid="medley-new-song-cancel"
                     on:click=move |_| on_cancel.run(())
                 >
