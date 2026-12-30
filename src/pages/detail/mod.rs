@@ -1,4 +1,5 @@
 mod chrome;
+mod status;
 #[cfg(feature = "ssr")]
 mod comment_markdown;
 mod discussion;

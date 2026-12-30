@@ -30,6 +30,7 @@ fn song(id: u128, position: i32, round_id: Option<uuid::Uuid>) -> WishlistItem {
         program_position: Some(position),
         round_id,
         plan_only: false,
+        on_plan: false,
     }
 }
 

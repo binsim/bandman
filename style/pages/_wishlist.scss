@@ -156,6 +156,51 @@ body:has(.wishlist-detail-page) > main {
   color: var(--color-text-muted);
 }
 
+.wishlist-issue-status-picker {
+  position: relative;
+}
+
+button.wishlist-issue-state {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+
+  svg {
+    width: 0.85rem;
+    height: 0.85rem;
+  }
+}
+
+.wishlist-issue-status-menu {
+  position: absolute;
+  top: calc(100% + 0.35rem);
+  left: 0;
+  z-index: 41;
+  display: grid;
+  min-width: 10.5rem;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-card);
+
+  button {
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  button[aria-pressed="true"],
+  button:hover {
+    background: var(--color-bg);
+  }
+}
+
 .wishlist-issue-state {
   display: inline-flex;
   align-items: center;
@@ -178,6 +223,10 @@ body:has(.wishlist-detail-page) > main {
     background: #9a6700;
   }
 
+  &.is-ready {
+    background: #0550ae;
+  }
+
   &.is-rejected {
     background: #cf222e;
   }
@@ -185,11 +234,20 @@ body:has(.wishlist-detail-page) > main {
   &.is-in-program {
     background: #0969da;
   }
+
+  &.is-on-plan {
+    background: #0f766e;
+  }
 }
 
 .wishlist-status-badge {
   background: color-mix(in srgb, #9a6700 16%, transparent);
   color: #9a6700;
+
+  &.is-ready {
+    background: color-mix(in srgb, #0550ae 16%, transparent);
+    color: #0550ae;
+  }
 }
 
 .wishlist-issue-layout {

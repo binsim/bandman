@@ -690,3 +690,26 @@ async fn disposing_a_promoted_song_only_removes_it_from_the_plan(pool: PgPool) {
             .any(|item| item.id == song_id)
     );
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn catalog_marks_songs_that_are_on_the_plan(pool: PgPool) {
+    let planned = song(&pool, "On the plan").await;
+    let idle = song(&pool, "Not on the plan").await;
+    add_entry(&pool, ProgramEntryRef::Song(planned.id), PlanSection::Preparing)
+        .await
+        .unwrap();
+
+    let catalog = WishlistItem::list_catalog(&pool).await.unwrap();
+    assert!(
+        catalog
+            .iter()
+            .find(|item| item.id == planned.id)
+            .is_some_and(|item| item.on_plan)
+    );
+    assert!(
+        catalog
+            .iter()
+            .find(|item| item.id == idle.id)
+            .is_some_and(|item| !item.on_plan)
+    );
+}

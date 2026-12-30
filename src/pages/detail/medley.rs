@@ -163,6 +163,17 @@ pub(super) fn MedleyDetail(
             })
             in_program
             plan_only=false
+            on_plan=Signal::derive(move || songs.get().first().is_some_and(|item| item.on_plan))
+            can_change=can_edit && !in_program
+            item_id=None
+            medley_id=Some(id)
+            on_status=Some(Callback::new(move |status| {
+                items.update(|items| {
+                    for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
+                        item.status = status;
+                    }
+                });
+            }))
             byline=Signal::derive(move || {
                 created_by
                     .get()

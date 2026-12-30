@@ -40,7 +40,7 @@ pub(super) fn CommentThread(
             !collapsed_threads.get().contains(&comment_id)
         }
     };
-    let comment_reply_open = RwSignal::new(false);
+    let reply_open = RwSignal::new(false);
     let resolve_pending = RwSignal::new(false);
     let resolve_error = RwSignal::new(Option::<String>::None);
     let set_resolved = move |_| {
@@ -142,13 +142,13 @@ pub(super) fn CommentThread(
                         }).collect_view()}
                     </div>
                 </Show>
-                <Show when=move || !is_thread && !deleted && !comment_reply_open.get()>
+                <Show when=move || !is_thread && !deleted && !reply_open.get()>
                     <div class="wishlist-discussion-comment-reply-action">
                         <button
                             class="btn btn-ghost btn-sm"
                             type="button"
                             data-testid="wishlist-comment-reply-open"
-                            on:click=move |_| comment_reply_open.set(true)
+                            on:click=move |_| reply_open.set(true)
                         >
                             {move || tr!("wishlist-comment-reply")}
                         </button>
@@ -156,7 +156,7 @@ pub(super) fn CommentThread(
                 </Show>
                 <Show when=move || {
                     !deleted
-                        && ((!is_thread && comment_reply_open.get())
+                        && ((!is_thread && reply_open.get())
                             || (is_thread && (replies_open() || !has_replies)))
                 }>
                     <ReplyBox
@@ -165,6 +165,7 @@ pub(super) fn CommentThread(
                         member_name=member_name.clone()
                         expanded_threads
                         show_resolve=is_thread && !resolved
+                        resolved
                         collapsed_threads
                     />
                 </Show>
@@ -347,6 +348,7 @@ fn ReplyBox(
     expanded_threads: RwSignal<HashSet<uuid::Uuid>>,
     collapsed_threads: RwSignal<HashSet<uuid::Uuid>>,
     #[prop(optional)] show_resolve: bool,
+    #[prop(optional)] resolved: bool,
 ) -> impl IntoView {
     view! {
         <CommentForm
@@ -356,6 +358,7 @@ fn ReplyBox(
             initial=member_initial(&member_name)
             reload
             show_resolve
+            resolved
             on_success=Callback::new(move |_| {
                 expanded_threads.update(|ids| {
                     ids.insert(comment_id);

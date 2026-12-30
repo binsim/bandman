@@ -79,6 +79,19 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
   test("creator can change the song status", async ({ page }) => {
     const title = `Status song ${role} ${testRunId}`;
     await tools.openCreatedSongDetail(page, title);
+    await page.getByTestId("wishlist-issue-status").click();
+    await expect(page.getByTestId("wishlist-issue-status-rejected")).toHaveCount(0);
+    await expect(page.getByTestId("wishlist-issue-status-on-plan")).toHaveCount(0);
+    await expect(page.getByTestId("wishlist-issue-status-in-program")).toHaveCount(0);
+    await page.getByTestId("wishlist-issue-status-in-progress").click();
+    await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+      /In progress|In Bearbeitung/,
+    );
+    await page.getByTestId("wishlist-issue-status").click();
+    await page.getByTestId("wishlist-issue-status-ready").click();
+    await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+      /Ready|Probenbereit/,
+    );
     await page.getByTestId("wishlist-issue-close").click();
     await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
       /Rejected|Abgelehnt/,

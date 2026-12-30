@@ -24,6 +24,8 @@ pub(super) fn DiscussionPanel(
 ) -> impl IntoView {
     let reload = RwSignal::new(0u32);
     let primed = StoredValue::new(false);
+    #[cfg(feature = "hydrate")]
+    let stick_to_bottom = RwSignal::new(false);
     Effect::new(move |_| {
         items.track();
         if primed.get_value() {
@@ -32,19 +34,35 @@ pub(super) fn DiscussionPanel(
             primed.set_value(true);
         }
     });
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        if reload.get() > 0 {
+            stick_to_bottom.set(page_is_near_bottom());
+        }
+    });
     let thread = Resource::new(
         move || reload.get(),
         move |_| async move { wishlist_discussion(item_id, medley_id).await },
     );
+    let last_thread = RwSignal::new(None);
+    Effect::new(move |_| {
+        if let Some(value) = thread.get() {
+            last_thread.set(Some(value));
+        }
+    });
     #[cfg(feature = "hydrate")]
     {
         let open_threads = expect_context::<OpenThreadCount>().0;
         Effect::new(move |_| {
-            let next = match thread.get() {
-                Some(Ok(value)) => open_thread_count(&value),
-                _ => 0,
-            };
-            open_threads.set(next);
+            if let Some(Ok(value)) = thread.get() {
+                open_threads.set(open_thread_count(&value));
+            }
+        });
+        Effect::new(move |_| {
+            if thread.get().is_some() && stick_to_bottom.get_untracked() {
+                scroll_page_to_bottom();
+                stick_to_bottom.set(false);
+            }
         });
     }
     let member_store = StoredValue::new(member);
@@ -58,8 +76,8 @@ pub(super) fn DiscussionPanel(
                 <OpenThreadsJump test_id="wishlist-discussion-open-threads"/>
             </div>
             <div class="wishlist-discussion-flow">
-                <Suspense fallback=|| view! { <p class="muted">{move || tr!("wishlist-loading")}</p> }>
-                    {move || match thread.get() {
+                <Transition fallback=|| view! { <p class="muted">{move || tr!("wishlist-loading")}</p> }>
+                    {move || match thread.get().or_else(|| last_thread.get()) {
                         Some(Ok(thread)) => {
                             view! {
                                 <DiscussionTimeline
@@ -76,7 +94,7 @@ pub(super) fn DiscussionPanel(
                         }.into_any(),
                         None => ().into_any(),
                     }}
-                </Suspense>
+                </Transition>
                 <CommentForm
                     item_id
                     medley_id
@@ -187,6 +205,7 @@ fn EventBody(event: DiscussionEvent) -> impl IntoView {
                     <span
                         class="wishlist-issue-state"
                         class:is-in-progress=status == "in_progress"
+                        class:is-ready=status == "ready"
                         class:is-rejected=status == "rejected"
                     >
                         <span aria-hidden="true"></span>
@@ -243,6 +262,7 @@ fn event_text(event: &DiscussionEvent) -> String {
 fn status_event_label(detail: &str) -> String {
     match detail {
         "in_progress" => tr!("wishlist-issue-in-progress").to_string(),
+        "ready" => tr!("wishlist-issue-ready").to_string(),
         "rejected" => tr!("wishlist-issue-rejected").to_string(),
         _ => tr!("wishlist-issue-open").to_string(),
     }
@@ -262,6 +282,7 @@ pub(super) fn CommentForm(
     #[prop(optional)] on_status: Option<Callback<WishlistStatus>>,
     #[prop(optional)] on_success: Option<Callback<()>>,
     #[prop(optional)] show_resolve: bool,
+    #[prop(optional)] resolved: bool,
 ) -> impl IntoView {
     let body = RwSignal::new(String::new());
     let pending = RwSignal::new(false);
@@ -430,7 +451,13 @@ pub(super) fn CommentForm(
                             fallback=move || view! {
                                 <button class="btn btn-primary btn-sm" type="submit" data-testid="wishlist-discussion-submit"
                                     disabled=move || pending.get()>
-                                    {move || tr!("wishlist-comment-reply")}
+                                    {move || {
+                                        if resolved {
+                                            tr!("wishlist-thread-reopen")
+                                        } else {
+                                            tr!("wishlist-comment-reply")
+                                        }
+                                    }}
                                 </button>
                             }
                         >
@@ -521,5 +548,33 @@ async fn post_comment(
         let _ = (item_id, medley_id, parent_id, thread, body);
         Ok(())
     }
+}
+
+#[cfg(feature = "hydrate")]
+fn page_is_near_bottom() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let Some(root) = window.document().and_then(|document| document.document_element()) else {
+        return false;
+    };
+    let scroll_y = window.scroll_y().unwrap_or(0.0);
+    let viewport = window
+        .inner_height()
+        .ok()
+        .and_then(|value| value.as_f64())
+        .unwrap_or(0.0);
+    scroll_y + viewport >= f64::from(root.scroll_height()) - 8.0
+}
+
+#[cfg(feature = "hydrate")]
+fn scroll_page_to_bottom() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(root) = window.document().and_then(|document| document.document_element()) else {
+        return;
+    };
+    window.scroll_to_with_x_and_y(0.0, f64::from(root.scroll_height()));
 }
 

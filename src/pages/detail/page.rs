@@ -56,7 +56,7 @@ pub fn DetailPage() -> impl IntoView {
 
     view! {
         <div class="wishlist-detail-page">
-            <Suspense fallback=|| view! {
+            <Transition fallback=|| view! {
                 <p class="muted">{move || tr!("wishlist-loading")}</p>
             }>
                 {move || match member.get().flatten() {
@@ -74,7 +74,7 @@ pub fn DetailPage() -> impl IntoView {
                     },
                     None => ().into_any(),
                 }}
-            </Suspense>
+            </Transition>
         </div>
     }
 }

@@ -384,6 +384,11 @@ fn WishlistRow(
                                 {move || tr!("wishlist-issue-in-progress")}
                             </span>
                         </Show>
+                        <Show when=move || item.get().status == WishlistStatus::Ready>
+                            <span class="wishlist-badge wishlist-status-badge is-ready" data-testid="wishlist-status-ready">
+                                {move || tr!("wishlist-issue-ready")}
+                            </span>
+                        </Show>
                         <Show when=move || {
                             item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
                         }>

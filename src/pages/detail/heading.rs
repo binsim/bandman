@@ -1,4 +1,4 @@
-use super::chrome::StatusControl;
+use super::status::StatusControl;
 use crate::components::icons::CommentsIcon;
 use crate::models::WishlistStatus;
 use leptos::prelude::*;
@@ -21,6 +21,11 @@ pub(super) fn IssueHeading(
     status: Signal<WishlistStatus>,
     in_program: bool,
     plan_only: bool,
+    on_plan: Signal<bool>,
+    can_change: bool,
+    item_id: Option<uuid::Uuid>,
+    medley_id: Option<uuid::Uuid>,
+    on_status: Option<Callback<WishlistStatus>>,
     byline: Signal<Option<String>>,
     editing: RwSignal<bool>,
     children: Children,
@@ -55,7 +60,16 @@ pub(super) fn IssueHeading(
                 style:width=move || compact.get().then(|| format!("{}px", pin.width.get()))
             >
                 <div class="wishlist-issue-state-line">
-                    <StatusControl status in_program plan_only/>
+                    <StatusControl
+                        status
+                        in_program
+                        plan_only
+                        on_plan
+                        can_change
+                        item_id
+                        medley_id
+                        on_status
+                    />
                     <Show when=move || byline.get().is_some()>
                         <span class="wishlist-issue-byline">{move || byline.get().unwrap_or_default()}</span>
                     </Show>

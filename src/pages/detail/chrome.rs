@@ -4,7 +4,7 @@ use crate::components::{
     label_picker::{LabelOption, LabelPicker},
     option_picker::{OptionPicker, SelectOption},
 };
-use crate::models::{SongCategory, SongMetadataOptions, WishlistItem, WishlistStatus};
+use crate::models::{SongCategory, SongMetadataOptions, WishlistItem};
 use crate::pages::wishlist::api::wishlist_move_category;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -28,45 +28,12 @@ pub(super) fn apply_saved_song(item: RwSignal<WishlistItem>, mut updated: Wishli
     updated.medley_category = existing.medley_category;
     updated.medley_labels = existing.medley_labels;
     updated.feedback = existing.feedback;
+    updated.plan_only = existing.plan_only;
+    updated.on_plan = existing.on_plan;
     if existing.medley_id.is_some() {
         updated.status = existing.status;
     }
     item.set(updated);
-}
-
-pub(super) fn status_label(status: WishlistStatus, in_program: bool) -> String {
-    if in_program {
-        tr!("wishlist-issue-in-program").to_string()
-    } else {
-        match status {
-            WishlistStatus::Open => tr!("wishlist-issue-open").to_string(),
-            WishlistStatus::InProgress => tr!("wishlist-issue-in-progress").to_string(),
-            WishlistStatus::Rejected => tr!("wishlist-issue-rejected").to_string(),
-        }
-    }
-}
-
-/// Status badge. Closing and reopening happens in the discussion, like a GitHub issue.
-#[component]
-pub(super) fn StatusControl(
-    status: Signal<WishlistStatus>,
-    in_program: bool,
-    plan_only: bool,
-) -> impl IntoView {
-    view! {
-        <Show when=move || !plan_only>
-            <span
-                class="wishlist-issue-state"
-                class:is-in-progress=move || !in_program && status.get() == WishlistStatus::InProgress
-                class:is-rejected=move || !in_program && status.get() == WishlistStatus::Rejected
-                class:is-in-program=in_program
-                data-testid="wishlist-issue-status"
-            >
-                <span aria-hidden="true"></span>
-                {move || status_label(status.get(), in_program)}
-            </span>
-        </Show>
-    }
 }
 
 /// Button with confirmation that moves a song or a whole medley into the program.

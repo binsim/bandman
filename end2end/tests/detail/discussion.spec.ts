@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { ADMIN_FILE, gotoHydrated, waitForHydration } from "../helpers";
 import {
   baseURL,
@@ -111,15 +111,20 @@ test("members can discuss a song and attach files", async ({
     .filter({ hasText: /Resolve thread|Thread schließen/ })
     .click();
   await expect(emptyThread).toContainText(/Resolved|Geschlossen/);
-  await expect(emptyThread.getByTestId("wishlist-thread-reopen")).toHaveCount(0);
   await emptyThread.getByTestId("wishlist-discussion-replies-toggle").click();
   await expect(panel).toContainText("Closing note");
+  await expect(
+    emptyThread.getByTestId("wishlist-discussion-submit"),
+  ).toHaveText(/Reopen thread|Thread neu öffnen/);
   await thread.getByTestId("wishlist-thread-resolve").first().click();
   await expect(thread.getByTestId("wishlist-discussion-replies-toggle")).toContainText(
     /1 reply|1 Antwort/,
   );
   await expect(panel.getByTestId("wishlist-discussion-open-threads")).toHaveCount(0);
   await thread.getByTestId("wishlist-discussion-replies-toggle").click();
+  await expect(thread.getByTestId("wishlist-discussion-submit")).toHaveText(
+    /Reopen thread|Thread neu öffnen/,
+  );
   await thread.getByTestId("wishlist-discussion-input").fill("Reopened");
   await thread.getByTestId("wishlist-discussion-submit").click();
   await expect(panel).toContainText("Reopened");
@@ -233,6 +238,68 @@ test("metadata changes appear in the discussion history", async ({ page }) => {
   await deleteSong(page.request, song.id);
 });
 
+test("label changes keep the scroll position stable", async ({ page }) => {
+  const title = `History label scroll ${testRunId}`;
+  const song = await createSong(page.request, { title });
+  await gotoHydrated(page, `/song/${song.id}`);
+  const panel = page.getByTestId("wishlist-discussion-panel");
+  const composer = panel.locator("form.wishlist-discussion-form").last();
+  for (let index = 1; index <= 8; index += 1) {
+    await composer.getByTestId("wishlist-discussion-input").fill(`Kommentar ${index}`);
+    await composer.getByTestId("wishlist-discussion-submit").click();
+    await expect(panel).toContainText(`Kommentar ${index}`);
+  }
+
+  await toggleFirstLabel(page);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(1);
+
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await toggleFirstLabel(page);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(0);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await page.evaluate(() => window.scrollTo(0, 400));
+  const middleBefore = await page.evaluate(() => window.scrollY);
+  expect(middleBefore).toBeGreaterThan(0);
+  await toggleFirstLabel(page);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(1);
+  expect(await page.evaluate(() => window.scrollY)).toBe(middleBefore);
+
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const before = await page.evaluate(() => ({
+    scrollY: window.scrollY,
+    maxScroll: document.documentElement.scrollHeight - window.innerHeight,
+  }));
+  expect(Math.abs(before.scrollY - before.maxScroll)).toBeLessThan(8);
+
+  await toggleFirstLabel(page);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(0);
+  const afterRemove = await page.evaluate(() => ({
+    scrollY: window.scrollY,
+    maxScroll: document.documentElement.scrollHeight - window.innerHeight,
+  }));
+  expect(Math.abs(afterRemove.scrollY - afterRemove.maxScroll)).toBeLessThan(8);
+
+  await toggleFirstLabel(page);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(1);
+  const afterAdd = await page.evaluate(() => ({
+    scrollY: window.scrollY,
+    maxScroll: document.documentElement.scrollHeight - window.innerHeight,
+  }));
+  expect(Math.abs(afterAdd.scrollY - afterAdd.maxScroll)).toBeLessThan(8);
+
+  await composer.getByTestId("wishlist-discussion-input").fill("Kommentar 9");
+  await composer.getByTestId("wishlist-discussion-submit").click();
+  await expect(panel).toContainText("Kommentar 9");
+  const afterComment = await page.evaluate(() => ({
+    scrollY: window.scrollY,
+    maxScroll: document.documentElement.scrollHeight - window.innerHeight,
+  }));
+  expect(Math.abs(afterComment.scrollY - afterComment.maxScroll)).toBeLessThan(8);
+
+  await deleteSong(page.request, song.id);
+});
+
 test("label changes show the affected label in the history", async ({
   page,
 }) => {
@@ -272,3 +339,17 @@ test("label changes show the affected label in the history", async ({
 
   await deleteSong(page.request, song.id);
 });
+
+async function toggleFirstLabel(page: Page) {
+  await page.getByTestId("wishlist-label-picker-open").click();
+  await page
+    .getByTestId("wishlist-label-picker-panel")
+    .locator(".label-picker-option")
+    .first()
+    .evaluate((element: HTMLElement) => element.click());
+  await expect(page.getByTestId("wishlist-song-labels-panel")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  await page.keyboard.press("Escape");
+}

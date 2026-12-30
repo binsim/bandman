@@ -182,6 +182,14 @@ pub(super) fn SongDetail(
             status=Signal::derive(move || item.get().status)
             in_program
             plan_only=item.get_untracked().plan_only
+            on_plan=Signal::derive(move || item.get().on_plan || item.get().plan_only)
+            can_change=can_edit && item.get_untracked().medley_id.is_none() && !in_program
+            item_id=Some(id)
+            medley_id=None
+            on_status=Some(Callback::new(move |status| {
+                item.update(|item| item.status = status);
+                on_updated.run(item.get_untracked());
+            }))
             byline=Signal::derive(move || {
                 Some(tr!("wishlist-proposed-by", {"name" => item.get().proposed_by}).to_string())
             })

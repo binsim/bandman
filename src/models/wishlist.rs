@@ -77,6 +77,7 @@ pub enum WishlistStatus {
     #[default]
     Open,
     InProgress,
+    Ready,
     Rejected,
 }
 
@@ -87,6 +88,7 @@ impl FromStr for WishlistStatus {
         match value {
             "open" => Ok(Self::Open),
             "in_progress" => Ok(Self::InProgress),
+            "ready" => Ok(Self::Ready),
             "rejected" => Ok(Self::Rejected),
             _ => Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
@@ -101,6 +103,7 @@ impl std::fmt::Display for WishlistStatus {
         f.write_str(match self {
             Self::Open => "open",
             Self::InProgress => "in_progress",
+            Self::Ready => "ready",
             Self::Rejected => "rejected",
         })
     }
@@ -139,6 +142,8 @@ pub struct WishlistItem {
     pub round_id: Option<Uuid>,
     /// True when the song exists only on the rehearsal plan.
     pub plan_only: bool,
+    /// True when the song or its medley is on the rehearsal plan.
+    pub on_plan: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -264,6 +269,7 @@ impl<'r> FromRow<'r, PgRow> for WishlistItem {
             program_position: row.try_get("program_position")?,
             round_id: row.try_get("round_id")?,
             plan_only: row.try_get("plan_only")?,
+            on_plan: row.try_get("on_plan").unwrap_or(false),
         })
     }
 }
@@ -283,6 +289,11 @@ macro_rules! songs_sql {
                 COALESCE(medley.program_position, item.program_position) AS program_position,
                 COALESCE(medley.round_id, item.round_id) AS round_id,
                 item.plan_only,
+                EXISTS (
+                    SELECT 1 FROM rehearsal_plan_entries AS plan_entry
+                    WHERE plan_entry.wishlist_item_id = item.id
+                       OR plan_entry.medley_id = membership.medley_id
+                ) AS on_plan,
                 COALESCE(medley.status, item.status) AS status
             FROM wishlist_items AS item
             LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
@@ -3238,6 +3249,12 @@ mod tests {
             .await
             .unwrap(),
             WishlistStatus::InProgress
+        );
+        assert_eq!(
+            WishlistItem::set_song_status(&pool, song.id, WishlistStatus::Ready, proposer.id, false)
+                .await
+                .unwrap(),
+            WishlistStatus::Ready
         );
         assert_eq!(
             WishlistItem::set_song_status(&pool, song.id, WishlistStatus::Rejected, admin.id, true)

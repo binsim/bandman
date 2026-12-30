@@ -188,6 +188,7 @@ mod tests {
             program_position: None,
             round_id: None,
             plan_only: false,
+            on_plan: false,
         }
     }
 

@@ -279,6 +279,16 @@ pub(super) fn WishlistMedley(
                     {move || tr!("wishlist-issue-in-progress")}
                 </span>
             </Show>
+            <Show when=move || {
+                songs
+                    .get()
+                    .first()
+                    .is_some_and(|song| song.status == crate::models::WishlistStatus::Ready)
+            }>
+                <span class="wishlist-badge wishlist-status-badge is-ready" data-testid="wishlist-status-ready">
+                    {move || tr!("wishlist-issue-ready")}
+                </span>
+            </Show>
         </section>
     }
     .into_any()
