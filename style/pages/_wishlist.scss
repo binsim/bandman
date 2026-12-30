@@ -1121,7 +1121,8 @@ body > main .wishlist-medley-header {
 }
 
 .wishlist-medley-song-title-edit {
-  flex: 1 1 16rem;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .wishlist-medley-song-number {
@@ -1148,9 +1149,16 @@ body > main .wishlist-medley-header {
   display: none;
 }
 
-.wishlist-medley-detail-song .wishlist-medley-song-info.is-editing,
+.wishlist-medley-detail-song .wishlist-medley-song-info.is-editing {
+  flex: 1 1 100%;
+}
+
 .wishlist-medley-detail-song:has(.wishlist-medley-song-title-edit) .wishlist-medley-detail-song-heading {
   flex: 1 1 100%;
+}
+
+.wishlist-medley-detail-song:has(.wishlist-medley-song-title-edit) .wishlist-feedback-inline {
+  display: none;
 }
 
 .wishlist-medley-detail-song .wishlist-medley-song-info.is-editing {
@@ -1158,8 +1166,7 @@ body > main .wishlist-medley-header {
   width: 100%;
 }
 
-.wishlist-medley-detail-song:has(.wishlist-medley-song-info.is-editing) .wishlist-feedback-inline,
-.wishlist-medley-detail-song:has(.wishlist-medley-song-title-edit) .wishlist-feedback-inline {
+.wishlist-medley-detail-song:has(.wishlist-medley-song-info.is-editing) .wishlist-feedback-inline {
   flex: 1 1 100%;
   margin-left: 0;
   justify-items: start;
@@ -1604,8 +1611,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   }
 
   .wishlist-medley-detail-song:has(.wishlist-medley-song-info.is-editing)
-    .wishlist-feedback-inline,
-  .wishlist-medley-detail-song:has(.wishlist-medley-song-title-edit)
     .wishlist-feedback-inline {
     flex: 1 1 100%;
     margin-left: 0;
