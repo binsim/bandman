@@ -89,6 +89,6 @@ pub use song_metadata::{
     SongMetadataSelection,
 };
 pub use wishlist::{
-    WISHLIST_MUSICAL_KEYS, WishlistCategory, WishlistData, WishlistFeedback, WishlistItem,
-    WishlistSongDetails,
+    WishlistCategory, WishlistData, WishlistFeedback, WishlistItem, WishlistSongDetails,
+    wishlist_musical_keys,
 };

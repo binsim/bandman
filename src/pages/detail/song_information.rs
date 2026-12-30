@@ -5,7 +5,7 @@ use crate::{
         icons::{EditIconButton, LinkIcon},
         inline_edit::{EditableField, focus_first_field, focus_left_editor},
     },
-    models::{WISHLIST_MUSICAL_KEYS, WishlistItem},
+    models::{WishlistItem, wishlist_musical_keys},
     pages::wishlist::{
         api::{wishlist_update_song_information, wishlist_update_song_title},
         song_lookup::{SongFeatureLookupButton, SongFeatureLookupSaveButton},
@@ -185,7 +185,7 @@ pub(super) fn SongInformationPanel(
                         <span class="field-label">{move || tr!("wishlist-key-label")}</span>
                         <select class="input" data-testid="wishlist-key" prop:value=move || musical_key.get() on:change=move |event| musical_key.set(event_target_value(&event)) disabled=move || pending.get()>
                             <option value="">{move || tr!("wishlist-key-unknown")}</option>
-                            {WISHLIST_MUSICAL_KEYS.iter().map(|key| view! { <option value=*key>{*key}</option> }).collect_view()}
+                            {wishlist_musical_keys().into_iter().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
                         </select>
                     </label>
                     <SongFeatureLookupButton
@@ -286,7 +286,7 @@ pub(super) fn SongInformationPanel(
                                 disabled=move || pending.get()
                             >
                                 <option value="">{move || tr!("wishlist-key-unknown")}</option>
-                                {WISHLIST_MUSICAL_KEYS.iter().map(|key| view! { <option value=*key>{*key}</option> }).collect_view()}
+                                {wishlist_musical_keys().into_iter().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
                             </select>
                         </EditableField>
                     </Show>

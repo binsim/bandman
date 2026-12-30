@@ -6,7 +6,7 @@ use super::{
     song_lookup::SongFeatureLookupButton,
     song_suggest::{SuggestField, SuggestKind},
 };
-use crate::models::WISHLIST_MUSICAL_KEYS;
+use crate::models::wishlist_musical_keys;
 use crate::{
     components::layout::PopupModal,
     models::{SongMetadataOptions, WishlistItem},
@@ -51,9 +51,12 @@ pub(super) fn WishlistSongFields(
         Some("medley-new-song") => "medley-new-song-lookup-features",
         _ => "wishlist-lookup-features",
     };
-    let key_options = WISHLIST_MUSICAL_KEYS
-        .iter()
-        .map(|key| view! { <option value=*key>{*key}</option> })
+    let key_options = wishlist_musical_keys()
+        .into_iter()
+        .map(|key| {
+            let value = key.clone();
+            view! { <option value=value>{key}</option> }
+        })
         .collect_view();
 
     view! {

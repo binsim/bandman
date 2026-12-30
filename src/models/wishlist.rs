@@ -10,13 +10,21 @@ use sqlx::{FromRow, PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::str::FromStr;
 use uuid::Uuid;
 
-pub const WISHLIST_MUSICAL_KEYS: &[&str] = &[
-    "C major", "C# major", "Db major", "D major", "D# major", "Eb major", "E major", "F major",
-    "F# major", "Gb major", "G major", "G# major", "Ab major", "A major", "A# major", "Bb major",
-    "B major", "Cb major", "C minor", "C# minor", "Db minor", "D minor", "D# minor", "Eb minor",
-    "E minor", "F minor", "F# minor", "Gb minor", "G minor", "G# minor", "Ab minor", "A minor",
-    "A# minor", "Bb minor", "B minor", "Cb minor",
+const MUSICAL_NOTES: &[&str] = &[
+    "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B",
+    "Cb",
 ];
+
+pub fn wishlist_musical_keys() -> Vec<String> {
+    ["major", "minor"]
+        .into_iter()
+        .flat_map(|mode| {
+            MUSICAL_NOTES
+                .iter()
+                .map(move |note| format!("{note} {mode}"))
+        })
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct WishlistSongDetails<'a> {
@@ -1563,7 +1571,10 @@ fn validate_musical_key(key: Option<&str>) -> Result<Option<String>, WishlistErr
     let Some(key) = key.map(str::trim).filter(|key| !key.is_empty()) else {
         return Ok(None);
     };
-    if !WISHLIST_MUSICAL_KEYS.contains(&key) {
+    if !wishlist_musical_keys()
+        .iter()
+        .any(|candidate| candidate == key)
+    {
         return Err(WishlistError::InvalidMusicalKey);
     }
     Ok(Some(key.to_string()))
