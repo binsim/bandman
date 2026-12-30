@@ -18,6 +18,7 @@ pub mod state;
 pub fn hydrate() {
     use crate::app::*;
     console_error_panic_hook::set_once();
+    crate::auth::install_unauthenticated_redirect();
     leptos::mount::hydrate_body(App);
     if let Some(body) = web_sys::window()
         .and_then(|window| window.document())

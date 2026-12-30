@@ -55,8 +55,6 @@ pub fn AppShell(children: Children) -> impl IntoView {
     on_cleanup(move || listener.remove());
 
     let location = use_location();
-    #[cfg(feature = "hydrate")]
-    crate::auth::install_unauthenticated_redirect();
     #[cfg(feature = "ssr")]
     let signed_out_redirect = crate::auth::login_href_with_search(
         &location.pathname.get_untracked(),

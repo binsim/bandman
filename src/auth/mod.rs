@@ -110,19 +110,11 @@ pub fn is_public_path(path: &str) -> bool {
 }
 
 #[cfg(feature = "hydrate")]
-static FETCH_REDIRECT_INSTALLED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-#[cfg(feature = "hydrate")]
 pub(crate) fn install_unauthenticated_redirect() {
-    use std::sync::atomic::Ordering;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen_futures::JsFuture;
 
-    if FETCH_REDIRECT_INSTALLED.swap(true, Ordering::Relaxed) {
-        return;
-    }
     let Some(window) = web_sys::window() else {
         return;
     };
