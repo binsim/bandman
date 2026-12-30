@@ -1300,15 +1300,8 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
 }
 
 .wishlist-medley-new-song {
-  display: grid;
-  gap: var(--space-3);
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-border);
-
-  h3 {
-    margin: 0;
-    font-size: 1rem;
-  }
 }
 
 .wishlist-medley-edit-list {
@@ -1886,6 +1879,10 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
 
 .wishlist-medley-song-title-edit .wishlist-feature-lookup .btn {
   min-height: 2.15rem;
+}
+
+.wishlist-medley-song-title-edit .form-actions {
+  grid-column: 1 / -1;
 }
 
 @media (max-width: 1100px) {

@@ -13,16 +13,7 @@ pub(crate) fn SongDetailFields(
     disabled: Signal<bool>,
     pending: RwSignal<bool>,
     error: RwSignal<Option<String>>,
-    test_id_prefix: Option<&'static str>,
 ) -> impl IntoView {
-    let field_id = |suffix: &str, default: &str| match test_id_prefix {
-        Some(prefix) => format!("{prefix}-{suffix}"),
-        None => default.to_string(),
-    };
-    let lookup_test_id = match test_id_prefix {
-        Some("medley-new-song") => "medley-new-song-lookup-features",
-        _ => "wishlist-lookup-features",
-    };
     let key_options = wishlist_musical_keys()
         .map(|key| {
             let value = key.clone();
@@ -36,7 +27,7 @@ pub(crate) fn SongDetailFields(
             <span class="field-label">{move || tr!("wishlist-link-label")}</span>
             <input
                 class="input"
-                data-testid=field_id("link", "wishlist-link")
+                data-testid="wishlist-link"
                 type="url"
                 maxlength="2048"
                 placeholder="https://"
@@ -49,7 +40,7 @@ pub(crate) fn SongDetailFields(
             <span class="field-label">{move || tr!("wishlist-tempo-label")}</span>
             <input
                 class="input"
-                data-testid=field_id("tempo", "wishlist-tempo")
+                data-testid="wishlist-tempo"
                 type="number"
                 min="20"
                 max="300"
@@ -64,7 +55,7 @@ pub(crate) fn SongDetailFields(
             <span class="field-label">{move || tr!("wishlist-key-label")}</span>
             <select
                 class="input"
-                data-testid=field_id("key", "wishlist-key")
+                data-testid="wishlist-key"
                 prop:value=move || musical_key.get()
                 on:change=move |event| musical_key.set(event_target_value(&event))
                 disabled=move || locked.get()
@@ -81,7 +72,7 @@ pub(crate) fn SongDetailFields(
             disabled
             pending
             error
-            test_id=lookup_test_id
+            test_id="wishlist-lookup-features"
         />
     }
 }

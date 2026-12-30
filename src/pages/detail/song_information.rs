@@ -319,6 +319,52 @@ pub(super) fn SongInformationPanel(
 }
 
 #[component]
+pub(super) fn CompactSongDetails(
+    title: RwSignal<String>,
+    artist: RwSignal<String>,
+    link: RwSignal<String>,
+    tempo: RwSignal<String>,
+    musical_key: RwSignal<String>,
+    disabled: Signal<bool>,
+    lookup_pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
+    #[prop(default = "wishlist-link")] link_test_id: &'static str,
+    #[prop(default = "wishlist-tempo")] tempo_test_id: &'static str,
+    #[prop(default = "wishlist-key")] key_test_id: &'static str,
+    #[prop(default = "wishlist-song-lookup-features")] lookup_test_id: &'static str,
+) -> impl IntoView {
+    view! {
+        <div class="wishlist-song-information-add">
+            <label class="field">
+                <span class="field-label">{move || tr!("wishlist-link-label")}</span>
+                <input class="input" data-testid=link_test_id type="url" maxlength="2048" prop:value=move || link.get() on:input=move |event| link.set(event_target_value(&event)) disabled=move || disabled.get()/>
+            </label>
+            <label class="field">
+                <span class="field-label">{move || tr!("wishlist-tempo-label")}</span>
+                <input class="input" data-testid=tempo_test_id type="number" min="20" max="300" prop:value=move || tempo.get() on:input=move |event| tempo.set(event_target_value(&event)) disabled=move || disabled.get()/>
+            </label>
+            <label class="field">
+                <span class="field-label">{move || tr!("wishlist-key-label")}</span>
+                <select class="input" data-testid=key_test_id prop:value=move || musical_key.get() on:change=move |event| musical_key.set(event_target_value(&event)) disabled=move || disabled.get()>
+                    <option value="">{move || tr!("wishlist-key-unknown")}</option>
+                    {wishlist_musical_keys().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
+                </select>
+            </label>
+            <SongFeatureLookupButton
+                title=Signal::derive(move || title.get())
+                artist=Signal::derive(move || artist.get())
+                tempo
+                musical_key
+                disabled
+                pending=lookup_pending
+                error
+                test_id=lookup_test_id
+            />
+        </div>
+    }
+}
+
+#[component]
 pub(super) fn SongTitleEditor(
     item: RwSignal<WishlistItem>,
     can_edit: bool,
@@ -542,33 +588,16 @@ pub(super) fn SongTitleEditor(
                     with_label=compact
                 />
                 <Show when=move || compact>
-                    <div class="wishlist-song-information-add">
-                        <label class="field">
-                            <span class="field-label">{move || tr!("wishlist-link-label")}</span>
-                            <input class="input" data-testid="wishlist-link" type="url" maxlength="2048" prop:value=move || link.get() on:input=move |event| link.set(event_target_value(&event)) disabled=move || pending.get()/>
-                        </label>
-                        <label class="field">
-                            <span class="field-label">{move || tr!("wishlist-tempo-label")}</span>
-                            <input class="input" data-testid="wishlist-tempo" type="number" min="20" max="300" prop:value=move || tempo.get() on:input=move |event| tempo.set(event_target_value(&event)) disabled=move || pending.get()/>
-                        </label>
-                        <label class="field">
-                            <span class="field-label">{move || tr!("wishlist-key-label")}</span>
-                            <select class="input" data-testid="wishlist-key" prop:value=move || musical_key.get() on:change=move |event| musical_key.set(event_target_value(&event)) disabled=move || pending.get()>
-                                <option value="">{move || tr!("wishlist-key-unknown")}</option>
-                                {wishlist_musical_keys().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
-                            </select>
-                        </label>
-                        <SongFeatureLookupButton
-                            title=Signal::derive(move || title.get())
-                            artist=Signal::derive(move || artist.get())
-                            tempo
-                            musical_key
-                            disabled=pending.into()
-                            pending=lookup_pending
-                            error
-                            test_id="wishlist-song-lookup-features"
-                        />
-                    </div>
+                    <CompactSongDetails
+                        title
+                        artist
+                        link
+                        tempo
+                        musical_key
+                        disabled=pending.into()
+                        lookup_pending
+                        error
+                    />
                 </Show>
                 <Show when=move || error.get().is_some()>
                     <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>

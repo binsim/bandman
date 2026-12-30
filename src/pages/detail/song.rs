@@ -215,7 +215,6 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
                                 disabled=pending.into()
                                 pending=lookup_pending
                                 error=create_error
-                                test_id_prefix=None
                             />
                         </div>
                     </section>

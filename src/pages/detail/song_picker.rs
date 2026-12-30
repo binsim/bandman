@@ -1,3 +1,4 @@
+use super::song_information::CompactSongDetails;
 use crate::components::icons::PlusIcon;
 use crate::models::WishlistItem;
 use crate::pages::{
@@ -9,7 +10,6 @@ use crate::pages::{
     wishlist::{
         api::wishlist_create_with_metadata,
         grouping::sort_wishlist_items,
-        modify_song::SongDetailFields,
         song_suggest::{SuggestField, SuggestKind},
     },
 };
@@ -303,51 +303,49 @@ fn MedleyNewSongForm(
 
     view! {
         <form
-            class="wishlist-medley-new-song"
+            class="wishlist-title-edit wishlist-medley-song-title-edit wishlist-medley-new-song"
             data-testid="medley-new-song-form"
             on:submit=create
         >
-            <h3>{move || tr!("wishlist-medley-create-song")}</h3>
-            <div class="form-fields">
-                <SuggestField
-                    kind=SuggestKind::Title
-                    title
-                    artist
-                    tempo
-                    musical_key
-                    pending=lookup_pending
-                    error
-                    disabled=busy
-                    test_id="medley-new-song-title".to_string()
-                    with_label=true
-                    with_placeholders=true
-                    required=true
-                />
-                <SuggestField
-                    kind=SuggestKind::Artist
-                    title
-                    artist
-                    tempo
-                    musical_key
-                    pending=lookup_pending
-                    error
-                    disabled=busy
-                    test_id="medley-new-song-artist".to_string()
-                    with_label=true
-                    with_placeholders=true
-                />
-                <SongDetailFields
-                    title
-                    artist
-                    link
-                    tempo
-                    musical_key
-                    disabled=pending.into()
-                    pending=lookup_pending
-                    error
-                    test_id_prefix=Some("medley-new-song")
-                />
-            </div>
+            <SuggestField
+                kind=SuggestKind::Title
+                title
+                artist
+                tempo
+                musical_key
+                pending=lookup_pending
+                error
+                disabled=busy
+                test_id="medley-new-song-title".to_string()
+                with_label=true
+                required=true
+            />
+            <SuggestField
+                kind=SuggestKind::Artist
+                title
+                artist
+                tempo
+                musical_key
+                pending=lookup_pending
+                error
+                disabled=busy
+                test_id="medley-new-song-artist".to_string()
+                with_label=true
+            />
+            <CompactSongDetails
+                title
+                artist
+                link
+                tempo
+                musical_key
+                disabled=busy
+                lookup_pending
+                error
+                link_test_id="medley-new-song-link"
+                tempo_test_id="medley-new-song-tempo"
+                key_test_id="medley-new-song-key"
+                lookup_test_id="medley-new-song-lookup-features"
+            />
             <Show when=move || error.get().is_some()>
                 <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
@@ -357,6 +355,7 @@ fn MedleyNewSongForm(
                     type="submit"
                     disabled=move || busy.get() || title.get().trim().is_empty()
                     data-testid="medley-new-song-save"
+                    on:mousedown=move |event| event.prevent_default()
                 >
                     {move || tr!("wishlist-medley-create-song")}
                 </button>
@@ -365,6 +364,7 @@ fn MedleyNewSongForm(
                     type="button"
                     disabled=move || busy.get()
                     data-testid="medley-new-song-cancel"
+                    on:mousedown=move |event| event.prevent_default()
                     on:click=move |_| on_cancel.run(())
                 >
                     {move || tr!("admin-cancel")}
