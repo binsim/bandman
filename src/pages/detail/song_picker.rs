@@ -182,6 +182,7 @@ pub(super) fn MedleySongPicker(
                                             ids.push(song_id);
                                         }
                                     });
+                                    query.set(String::new());
                                     new_song_title.set(None);
                                 })
                                 on_cancel=Callback::new(move |_: ()| new_song_title.set(None))
@@ -232,19 +233,21 @@ pub(super) fn MedleySongPicker(
                         />
                         <Show when=move || filtered_candidates.get().is_empty()>
                             <p class="muted" role="status">{move || tr!("wishlist-song-search-empty")}</p>
-                            <button
-                                class="btn btn-ghost btn-sm"
-                                type="button"
-                                disabled=move || disabled.get()
-                                data-testid="medley-create-song-button"
-                                on:click=move |_| {
-                                    new_song_title.set(Some(query.get().trim().to_string()));
-                                }
-                            >
-                                {move || tr!("wishlist-medley-create-song")}
-                            </button>
                         </Show>
                     </div>
+                </Show>
+                <Show when=move || new_song_title.get().is_none()>
+                    <button
+                        class="btn btn-ghost btn-sm wishlist-medley-create-song"
+                        type="button"
+                        disabled=move || disabled.get()
+                        data-testid="medley-create-song-button"
+                        on:click=move |_| {
+                            new_song_title.set(Some(query.get().trim().to_string()));
+                        }
+                    >
+                        {move || tr!("wishlist-medley-create-song")}
+                    </button>
                 </Show>
             </div>
         </section>

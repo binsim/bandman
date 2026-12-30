@@ -1290,6 +1290,10 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   border-top: 1px solid var(--color-border);
 }
 
+.wishlist-medley-create-song {
+  margin-top: var(--space-3);
+}
+
 .wishlist-medley-new-song {
   display: grid;
   gap: var(--space-3);

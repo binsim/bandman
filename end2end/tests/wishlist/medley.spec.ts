@@ -46,6 +46,30 @@ testWishlistRoles("medley", { heavyCross: false }, (tools) => {
     await expect(
       createMedleyForm.getByTestId("wishlist-medley-songs-required"),
     ).toBeVisible();
+    await expect(
+      createMedleyForm.getByTestId("medley-create-song-button"),
+    ).toBeVisible();
+
+    const createdTitle = `Medley create song ${role} ${testRunId}`;
+    await createMedleyForm.getByTestId("medley-create-song-button").click();
+    await expect(
+      createMedleyForm.getByTestId("medley-create-song-button"),
+    ).toHaveCount(0);
+    await page.getByTestId("medley-new-song-title").fill(createdTitle);
+    await page.getByTestId("medley-new-song-artist").fill("New Artist");
+    await page.getByTestId("medley-new-song-save").click();
+    const createdRow = createMedleyForm
+      .locator(".wishlist-medley-edit-row")
+      .filter({ hasText: createdTitle });
+    await expect(createdRow).toBeVisible();
+    const createdId = await createdRow.getAttribute("data-medley-edit-song-id");
+    if (!createdId) {
+      throw new Error("Created medley song has no data-medley-edit-song-id");
+    }
+    tools.songs.push({ id: createdId, title: createdTitle });
+    await expect(
+      createMedleyForm.getByTestId("medley-create-song-button"),
+    ).toBeVisible();
 
     const [first, second, third] = medleySongs;
     await searchSongs.fill(medleySongs[0].title);
