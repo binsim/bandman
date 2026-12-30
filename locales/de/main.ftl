@@ -19,9 +19,7 @@ home-title = Eure Band, im Takt
 home-lead = Wünsche, Probenpläne und das Live-Programm — gemeinsam.
 
 ## Login
-login-eyebrow = Bandman
 login-title = Anmelden
-login-lead = Melde dich mit deinem Namen und Passwort an.
 login-name-label = Name
 login-password-label = Passwort
 login-submit = Anmelden

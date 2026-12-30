@@ -46,7 +46,6 @@ pub fn SetupPage() -> impl IntoView {
             <section class="login-page">
                 <div class="login-card">
                     <Brand/>
-                    <p class="eyebrow">{move || tr!("login-eyebrow")}</p>
                     <h1 class="login-title" data-testid="setup-title">{move || tr!("setup-title")}</h1>
                     <Suspense fallback=move || view! { <p class="muted">{move || tr!("setup-loading")}</p> }>
                         {move || match member_name.get() {

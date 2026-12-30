@@ -19,9 +19,7 @@ home-title = Your band, in sync
 home-lead = Manage wishes, rehearsal plans, and the live program — together.
 
 ## Login
-login-eyebrow = Bandman
 login-title = Sign in
-login-lead = Sign in with your name and password.
 login-name-label = Name
 login-password-label = Password
 login-submit = Sign in

@@ -102,9 +102,7 @@ pub fn LoginPage() -> impl IntoView {
             <section class="login-page">
                 <div class="login-card">
                     <Brand/>
-                    <p class="eyebrow">{move || tr!("login-eyebrow")}</p>
                     <h1 class="login-title" data-testid="login-title">{move || tr!("login-title")}</h1>
-                    <p class="login-lead">{move || tr!("login-lead")}</p>
 
                     <form class="login-form" data-testid="login-form" on:submit=on_submit>
                         <label class="field">
