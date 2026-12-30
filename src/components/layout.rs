@@ -25,6 +25,23 @@ pub fn PopupModal(
 }
 
 #[component]
+pub fn Brand(#[prop(optional)] on_click: Option<Callback<ev::MouseEvent>>) -> impl IntoView {
+    view! {
+        <div
+            class="brand"
+            on:click=move |ev| {
+                if let Some(on_click) = on_click {
+                    on_click.run(ev);
+                }
+            }
+        >
+            <span class="mark">"♪"</span>
+            <span class="name" data-testid="brand-name">"Bandman"</span>
+        </div>
+    }
+}
+
+#[component]
 pub fn AppShell(children: Children) -> impl IntoView {
     let nav_open = RwSignal::new(false);
     let menu_open = RwSignal::new(false);
@@ -35,28 +52,50 @@ pub fn AppShell(children: Children) -> impl IntoView {
     });
     on_cleanup(move || listener.remove());
 
-    let auth_revision = RwSignal::new(0_u64);
-    provide_context(auth_revision);
+    let location = use_location();
+    #[cfg(feature = "ssr")]
+    let signed_out_redirect = crate::auth::login_href_with_search(
+        &location.pathname.get_untracked(),
+        &location.search.get_untracked(),
+    );
 
-    let member = Resource::new(
-        move || auth_revision.get(),
-        |_| async move { current_member().await.ok().flatten() },
+    let member = Resource::new_blocking(
+        {
+            let pathname = location.pathname;
+            // Recheck the session on every page, including ones that load no API.
+            move || pathname.get()
+        },
+        |_| async move { current_member().await.ok() },
     );
     provide_context(member);
 
+    // Hydration can keep a signed-out member when the SSR redirect misses.
+    #[cfg(feature = "hydrate")]
+    Effect::new(move |_| {
+        if member.get() == Some(None) {
+            crate::auth::redirect_to_login();
+        }
+    });
+
     view! {
         <header data-testid="topbar">
-            <div class="brand" style="border: none" on:click=move |ev| { nav_open.update(|open| *open = !*open); menu_open.set(false); ev.stop_propagation();}>
-                <span class="mark">"♪"</span>
-                <span class="name" data-testid="brand-name">"Bandman"</span>
-            </div>
+            <Brand on_click=Callback::new(move |ev: ev::MouseEvent| {
+                nav_open.update(|open| *open = !*open);
+                menu_open.set(false);
+                ev.stop_propagation();
+            })/>
             <Suspense fallback=|| ()>
-                {move || match member.get().flatten() {
-                    Some(m) => view! {
+                {move || match member.get() {
+                    Some(Some(m)) => view! {
                         <Navigation role=m.role navigation_open=nav_open.get() />
                         <UserIcon member=m menu_open=menu_open nav_open=nav_open/>
                     }.into_any(),
-                    None => view! { <LoginButton /> }.into_any()
+                    Some(None) => {
+                        #[cfg(feature = "ssr")]
+                        leptos_axum::redirect(&signed_out_redirect);
+                        ().into_any()
+                    }
+                    None => ().into_any(),
                 }}
             </Suspense>
         </header>
@@ -90,43 +129,8 @@ fn Navigation(role: MemberRole, navigation_open: bool) -> impl IntoView {
     }
 }
 #[component]
-fn LoginButton() -> impl IntoView {
-    let location = use_location();
-
-    view! {
-        <Show when=move || location.pathname.get() != "/login">
-            <div class="user-icon-container">
-                <A
-                    href=move || {
-                        crate::auth::login_href_with_search(
-                            &location.pathname.get(),
-                            &location.search.get(),
-                        )
-                    }
-                    attr:class="btn btn-primary btn-sm"
-                    attr:data-testid="login-btn"
-                >
-                    {move || tr!("nav-login")}
-                </A>
-            </div>
-        </Show>
-    }
-    .into_any()
-}
-
-#[component]
 fn UserIcon(member: Member, menu_open: RwSignal<bool>, nav_open: RwSignal<bool>) -> impl IntoView {
-    let auth_revision = expect_context::<RwSignal<u64>>();
-    let logout_action = Action::new(move |_| {
-        let auth_revision = auth_revision;
-        async move {
-            let signed_out = logout().await.is_ok();
-            if signed_out {
-                auth_revision.update(|revision| *revision += 1);
-            }
-            signed_out
-        }
-    });
+    let logout_action = Action::new(move |_| async move { logout().await.is_ok() });
 
     Effect::new(move |_| {
         if logout_action.value().get() == Some(true) {

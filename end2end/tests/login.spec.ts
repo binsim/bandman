@@ -315,7 +315,8 @@ test.describe("setup link", () => {
     await expect(page.getByTestId("account-password-success")).toBeVisible();
     await expect(page.getByTestId("user-icon")).toBeVisible();
     await gotoHydrated(otherPage, "/");
-    await expect(otherPage.getByTestId("login-btn")).toBeVisible();
+    await expect(otherPage).toHaveURL(/\/login\?next=\//);
+    await expect(otherPage.getByTestId("login-form")).toBeVisible();
     await other.close();
 
     const cleanup = await browser.newContext();
@@ -357,7 +358,8 @@ test.describe("Admin session", () => {
 
     await page.context().addCookies([session!]);
     await gotoHydrated(page, "/admin");
-    await expect(page.getByTestId("admin-access-denied")).toBeVisible();
+    await expect(page).toHaveURL(/\/login\?next=\/admin/);
+    await expect(page.getByTestId("login-form")).toBeVisible();
   });
 
   test("setup links need a confirmation and skip the own account", async ({
@@ -492,7 +494,6 @@ test("a locked account shows the remaining wait after reload", async ({
 test.describe("return after login", () => {
   test("opens the page that asked for a login", async ({ page, browser }) => {
     await gotoHydrated(page, "/wishlist");
-    await page.getByTestId("login-btn").click();
     await expect(page).toHaveURL(/\/login\?next=\/wishlist/);
     await page.getByTestId("login-name").fill(ADMIN_USERNAME);
     await page.getByTestId("login-password").fill(ADMIN_PASSWORD);
@@ -505,6 +506,33 @@ test.describe("return after login", () => {
     await gotoHydrated(signedInPage, "/login?next=https://evil.example");
     await expect(signedInPage).toHaveURL(/\/$/);
     await signedIn.close();
+  });
+
+  test("an expired session opens the login page", async ({ page }) => {
+    await signIn(page.request, ADMIN_USERNAME, ADMIN_PASSWORD);
+    await gotoHydrated(page, "/wishlist");
+    await expect(page.getByTestId(USER_ICON)).toBeVisible();
+    await page.context().clearCookies();
+    await page.getByRole("link", { name: /^(Plan|Probenplan)$/i }).click();
+    await expect(page).toHaveURL(/\/login\?next=\/plan/);
+    await expect(page.getByTestId("login-form")).toBeVisible();
+    await expect(page.getByText(/unauthenticated/i)).toHaveCount(0);
+  });
+
+  test("an expired session opens login after a failed save", async ({
+    page,
+  }) => {
+    await signIn(page.request, ADMIN_USERNAME, ADMIN_PASSWORD);
+    await gotoHydrated(page, "/wishlist");
+    await expect(page.getByTestId(USER_ICON)).toBeVisible();
+    await page.context().clearCookies();
+    await page.getByTestId("wishlist-add-song-category-uncategorized").click();
+    const dialog = page.getByTestId("wishlist-add-song-dialog-panel");
+    await dialog.getByTestId("add-song-name").fill(`Expired ${Date.now()}`);
+    await dialog.getByTestId("create-song").click();
+    await expect(page).toHaveURL(/\/login\?next=\/wishlist/);
+    await expect(page.getByTestId("login-form")).toBeVisible();
+    await expect(page.getByText(/unauthenticated/i)).toHaveCount(0);
   });
 });
 

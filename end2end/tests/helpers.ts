@@ -22,7 +22,7 @@ export function isArraySorted(arr: string[]): boolean {
 }
 
 export async function waitForHydration(page: Page): Promise<void> {
-  await page.locator("[data-testid='topbar']").waitFor({ state: "visible" });
+  await page.locator("main").waitFor({ state: "visible" });
   await page
     .locator("body[data-hydrated='true']")
     .waitFor({ state: "attached" });

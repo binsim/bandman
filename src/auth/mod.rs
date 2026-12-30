@@ -7,6 +7,10 @@ pub(crate) mod password;
 #[cfg(feature = "ssr")]
 pub(crate) mod session;
 
+pub const UNAUTHENTICATED: &str = "unauthenticated";
+/// Missing session on `/api` requests. Distinct from login `401` and finance `403`.
+pub const UNAUTHENTICATED_STATUS: u16 = 419;
+
 use crate::models::Member;
 use leptos::prelude::*;
 
@@ -88,19 +92,95 @@ pub fn server_wait_seconds(message: &str) -> Option<i32> {
         .filter(|seconds| *seconds > 0)
 }
 
-pub fn login_href(path: &str) -> String {
-    match safe_next_path(path) {
+pub fn login_href_with_search(pathname: &str, search: &str) -> String {
+    let search = search.trim_start_matches('?');
+    let next = if search.is_empty() {
+        pathname.to_string()
+    } else {
+        format!("{pathname}?{search}")
+    };
+    match safe_next_path(&next) {
         Some(path) => format!("/login?next={}", encode_query(path)),
         None => "/login".to_string(),
     }
 }
 
-pub fn login_href_with_search(pathname: &str, search: &str) -> String {
-    if search.is_empty() {
-        login_href(pathname)
-    } else {
-        login_href(&format!("{pathname}?{search}"))
+pub fn is_public_path(path: &str) -> bool {
+    path == "/login" || path == "/setup" || path.starts_with("/setup/")
+}
+
+#[cfg(feature = "hydrate")]
+pub(crate) fn install_unauthenticated_redirect() {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen_futures::JsFuture;
+
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Ok(original) = js_sys::Reflect::get(&window, &"fetch".into()) else {
+        return;
+    };
+    let Ok(original) = original.dyn_into::<js_sys::Function>() else {
+        return;
+    };
+
+    let fetch_this = window.clone();
+    let wrapper = Closure::wrap(Box::new(
+        move |input: wasm_bindgen::JsValue, init: wasm_bindgen::JsValue| {
+            let promise = original
+                .call2(&fetch_this, &input, &init)
+                .unwrap_or_else(|_| {
+                    js_sys::Promise::reject(&wasm_bindgen::JsValue::UNDEFINED).into()
+                });
+            let promise = js_sys::Promise::from(promise);
+            wasm_bindgen_futures::future_to_promise(async move {
+                let response = JsFuture::from(promise).await?;
+                let response: web_sys::Response = response.dyn_into()?;
+                if response.status() == UNAUTHENTICATED_STATUS && redirect_to_login() {
+                    // Keep the failed call from painting while the browser opens login.
+                    std::future::pending::<Result<wasm_bindgen::JsValue, wasm_bindgen::JsValue>>()
+                        .await
+                } else {
+                    Ok(response.into())
+                }
+            })
+        },
+    )
+        as Box<dyn FnMut(wasm_bindgen::JsValue, wasm_bindgen::JsValue) -> js_sys::Promise>);
+
+    let _ = js_sys::Reflect::set(&window, &"fetch".into(), wrapper.as_ref());
+    wrapper.forget();
+}
+
+#[cfg(feature = "hydrate")]
+pub(crate) fn redirect_to_login() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let location = window.location();
+    let pathname = location.pathname().unwrap_or_else(|_| "/".to_string());
+    if is_public_path(&pathname) {
+        return false;
     }
+    let search = location.search().unwrap_or_default();
+    let href = login_href_with_search(&pathname, &search);
+    location.set_href(&href).is_ok()
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) fn unauthenticated_error() -> ServerFnError {
+    use axum::http::request::Parts;
+    use leptos_axum::ResponseOptions;
+
+    // Page SSR shares ResponseOptions with the document, so only `/api` may return 419.
+    let is_api = use_context::<Parts>().is_some_and(|parts| parts.uri.path().starts_with("/api/"));
+    if is_api && let Some(response) = use_context::<ResponseOptions>() {
+        response.set_status(
+            axum::http::StatusCode::from_u16(UNAUTHENTICATED_STATUS).expect("valid status"),
+        );
+    }
+    ServerFnError::new(UNAUTHENTICATED)
 }
 
 fn encode_query(value: &str) -> String {
@@ -234,15 +314,10 @@ pub async fn change_password(
         .map_err(auth_error)
 }
 
-/// Returns the currently logged-in member, if any.
+/// Returns the currently logged-in member.
 #[server(CurrentMember, "/api")]
-pub async fn current_member() -> Result<Option<Member>, ServerFnError> {
-    use axum_extra::extract::CookieJar;
-    use leptos_axum::extract;
-
-    let pool = expect_context::<crate::state::AppState>().pool;
-    let jar: CookieJar = extract().await?;
-    session::member_from_session(&pool, &jar).await
+pub async fn current_member() -> Result<Member, ServerFnError> {
+    session::require_member().await
 }
 
 /// Deletes the current session and clears the cookie.
@@ -361,11 +436,22 @@ mod tests {
         assert_eq!(safe_next_path("/\\evil.example"), None);
         assert_eq!(safe_next_path("/login"), None);
         assert_eq!(safe_next_path("/setup/token"), None);
-        assert_eq!(login_href("/wishlist"), "/login?next=/wishlist");
+        assert_eq!(
+            login_href_with_search("/wishlist", ""),
+            "/login?next=/wishlist"
+        );
         assert_eq!(
             login_href_with_search("/song/1", "from=plan"),
             "/login?next=/song/1%3Ffrom%3Dplan"
         );
-        assert_eq!(login_href("/setup/secret"), "/login");
+        assert_eq!(login_href_with_search("/setup/secret", ""), "/login");
+        assert_eq!(
+            login_href_with_search("/song/1", "?from=plan"),
+            "/login?next=/song/1%3Ffrom%3Dplan"
+        );
+        assert!(is_public_path("/login"));
+        assert!(is_public_path("/setup"));
+        assert!(is_public_path("/setup/token"));
+        assert!(!is_public_path("/plan"));
     }
 }

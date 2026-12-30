@@ -5,7 +5,6 @@ nav-program = Program
 nav-plan = Plan
 nav-finance = Finance
 nav-admin = Admin
-nav-login = Log in
 nav-logout = Log out
 nav-menu-label = Open menu
 nav-close-menu = Close menu
@@ -20,9 +19,7 @@ home-title = Your band, in sync
 home-lead = Manage wishes, rehearsal plans, and the live program — together.
 
 ## Login
-login-eyebrow = Bandman
 login-title = Sign in
-login-lead = Sign in with your name and password.
 login-name-label = Name
 login-password-label = Password
 login-submit = Sign in
@@ -143,7 +140,6 @@ admin-label-color-slate = Slate
 ## Wishlist
 wishlist-eyebrow = For the next set
 wishlist-lead = Suggest songs for the band. Add details and labels, then organize them in a category column.
-wishlist-sign-in = Sign in to add and view song wishes.
 wishlist-loading = Loading the wishlist…
 wishlist-add-title = Suggest a song
 wishlist-song-label = Song title
@@ -376,7 +372,6 @@ finance-error-expense-payer = Choose who paid this expense.
 
 ## Program
 program-loading = Loading the program…
-program-sign-in = Sign in to view the program.
 program-lead = Songs and medleys the band plays, grouped in rounds per category.
 program-empty = The program is empty. Move songs from the wishlist to the program.
 program-no-round = No round
@@ -403,7 +398,6 @@ program-back = Back to program
 
 ## Plan
 plan-loading = Loading the plan…
-plan-sign-in = Sign in to view the rehearsal plan.
 plan-lead = Prepare songs for rehearsal in three sections.
 plan-back = Back to plan
 plan-section-preparing = In preparation
