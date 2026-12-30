@@ -38,13 +38,7 @@ pub fn WishlistPage() -> impl IntoView {
                             None => ().into_any(),
                         }
                     }
-                    None => view! {
-                        <section>
-                            <h1>{tr!("nav-wishlist")}</h1>
-                            <p>{tr!("wishlist-sign-in")}</p>
-                            <a class="btn btn-primary" href=move || crate::auth::login_href("/wishlist")>{move || tr!("nav-login")}</a>
-                        </section>
-                    }.into_any(),
+                    None => ().into_any(),
                 }}
             </Suspense>
         </div>

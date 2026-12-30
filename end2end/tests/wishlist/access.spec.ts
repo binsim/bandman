@@ -4,10 +4,8 @@ import { gotoHydrated } from "../helpers";
 test.describe("Wishlist access", () => {
   test("page should not be accessible", async ({ page }) => {
     await gotoHydrated(page, "/wishlist");
-    await expect(
-      page
-        .getByRole("main")
-        .getByRole("link", { name: /^(Anmelden|Log in)$/i }),
-    ).toBeVisible();
+    await expect(page).toHaveURL(/\/login\?next=\/wishlist/);
+    await expect(page.getByTestId("login-form")).toBeVisible();
+    await expect(page.getByText(/unauthenticated/i)).toHaveCount(0);
   });
 });

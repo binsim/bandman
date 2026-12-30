@@ -1,6 +1,7 @@
 //! Login page.
 
 use crate::auth::{current_member, login, login_wait_seconds, safe_next_path, server_wait_seconds};
+use crate::components::layout::Brand;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::{use_navigate, use_query_map};
@@ -17,11 +18,7 @@ pub fn LoginPage() -> impl IntoView {
     let locked = Memo::new(move |_| pending.get() || wait_left.get() > 0);
     let navigate = use_navigate();
     let query = use_query_map();
-    let auth_revision = expect_context::<RwSignal<u64>>();
-    let signed_in = Resource::new(
-        || (),
-        |_| async move { current_member().await.ok().flatten().is_some() },
-    );
+    let signed_in = Resource::new(|| (), |_| async move { current_member().await.is_ok() });
     let destination = move || {
         query.with(|query| {
             query
@@ -79,7 +76,6 @@ pub fn LoginPage() -> impl IntoView {
                 Ok(_) => {
                     pending.set(false);
                     clear_wait();
-                    auth_revision.update(|revision| *revision += 1);
                     navigate(&next, Default::default());
                 }
                 Err(login_error) => {
@@ -102,82 +98,83 @@ pub fn LoginPage() -> impl IntoView {
     };
 
     view! {
-        <section class="login-page">
-            <div class="login-card">
-                <p class="eyebrow">{move || tr!("login-eyebrow")}</p>
-                <h1 class="login-title" data-testid="login-title">{move || tr!("login-title")}</h1>
-                <p class="login-lead">{move || tr!("login-lead")}</p>
+        <main>
+            <section class="login-page">
+                <div class="login-card">
+                    <Brand/>
+                    <h1 class="login-title" data-testid="login-title">{move || tr!("login-title")}</h1>
 
-                <form class="login-form" data-testid="login-form" on:submit=on_submit>
-                    <label class="field">
-                        <span class="field-label">{move || tr!("login-name-label")}</span>
-                        <input
-                            class="input"
-                            data-testid="login-name"
-                            type="text"
-                            autocomplete="username"
-                            maxlength="80"
-                            node_ref=name_input
-                        />
-                    </label>
-                    <div class="field">
-                        <label class="field-label" for="login-password">
-                            {move || tr!("login-password-label")}
-                        </label>
-                        <div class="login-password-field">
+                    <form class="login-form" data-testid="login-form" on:submit=on_submit>
+                        <label class="field">
+                            <span class="field-label">{move || tr!("login-name-label")}</span>
                             <input
-                                id="login-password"
                                 class="input"
-                                data-testid="login-password"
-                                type=move || if show_password.get() { "text" } else { "password" }
-                                autocomplete="current-password"
-                                maxlength="128"
-                                node_ref=password_input
+                                data-testid="login-name"
+                                type="text"
+                                autocomplete="username"
+                                maxlength="80"
+                                node_ref=name_input
                             />
-                            <button
-                                type="button"
-                                class="login-password-toggle"
-                                data-testid="login-show-password"
-                                aria-label=move || tr!("login-show-password")
-                                aria-pressed=move || show_password.get().to_string()
-                                on:click=move |_| show_password.update(|shown| *shown = !*shown)
-                            >
-                                <crate::components::icons::EyeIcon off=show_password />
-                            </button>
+                        </label>
+                        <div class="field">
+                            <label class="field-label" for="login-password">
+                                {move || tr!("login-password-label")}
+                            </label>
+                            <div class="login-password-field">
+                                <input
+                                    id="login-password"
+                                    class="input"
+                                    data-testid="login-password"
+                                    type=move || if show_password.get() { "text" } else { "password" }
+                                    autocomplete="current-password"
+                                    maxlength="128"
+                                    node_ref=password_input
+                                />
+                                <button
+                                    type="button"
+                                    class="login-password-toggle"
+                                    data-testid="login-show-password"
+                                    aria-label=move || tr!("login-show-password")
+                                    aria-pressed=move || show_password.get().to_string()
+                                    on:click=move |_| show_password.update(|shown| *shown = !*shown)
+                                >
+                                    <crate::components::icons::EyeIcon off=show_password />
+                                </button>
+                            </div>
                         </div>
-                    </div>
 
-                    <Show when=move || error.get().is_some()>
-                        <p class="form-error" data-testid="login-error" role="alert">
-                            {move || match error.get().as_deref() {
-                                Some("empty") => tr!("login-error-empty"),
-                                Some("unavailable") => tr!("login-error-unavailable"),
-                                Some(_) => tr!("login-error-generic"),
-                                None => "".into(),
+                        <Show when=move || error.get().is_some()>
+                            <p class="form-error" data-testid="login-error" role="alert">
+                                {move || match error.get().as_deref() {
+                                    Some("empty") => tr!("login-error-empty"),
+                                    Some("unavailable") => tr!("login-error-unavailable"),
+                                    Some(_) => tr!("login-error-generic"),
+                                    None => "".into(),
+                                }}
+                            </p>
+                        </Show>
+
+                        <button
+                            type="submit"
+                            class="btn btn-primary btn-block"
+                            data-testid="login-submit"
+                            disabled=locked
+                        >
+                            {move || {
+                                if pending.get() {
+                                    tr!("login-submitting")
+                                } else if locked.get() && !pending.get() {
+                                    tr!("login-wait", { "seconds" => wait_left.get().to_string() })
+                                } else {
+                                    tr!("login-submit")
+                                }
                             }}
-                        </p>
-                    </Show>
-
-                    <button
-                        type="submit"
-                        class="btn btn-primary btn-block"
-                        data-testid="login-submit"
-                        disabled=locked
-                    >
-                        {move || {
-                            if pending.get() {
-                                tr!("login-submitting")
-                            } else if locked.get() && !pending.get() {
-                                tr!("login-wait", { "seconds" => wait_left.get().to_string() })
-                            } else {
-                                tr!("login-submit")
-                            }
-                        }}
-                    </button>
-                </form>
-                <p class="login-help" data-testid="login-help">{move || tr!("login-help")}</p>
-            </div>
-        </section>
+                        </button>
+                    </form>
+                    <p class="login-help" data-testid="login-help">{move || tr!("login-help")}</p>
+                </div>
+            </section>
+        </main>
     }
 }
 
