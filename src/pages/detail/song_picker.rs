@@ -275,7 +275,9 @@ fn MedleyNewSongForm(
         if pending.get() || title.get().trim().is_empty() {
             return;
         }
-        if lookup_pending.get() {
+        if lookup_pending.get()
+            && (tempo.get().trim().is_empty() || musical_key.get().trim().is_empty())
+        {
             create_after_lookup.set(true);
             return;
         }

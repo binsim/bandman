@@ -80,7 +80,7 @@ pub(super) fn MedleyCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -
             let labels = label_ids.get();
             let navigate = navigate.clone();
             leptos::task::spawn_local(async move {
-                match wishlist_create_medley(ids, name, category_id, labels).await {
+                match wishlist_create_medley(ids, name, category_id, Some(labels)).await {
                     Ok(medley_id) => {
                         navigate(&format!("/medley/{medley_id}{query}"), Default::default());
                     }

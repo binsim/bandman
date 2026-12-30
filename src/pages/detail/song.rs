@@ -88,7 +88,9 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
                 create_error.set(Some(tr!("wishlist-title-required").to_string()));
                 return;
             }
-            if lookup_pending.get() {
+            if lookup_pending.get()
+                && (tempo.get().trim().is_empty() || musical_key.get().trim().is_empty())
+            {
                 create_after_lookup.set(true);
                 return;
             }

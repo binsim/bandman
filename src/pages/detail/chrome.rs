@@ -78,6 +78,7 @@ pub(super) fn MoveToProgramButton(
     let error = RwSignal::new(Option::<String>::None);
     let confirming = RwSignal::new(false);
     let navigate = use_navigate();
+    let return_path = program_return_path();
     let on_confirm = Callback::new(move |_: ()| {
         if pending.get_untracked() {
             return;
@@ -92,7 +93,7 @@ pub(super) fn MoveToProgramButton(
                 wishlist_move_to_program(id).await
             };
             match result {
-                Ok(()) => navigate(program_return_path(), Default::default()),
+                Ok(()) => navigate(return_path, Default::default()),
                 Err(message) => error.set(Some(message.to_string())),
             }
             pending.set(false);

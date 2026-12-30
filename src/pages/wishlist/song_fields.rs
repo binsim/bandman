@@ -26,7 +26,6 @@ pub(crate) fn SongDetailFields(
     #[prop(default = "wishlist-lookup-features")] lookup_test_id: &'static str,
 ) -> impl IntoView {
     let key_options = musical_key_options();
-    let locked = Signal::derive(move || disabled.get() || pending.get());
 
     view! {
         <label class="field">
@@ -38,7 +37,7 @@ pub(crate) fn SongDetailFields(
                 maxlength="2048"
                 prop:value=move || link.get()
                 on:input=move |event| link.set(event_target_value(&event))
-                disabled=move || locked.get()
+                disabled=move || disabled.get()
             />
         </label>
         <label class="field">
@@ -51,7 +50,7 @@ pub(crate) fn SongDetailFields(
                 max="300"
                 prop:value=move || tempo.get()
                 on:input=move |event| tempo.set(event_target_value(&event))
-                disabled=move || locked.get()
+                disabled=move || disabled.get()
             />
         </label>
         <label class="field">
@@ -61,7 +60,7 @@ pub(crate) fn SongDetailFields(
                 data-testid="wishlist-key"
                 prop:value=move || musical_key.get()
                 on:change=move |event| musical_key.set(event_target_value(&event))
-                disabled=move || locked.get()
+                disabled=move || disabled.get()
             >
                 <option value="">{move || tr!("wishlist-key-unknown")}</option>
                 {key_options}

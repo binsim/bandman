@@ -564,7 +564,9 @@ pub(super) fn MedleySongEditor(
         if pending.get() || !editing.get() || title.get().trim().is_empty() {
             return;
         }
-        if lookup_pending.get() {
+        if lookup_pending.get()
+            && (tempo.get().trim().is_empty() || musical_key.get().trim().is_empty())
+        {
             save_after_lookup.set(true);
             return;
         }
