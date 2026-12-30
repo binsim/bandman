@@ -1,8 +1,8 @@
-use super::chrome::{
-    DiscussionPanel, LabelsPanel, MedleyCategoryField, MoveToProgramButton, PdfPanel,
-    member_initial,
-};
+use super::chrome::{LabelsPanel, MedleyCategoryField, MoveToProgramButton};
+use super::discussion::DiscussionPanel;
 use super::feedback::FeedbackControl;
+use super::files::FilesPanel;
+use super::heading::IssueHeading;
 use super::medley_editor::MedleySongsEditor;
 use super::page::{detail_return, program_return_path};
 use super::song_information::{SongInformationPanel, SongTitleEditor};
@@ -67,7 +67,7 @@ pub(super) fn MedleyDetail(
     let (back_href, back_label) = detail_return();
     let program_return = program_return_path();
     let member_store = StoredValue::new(member.clone());
-    let discussion_initial = member_initial(&member.name);
+    let discussion_member = member.clone();
     let current_label_ids = move || {
         medley_songs(&items.get_untracked(), id)
             .first()
@@ -153,16 +153,23 @@ pub(super) fn MedleyDetail(
         <Show when=move || error.get().is_some()>
             <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>
-        <header class="wishlist-issue-heading">
-            <div class="wishlist-issue-state-line">
-                <span class="wishlist-issue-state" data-testid="wishlist-issue-open">
-                    <span aria-hidden="true"></span>
-                    {move || tr!("wishlist-issue-open")}
-                </span>
-                <Show when=move || created_by.get().is_some()>
-                    <span>{move || tr!("wishlist-medley-created-by", {"name" => created_by.get().unwrap_or_default()})}</span>
-                </Show>
-            </div>
+        <IssueHeading
+            status=Signal::derive(move || {
+                songs
+                    .get()
+                    .first()
+                    .map(|item| item.status)
+                    .unwrap_or_default()
+            })
+            in_program
+            plan_only=false
+            byline=Signal::derive(move || {
+                created_by
+                    .get()
+                    .map(|name| tr!("wishlist-medley-created-by", {"name" => name}).to_string())
+            })
+            editing=editing_name
+        >
             <MedleyTitleEditor
                 medley_id=id
                 items
@@ -170,7 +177,7 @@ pub(super) fn MedleyDetail(
                 editing=editing_name
                 pending
             />
-        </header>
+        </IssueHeading>
         <div class="wishlist-issue-layout wishlist-medley-detail" data-testid="wishlist-medley-detail">
             <div class="wishlist-issue-main">
                 <Show
@@ -217,7 +224,29 @@ pub(super) fn MedleyDetail(
                         editing=editing_songs
                     />
                 </Show>
-                <DiscussionPanel initial=discussion_initial.clone()/>
+                <DiscussionPanel
+                    item_id=None
+                    medley_id=Some(id)
+                    member=discussion_member.clone()
+                    items
+                    status=Signal::derive(move || {
+                        songs
+                            .get()
+                            .first()
+                            .map(|item| item.status)
+                            .unwrap_or_default()
+                    })
+                    in_program
+                    plan_only=false
+                    can_change=Signal::derive(move || can_edit)
+                    on_status=Callback::new(move |status| {
+                        items.update(|items| {
+                            for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
+                                item.status = status;
+                            }
+                        });
+                    })
+                />
             </div>
             <aside class="wishlist-issue-sidebar">
                 <Show when=move || !in_program>
@@ -230,7 +259,12 @@ pub(super) fn MedleyDetail(
                     save_error=label_save_error
                     on_change=save_labels
                 />
-                <PdfPanel />
+                <FilesPanel
+                    item_id=None
+                    medley_id=Some(id)
+                    member_id=member_store.get_value().id
+                    is_admin=member_store.get_value().role == MemberRole::Admin
+                />
                 <Show when=move || !in_program>
                     <MoveToProgramButton
                         name=Signal::derive(move || medley_name.get())

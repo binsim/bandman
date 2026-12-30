@@ -76,6 +76,21 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await page.getByTestId("wishlist-confirm-delete").click();
   });
 
+  test("creator can change the song status", async ({ page }) => {
+    const title = `Status song ${role} ${testRunId}`;
+    await tools.openCreatedSongDetail(page, title);
+    await page.getByTestId("wishlist-issue-close").click();
+    await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+      /Rejected|Abgelehnt/,
+    );
+    await page.getByTestId("wishlist-issue-reopen").click();
+    await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+      /Open|Offen/,
+    );
+    await page.getByTestId("wishlist-delete").click();
+    await page.getByTestId("wishlist-confirm-delete").click();
+  });
+
   test("song detail hides empty fields and fake forms", async ({ page }) => {
     const dummyTitle = `Dummy Title ${role} ${testRunId}`;
     await tools.openCreatedSongDetail(page, dummyTitle);
@@ -92,9 +107,8 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await expect(page.getByTestId("wishlist-feedback-select")).toBeVisible();
     await expect(page.getByTestId("wishliste-feedback-edit")).toHaveCount(0);
     await expect(page.getByTestId("wishlist-discussion-panel")).toBeVisible();
-    await expect(page.getByTestId("wishlist-discussion-submit")).toHaveCount(0);
-    await expect(page.getByTestId("wishlist-pdf-panel")).toBeVisible();
-    await expect(page.getByTestId("wishlist-pdf-add")).toHaveCount(0);
+    await expect(page.getByTestId("wishlist-discussion-submit")).toBeVisible();
+    await expect(page.getByTestId("wishlist-files-panel")).toBeVisible();
 
     await page.getByTestId("wishlist-delete").click();
     await page.getByTestId("wishlist-confirm-delete").click();
@@ -261,14 +275,13 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
 
     const deleteButton = page.getByTestId("wishlist-delete");
     const programButton = page.getByTestId("wishlist-move-to-program");
-    const pdfPanel = page.getByTestId("wishlist-pdf-panel");
+    const discussion = page.getByTestId("wishlist-discussion-panel");
     const deleteBox = await deleteButton.boundingBox();
     const programBox = await programButton.boundingBox();
-    const pdfBox = await pdfPanel.boundingBox();
+    const discussionBox = await discussion.boundingBox();
     expect(deleteBox).not.toBeNull();
     expect(programBox).not.toBeNull();
-    expect(pdfBox).not.toBeNull();
-    expect(programBox!.y).toBeGreaterThan(pdfBox!.y);
+    expect(discussionBox).not.toBeNull();
     expect(deleteBox!.y).toBeGreaterThan(programBox!.y);
 
     await deleteButton.click();
@@ -341,10 +354,13 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
         await expect(editForm).toHaveCount(0);
         await expect(editButton).toBeVisible();
         await expect(deleteButton).toBeVisible();
+        await expect(page.getByTestId("wishlist-issue-close")).toBeVisible();
       } else {
         await expect(editForm).toHaveCount(0);
         await expect(editButton).toHaveCount(0);
         await expect(deleteButton).toHaveCount(0);
+        await expect(page.getByTestId("wishlist-issue-close")).toHaveCount(0);
+        await expect(page.getByTestId("wishlist-issue-status")).toBeVisible();
         const deniedDelete = await page
           .context()
           .request.post("/api/wishlist_delete", {

@@ -1,0 +1,2 @@
+ALTER TABLE wishlist_comments
+    ADD COLUMN resolved BOOLEAN NOT NULL DEFAULT FALSE;

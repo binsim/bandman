@@ -10,7 +10,7 @@ use super::{
 #[cfg(feature = "hydrate")]
 use crate::pages::drag_session::listen_pointer_drag;
 use crate::{
-    models::{Member, SongMetadataOptions, WishlistItem},
+    models::{Member, SongMetadataOptions, WishlistItem, WishlistStatus},
     pages::drag_session::{
         PointerDrag, drag_disabled, follow_transform, pointer_target_is_interactive,
     },
@@ -84,8 +84,8 @@ pub(super) fn WishlistListing(
     visible_items: Memo<Vec<WishlistItem>>,
     on_song_created: Callback<WishlistItem>,
     current_member: Member,
-    show_needs_feedback: RwSignal<bool>,
-    on_filter_changed: Callback<bool>,
+    filter: RwSignal<super::page::WishlistFilter>,
+    on_filter_changed: Callback<super::page::WishlistFilter>,
     selecting_medley: RwSignal<bool>,
     new_medley_name: RwSignal<String>,
     selected_songs: RwSignal<Vec<uuid::Uuid>>,
@@ -149,23 +149,41 @@ pub(super) fn WishlistListing(
                     <div class="wishlist-filter" role="group" aria-label=move || tr!("wishlist-filter-label")>
                         <button
                             class="wishlist-filter-button"
-                            class:is-active=move || show_needs_feedback.get()
+                            class:is-active=move || filter.get() == super::page::WishlistFilter::NeedsFeedback
                             type="button"
-                            aria-pressed=move || show_needs_feedback.get().to_string()
-                            on:click=move |_| on_filter_changed.run(true)
+                            aria-pressed=move || {
+                                (filter.get() == super::page::WishlistFilter::NeedsFeedback).to_string()
+                            }
+                            on:click=move |_| {
+                                on_filter_changed.run(super::page::WishlistFilter::NeedsFeedback)
+                            }
                             data-testid="filter-feedback-needed"
                         >
                             {move || tr!("wishlist-filter-needs-feedback")}
                         </button>
                         <button
                             class="wishlist-filter-button"
-                            class:is-active=move || !show_needs_feedback.get()
+                            class:is-active=move || filter.get() == super::page::WishlistFilter::Current
                             type="button"
-                            aria-pressed=move || (!show_needs_feedback.get()).to_string()
-                            on:click=move |_| on_filter_changed.run(false)
+                            aria-pressed=move || {
+                                (filter.get() == super::page::WishlistFilter::Current).to_string()
+                            }
+                            on:click=move |_| on_filter_changed.run(super::page::WishlistFilter::Current)
                             data-testid="filter-all-songs"
                         >
                             {move || tr!("wishlist-filter-all")}
+                        </button>
+                        <button
+                            class="wishlist-filter-button"
+                            class:is-active=move || filter.get() == super::page::WishlistFilter::Rejected
+                            type="button"
+                            aria-pressed=move || {
+                                (filter.get() == super::page::WishlistFilter::Rejected).to_string()
+                            }
+                            on:click=move |_| on_filter_changed.run(super::page::WishlistFilter::Rejected)
+                            data-testid="filter-rejected"
+                        >
+                            {move || tr!("wishlist-filter-rejected")}
                         </button>
                     </div>
                 </div>
@@ -175,7 +193,14 @@ pub(super) fn WishlistListing(
                 new_medley_name
                 selected_songs
                 candidates=Memo::new(move |_| {
-                    items.get().into_iter().filter(|item| item.medley_id.is_none()).collect()
+                    items
+                        .get()
+                        .into_iter()
+                        .filter(|item| {
+                            item.medley_id.is_none()
+                                && item.status != crate::models::WishlistStatus::Rejected
+                        })
+                        .collect()
                 })
                 medley_pending
                 medley_error
@@ -185,7 +210,15 @@ pub(super) fn WishlistListing(
                 <p class="wishlist-empty">{move || tr!("wishlist-empty")}</p>
             </Show>
             <Show when=move || !items.get().is_empty() && visible_items.get().is_empty()>
-                <p class="wishlist-empty">{move || tr!("wishlist-no-feedback-pending")}</p>
+                <p class="wishlist-empty">
+                    {move || match filter.get() {
+                        super::page::WishlistFilter::NeedsFeedback => {
+                            tr!("wishlist-no-feedback-pending")
+                        }
+                        super::page::WishlistFilter::Rejected => tr!("wishlist-no-rejected"),
+                        super::page::WishlistFilter::Current => tr!("wishlist-no-current"),
+                    }}
+                </p>
             </Show>
             <div
                 class="wishlist-category-groups"
@@ -346,6 +379,11 @@ fn WishlistRow(
                     item=item.get()
                     href=format!("/song/{item_id}")
                     extra=view! {
+                        <Show when=move || item.get().status == WishlistStatus::InProgress>
+                            <span class="wishlist-badge wishlist-status-badge" data-testid="wishlist-status-in-progress">
+                                {move || tr!("wishlist-issue-in-progress")}
+                            </span>
+                        </Show>
                         <Show when=move || {
                             item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
                         }>

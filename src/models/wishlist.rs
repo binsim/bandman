@@ -70,6 +70,42 @@ impl std::fmt::Display for WishlistCategory {
     }
 }
 
+/// Stored wishlist status. "In the program" is derived from `program_position`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WishlistStatus {
+    #[default]
+    Open,
+    InProgress,
+    Rejected,
+}
+
+impl FromStr for WishlistStatus {
+    type Err = std::io::Error;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "open" => Ok(Self::Open),
+            "in_progress" => Ok(Self::InProgress),
+            "rejected" => Ok(Self::Rejected),
+            _ => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("unknown wishlist status: {value}"),
+            )),
+        }
+    }
+}
+
+impl std::fmt::Display for WishlistStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Open => "open",
+            Self::InProgress => "in_progress",
+            Self::Rejected => "rejected",
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WishlistItem {
     pub id: Uuid,
@@ -88,6 +124,8 @@ pub struct WishlistItem {
     pub musical_key: Option<String>,
     pub targets: Vec<String>,
     pub category: WishlistCategory,
+    /// Displayed status: the medley status when the song is in a medley.
+    pub status: WishlistStatus,
     pub song_category: Option<SongCategory>,
     pub labels: Vec<SongLabel>,
     pub medley_category: Option<SongCategory>,
@@ -131,8 +169,12 @@ pub enum WishlistError {
     InvalidMusicalKey,
     #[error("Provide no more than eight targets, each at most 40 characters")]
     InvalidTargets,
-    #[error("This song and artist are already on the wishlist")]
+    #[error("This song and artist are already on the wishlist or in the program")]
     DuplicateSong,
+    #[error("You do not have permission to change this status")]
+    StatusForbidden,
+    #[error("Rejected songs cannot be added to a medley")]
+    RejectedSong,
     #[error("You do not have permission to delete this song")]
     DeleteForbidden,
     #[error("You do not have permission to edit this song")]
@@ -177,6 +219,14 @@ impl<'r> FromRow<'r, PgRow> for WishlistItem {
                     index: "category".to_string(),
                     source: Box::new(error),
                 })?;
+        let status: String = row.try_get("status")?;
+        let status =
+            status
+                .parse::<WishlistStatus>()
+                .map_err(|error| sqlx::Error::ColumnDecode {
+                    index: "status".to_string(),
+                    source: Box::new(error),
+                })?;
         let song_category_id: Option<Uuid> = row.try_get("song_category_id")?;
         let song_category_name: Option<String> = row.try_get("song_category_name")?;
         let medley_category_id: Option<Uuid> = row.try_get("medley_category_id")?;
@@ -199,6 +249,7 @@ impl<'r> FromRow<'r, PgRow> for WishlistItem {
             musical_key: row.try_get("musical_key")?,
             targets: row.try_get("targets")?,
             category,
+            status,
             song_category: song_category_id
                 .zip(song_category_name)
                 .map(|(id, name)| SongCategory { id, name }),
@@ -231,7 +282,8 @@ macro_rules! songs_sql {
                 item.link_title, item.targets, item.category, item.proposed_by_name, item.created_at,
                 COALESCE(medley.program_position, item.program_position) AS program_position,
                 COALESCE(medley.round_id, item.round_id) AS round_id,
-                item.plan_only
+                item.plan_only,
+                COALESCE(medley.status, item.status) AS status
             FROM wishlist_items AS item
             LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
             LEFT JOIN wishlist_medleys AS medley ON medley.id = membership.medley_id
@@ -526,7 +578,7 @@ impl WishlistItem {
         Self::medley_metadata_assignment(pool, medley_id).await
     }
 
-    async fn song_metadata_assignment(
+    pub(crate) async fn song_metadata_assignment(
         pool: &PgPool,
         item_id: Uuid,
     ) -> Result<SongMetadataAssignment, SongMetadataError> {
@@ -551,7 +603,7 @@ impl WishlistItem {
         Ok(SongMetadataAssignment { category, labels })
     }
 
-    async fn medley_metadata_assignment(
+    pub(crate) async fn medley_metadata_assignment(
         pool: &PgPool,
         medley_id: Uuid,
     ) -> Result<SongMetadataAssignment, SongMetadataError> {
@@ -905,6 +957,11 @@ impl WishlistItem {
             if deleted.is_some() {
                 crate::models::plan::compact_sections(&mut transaction, sections).await?;
                 transaction.commit().await?;
+                crate::models::discussion::remove_target_files_if_gone(
+                    pool,
+                    crate::models::ProgramEntryRef::Medley(medley_id),
+                )
+                .await;
                 return Ok(());
             }
 
@@ -919,7 +976,13 @@ impl WishlistItem {
                 WishlistError::NotFound
             })
         })
-        .await
+        .await?;
+        crate::models::discussion::remove_target_files_if_gone(
+            pool,
+            crate::models::ProgramEntryRef::Medley(medley_id),
+        )
+        .await;
+        Ok(())
     }
 
     pub async fn set_feedback(
@@ -985,7 +1048,7 @@ impl WishlistItem {
         member_id: Uuid,
         is_admin: bool,
     ) -> Result<(), WishlistError> {
-        crate::models::retry_write(|| async {
+        let medley_id = crate::models::retry_write(|| async {
             let mut transaction = crate::models::begin_serializable(pool).await?;
             let row = sqlx::query_as::<_, (Option<Uuid>, bool)>(
                 r#"
@@ -1087,9 +1150,22 @@ impl WishlistItem {
             }
             crate::models::plan::compact_sections(&mut transaction, sections).await?;
             transaction.commit().await?;
-            Ok(())
+            Ok(medley_id)
         })
-        .await
+        .await?;
+        crate::models::discussion::remove_target_files_if_gone(
+            pool,
+            crate::models::ProgramEntryRef::Song(item_id),
+        )
+        .await;
+        if let Some(medley_id) = medley_id {
+            crate::models::discussion::remove_target_files_if_gone(
+                pool,
+                crate::models::ProgramEntryRef::Medley(medley_id),
+            )
+            .await;
+        }
+        Ok(())
     }
 
     pub async fn update_song_information(
@@ -1113,7 +1189,7 @@ impl WishlistItem {
                 NULL::UUID AS medley_category_id, NULL::TEXT AS medley_category_name, NULL::UUID AS medley_id,
                 NULL::INTEGER AS medley_position, NULL::BIGINT AS medley_size,
                 NULL::UUID AS medley_created_by, NULL::TEXT AS medley_created_by_name, NULL::TEXT AS medley_name,
-                program_position, round_id, plan_only
+                program_position, round_id, plan_only, status
             "#,
         )
         .bind(&link)
@@ -1175,7 +1251,7 @@ impl WishlistItem {
                 NULL::UUID AS medley_category_id, NULL::TEXT AS medley_category_name, NULL::UUID AS medley_id,
                 NULL::INTEGER AS medley_position, NULL::BIGINT AS medley_size,
                 NULL::UUID AS medley_created_by, NULL::TEXT AS medley_created_by_name, NULL::TEXT AS medley_name,
-                program_position, round_id, plan_only
+                program_position, round_id, plan_only, status
             "#,
         )
         .bind(&title)
@@ -1309,7 +1385,7 @@ impl WishlistItem {
                     NULL::UUID AS medley_category_id, NULL::TEXT AS medley_category_name, NULL::UUID AS medley_id,
                     NULL::INTEGER AS medley_position,
                     NULL::BIGINT AS medley_size, NULL::UUID AS medley_created_by, NULL::TEXT AS medley_created_by_name, NULL::TEXT AS medley_name,
-                    program_position, round_id, plan_only
+                    program_position, round_id, plan_only, status
                 "#,
             )
             .bind(Uuid::new_v4())
@@ -1428,6 +1504,104 @@ impl WishlistItem {
         transaction.commit().await?;
         Ok(item)
     }
+
+    /// Changes the stored status of a wishlist song. Songs in a medley use the medley status.
+    pub async fn set_song_status(
+        pool: &PgPool,
+        item_id: Uuid,
+        status: WishlistStatus,
+        member_id: Uuid,
+        is_admin: bool,
+    ) -> Result<WishlistStatus, WishlistError> {
+        ensure_items_in_wishlist(pool, &[item_id]).await?;
+        let updated = sqlx::query_scalar::<_, String>(
+            r#"
+            UPDATE wishlist_items
+            SET status = $1
+            WHERE id = $2
+              AND NOT plan_only
+              AND program_position IS NULL
+              AND (proposed_by = $3 OR $4)
+              AND NOT EXISTS (
+                  SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = $2
+              )
+            RETURNING status
+            "#,
+        )
+        .bind(status.to_string())
+        .bind(item_id)
+        .bind(member_id)
+        .bind(is_admin)
+        .fetch_optional(pool)
+        .await?;
+        if let Some(updated) = updated {
+            return updated
+                .parse::<WishlistStatus>()
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)).into());
+        }
+        song_status_error(pool, item_id).await
+    }
+
+    /// Changes the stored status of a wishlist medley.
+    pub async fn set_medley_status(
+        pool: &PgPool,
+        medley_id: Uuid,
+        status: WishlistStatus,
+        member_id: Uuid,
+        is_admin: bool,
+    ) -> Result<WishlistStatus, WishlistError> {
+        ensure_medley_in_wishlist(pool, medley_id).await?;
+        let updated = sqlx::query_scalar::<_, String>(
+            r#"
+            UPDATE wishlist_medleys
+            SET status = $1
+            WHERE id = $2
+              AND program_position IS NULL
+              AND (created_by = $3 OR $4)
+            RETURNING status
+            "#,
+        )
+        .bind(status.to_string())
+        .bind(medley_id)
+        .bind(member_id)
+        .bind(is_admin)
+        .fetch_optional(pool)
+        .await?;
+        if let Some(updated) = updated {
+            return updated
+                .parse::<WishlistStatus>()
+                .map_err(|error| sqlx::Error::Decode(Box::new(error)).into());
+        }
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
+                .bind(medley_id)
+                .fetch_one(pool)
+                .await?;
+        Err(if exists {
+            WishlistError::StatusForbidden
+        } else {
+            WishlistError::NotFound
+        })
+    }
+}
+
+#[cfg(feature = "ssr")]
+async fn song_status_error(pool: &PgPool, item_id: Uuid) -> Result<WishlistStatus, WishlistError> {
+    let row: Option<(bool, Option<Uuid>)> = sqlx::query_as(
+        r#"
+        SELECT item.plan_only, membership.medley_id
+        FROM wishlist_items AS item
+        LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
+        WHERE item.id = $1
+        "#,
+    )
+    .bind(item_id)
+    .fetch_optional(pool)
+    .await?;
+    match row {
+        None => Err(WishlistError::NotFound),
+        Some(_) => Err(WishlistError::StatusForbidden),
+    }
 }
 
 #[cfg(feature = "ssr")]
@@ -1492,13 +1666,17 @@ async fn check_medley_songs(
     connection: &mut sqlx::PgConnection,
     item_ids: &[Uuid],
 ) -> Result<(), WishlistError> {
-    let existing: Vec<(Uuid, bool)> =
-        sqlx::query_as("SELECT id, plan_only FROM wishlist_items WHERE id = ANY($1) ORDER BY id")
-            .bind(item_ids)
-            .fetch_all(&mut *connection)
-            .await?;
-    if existing.len() != item_ids.len() || existing.iter().any(|(_, plan_only)| *plan_only) {
+    let existing: Vec<(Uuid, bool, String)> = sqlx::query_as(
+        "SELECT id, plan_only, status FROM wishlist_items WHERE id = ANY($1) ORDER BY id",
+    )
+    .bind(item_ids)
+    .fetch_all(&mut *connection)
+    .await?;
+    if existing.len() != item_ids.len() || existing.iter().any(|(_, plan_only, _)| *plan_only) {
         return Err(WishlistError::InvalidMedleySelection);
+    }
+    if existing.iter().any(|(_, _, status)| status == "rejected") {
+        return Err(WishlistError::RejectedSong);
     }
     Ok(())
 }
@@ -2992,5 +3170,245 @@ mod tests {
                 .expect("concurrent catalog task should join")
                 .expect("concurrent catalog writes should commit");
         }
+    }
+
+    async fn listed_song(pool: &PgPool, id: Uuid) -> WishlistItem {
+        WishlistItem::list_all(pool)
+            .await
+            .expect("catalog should load")
+            .into_iter()
+            .find(|item| item.id == id)
+            .expect("song should be listed")
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn status_can_be_changed_by_creator_or_admin(pool: PgPool) {
+        let proposer = Member::create(
+            &pool,
+            &format!("Status owner {}", Uuid::new_v4()),
+            MemberRole::Member,
+        )
+        .await
+        .unwrap();
+        let other = Member::create(
+            &pool,
+            &format!("Status other {}", Uuid::new_v4()),
+            MemberRole::Member,
+        )
+        .await
+        .unwrap();
+        let admin = Member::find_active_by_name(&pool, "Admin")
+            .await
+            .unwrap()
+            .unwrap();
+        let song = WishlistItem::create(
+            &pool,
+            &format!("Status song {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            proposer.id,
+            &proposer.name,
+        )
+        .await
+        .unwrap();
+        assert_eq!(song.status, WishlistStatus::Open);
+
+        assert!(matches!(
+            WishlistItem::set_song_status(
+                &pool,
+                song.id,
+                WishlistStatus::InProgress,
+                other.id,
+                false
+            )
+            .await,
+            Err(WishlistError::StatusForbidden)
+        ));
+        assert_eq!(
+            WishlistItem::set_song_status(
+                &pool,
+                song.id,
+                WishlistStatus::InProgress,
+                proposer.id,
+                false
+            )
+            .await
+            .unwrap(),
+            WishlistStatus::InProgress
+        );
+        assert_eq!(
+            WishlistItem::set_song_status(&pool, song.id, WishlistStatus::Rejected, admin.id, true)
+                .await
+                .unwrap(),
+            WishlistStatus::Rejected
+        );
+        assert_eq!(
+            listed_song(&pool, song.id).await.status,
+            WishlistStatus::Rejected
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn program_entries_reject_status_changes(pool: PgPool) {
+        let admin = Member::find_active_by_name(&pool, "Admin")
+            .await
+            .unwrap()
+            .unwrap();
+        let song = WishlistItem::create(
+            &pool,
+            &format!("Program status {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            admin.id,
+            &admin.name,
+        )
+        .await
+        .unwrap();
+        crate::models::program::move_song(&pool, song.id)
+            .await
+            .unwrap();
+        assert!(matches!(
+            WishlistItem::set_song_status(
+                &pool,
+                song.id,
+                WishlistStatus::InProgress,
+                admin.id,
+                true
+            )
+            .await,
+            Err(WishlistError::InProgram)
+        ));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn medley_status_is_shown_on_its_songs(pool: PgPool) {
+        let admin = Member::find_active_by_name(&pool, "Admin")
+            .await
+            .unwrap()
+            .unwrap();
+        let first = WishlistItem::create(
+            &pool,
+            &format!("Medley status A {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            admin.id,
+            &admin.name,
+        )
+        .await
+        .unwrap();
+        let second = WishlistItem::create(
+            &pool,
+            &format!("Medley status B {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            admin.id,
+            &admin.name,
+        )
+        .await
+        .unwrap();
+        WishlistItem::set_song_status(&pool, first.id, WishlistStatus::InProgress, admin.id, true)
+            .await
+            .unwrap();
+        let medley_id = WishlistItem::create_medley(
+            &pool,
+            &[first.id, second.id],
+            &format!("Status medley {}", Uuid::new_v4()),
+            admin.id,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            WishlistItem::set_song_status(
+                &pool,
+                first.id,
+                WishlistStatus::Rejected,
+                admin.id,
+                true
+            )
+            .await,
+            Err(WishlistError::StatusForbidden)
+        ));
+        WishlistItem::set_medley_status(&pool, medley_id, WishlistStatus::Rejected, admin.id, true)
+            .await
+            .unwrap();
+        assert_eq!(
+            listed_song(&pool, first.id).await.status,
+            WishlistStatus::Rejected
+        );
+        assert_eq!(
+            listed_song(&pool, second.id).await.status,
+            WishlistStatus::Rejected
+        );
+
+        WishlistItem::disband_medley(&pool, medley_id, admin.id, true)
+            .await
+            .unwrap();
+        assert_eq!(
+            listed_song(&pool, first.id).await.status,
+            WishlistStatus::InProgress
+        );
+        assert_eq!(
+            listed_song(&pool, second.id).await.status,
+            WishlistStatus::Open
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn rejected_songs_cannot_join_a_medley(pool: PgPool) {
+        let admin = Member::find_active_by_name(&pool, "Admin")
+            .await
+            .unwrap()
+            .unwrap();
+        let open = WishlistItem::create(
+            &pool,
+            &format!("Open medley song {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            admin.id,
+            &admin.name,
+        )
+        .await
+        .unwrap();
+        let rejected = WishlistItem::create(
+            &pool,
+            &format!("Rejected medley song {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            admin.id,
+            &admin.name,
+        )
+        .await
+        .unwrap();
+        WishlistItem::set_song_status(&pool, rejected.id, WishlistStatus::Rejected, admin.id, true)
+            .await
+            .unwrap();
+        assert!(matches!(
+            WishlistItem::create_medley(
+                &pool,
+                &[open.id, rejected.id],
+                &format!("Rejected medley {}", Uuid::new_v4()),
+                admin.id
+            )
+            .await,
+            Err(WishlistError::RejectedSong)
+        ));
     }
 }

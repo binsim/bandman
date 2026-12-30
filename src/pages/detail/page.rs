@@ -1,3 +1,4 @@
+use super::heading::OpenThreadCount;
 use super::medley::MedleyDetail;
 use super::song::SongDetail;
 use crate::models::{Member, WishlistData};
@@ -95,6 +96,7 @@ fn DetailLoaded(
 ) -> impl IntoView {
     let items = RwSignal::new(data.items);
     provide_context(RwSignal::new(data.metadata));
+    provide_context(OpenThreadCount(RwSignal::new(0)));
 
     let loaded = items.get_untracked();
     let content = if is_medley && loaded.iter().any(|item| item.medley_id == Some(id)) {

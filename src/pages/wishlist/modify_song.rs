@@ -157,7 +157,7 @@ pub(super) fn CreateSong(
     );
     on_cleanup(move || metadata_escape_listener.remove());
     let error = RwSignal::new(Option::<String>::None);
-    let matching_title = Memo::new(move |_| has_matching_title(title, artist, items));
+    let matching_title = Memo::new(move |_| matching_duplicate(title, artist, items));
     let existing_search = RwSignal::new(String::new());
     let matching_existing_songs = Memo::new(move |_| {
         let query = existing_search.get().trim().to_lowercase();
@@ -227,7 +227,7 @@ pub(super) fn CreateSong(
 
     let on_create = move |event: leptos::ev::SubmitEvent| {
         event.prevent_default();
-        if matching_title.get() == Some(true) {
+        if matches!(matching_title.get(), Some(DuplicateMatch::Exact { .. })) {
             return;
         }
         let title_value = title.get().trim().to_string();
@@ -361,10 +361,20 @@ pub(super) fn CreateSong(
 
                 <Show when=move || matching_title.get().is_some()>
                     <p class="form-error" role="status" data-testid="wishlist-duplicate-warning">
-                        {move || if matching_title.get() == Some(true) {
-                            tr!("wishlist-duplicate-exact")
-                        } else {
-                            tr!("wishlist-duplicate-title")
+                        {move || match matching_title.get() {
+                            Some(DuplicateMatch::Exact { rejected: true }) => {
+                                tr!("wishlist-duplicate-exact-rejected")
+                            }
+                            Some(DuplicateMatch::Exact { rejected: false }) => {
+                                tr!("wishlist-duplicate-exact")
+                            }
+                            Some(DuplicateMatch::Title { rejected: true }) => {
+                                tr!("wishlist-duplicate-title-rejected")
+                            }
+                            Some(DuplicateMatch::Title { rejected: false }) => {
+                                tr!("wishlist-duplicate-title")
+                            }
+                            None => String::new(),
                         }}
                     </p>
                 </Show>
@@ -395,7 +405,13 @@ pub(super) fn CreateSong(
                         class="btn btn-primary"
                         type="submit"
                         data-testid="create-song"
-                        disabled=move || pending.get() || matching_title.get() == Some(true)
+                        disabled=move || {
+                            pending.get()
+                                || matches!(
+                                    matching_title.get(),
+                                    Some(DuplicateMatch::Exact { .. })
+                                )
+                        }
                     >
                         {move || if pending.get() {
                             tr!("wishlist-saving")
@@ -466,18 +482,24 @@ pub(super) fn CreateSong(
     .into_any()
 }
 
-fn has_matching_title(
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DuplicateMatch {
+    Exact { rejected: bool },
+    Title { rejected: bool },
+}
+
+fn matching_duplicate(
     title: RwSignal<String>,
     artist: RwSignal<String>,
     items: RwSignal<Vec<WishlistItem>>,
-) -> Option<bool> {
+) -> Option<DuplicateMatch> {
     let title = title.get().trim().to_lowercase();
     if title.is_empty() {
         return None;
     }
     let artist = artist.get().trim().to_lowercase();
     let items = items.get();
-    if items.iter().any(|item| {
+    if let Some(item) = items.iter().find(|item| {
         item.title.trim().to_lowercase() == title
             && item
                 .artist
@@ -487,13 +509,15 @@ fn has_matching_title(
                 .to_lowercase()
                 == artist
     }) {
-        Some(true)
-    } else if items
-        .iter()
-        .any(|item| item.title.trim().to_lowercase() == title)
-    {
-        Some(false)
+        Some(DuplicateMatch::Exact {
+            rejected: item.status == crate::models::WishlistStatus::Rejected,
+        })
     } else {
-        None
+        items
+            .iter()
+            .find(|item| item.title.trim().to_lowercase() == title)
+            .map(|item| DuplicateMatch::Title {
+                rejected: item.status == crate::models::WishlistStatus::Rejected,
+            })
     }
 }

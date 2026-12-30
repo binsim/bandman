@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { gotoHydrated, reloadHydrated } from "../helpers";
-import { testRunId } from "../wishlist-fixtures";
+import { deleteSong, testRunId } from "../wishlist-fixtures";
 import {
   chooseFeedback,
   feedbackMemberName,
@@ -287,5 +287,29 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(
       getSongRow(page, heavyCrossTitle).getByTestId("wishlist-own-feedback"),
     ).toBeVisible();
+  });
+
+  test("rejected songs appear only in the rejected filter", async ({
+    page,
+  }) => {
+    const title = `Rejected song ${role} ${testRunId}`;
+    const song = await tools.createSong(page.request, { title });
+    const rejected = await page.request.post("/api/wishlist_set_status", {
+      form: { item_id: song.id, status: "rejected" },
+    });
+    expect(rejected.ok(), await rejected.text()).toBeTruthy();
+
+    await gotoHydrated(page, "/wishlist");
+    await expect(getSongRow(page, title)).toHaveCount(0);
+    await page.getByTestId("filter-rejected").click();
+    await expect(getSongRow(page, title)).toBeVisible();
+    await page.getByTestId("filter-all-songs").click();
+    await expect(getSongRow(page, title)).toHaveCount(0);
+
+    const restored = await page.request.post("/api/wishlist_set_status", {
+      form: { item_id: song.id, status: "open" },
+    });
+    expect(restored.ok(), await restored.text()).toBeTruthy();
+    await deleteSong(page.request, song.id);
   });
 });

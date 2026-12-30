@@ -4,7 +4,7 @@ use crate::components::{
     label_picker::{LabelOption, LabelPicker},
     option_picker::{OptionPicker, SelectOption},
 };
-use crate::models::{SongCategory, SongMetadataOptions, WishlistItem};
+use crate::models::{SongCategory, SongMetadataOptions, WishlistItem, WishlistStatus};
 use crate::pages::wishlist::api::wishlist_move_category;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -28,37 +28,44 @@ pub(super) fn apply_saved_song(item: RwSignal<WishlistItem>, mut updated: Wishli
     updated.medley_category = existing.medley_category;
     updated.medley_labels = existing.medley_labels;
     updated.feedback = existing.feedback;
+    if existing.medley_id.is_some() {
+        updated.status = existing.status;
+    }
     item.set(updated);
 }
 
-#[component]
-pub(super) fn DiscussionPanel(initial: String) -> impl IntoView {
-    view! {
-        <div class="wishlist-issue-timeline-row">
-            <span class="wishlist-issue-avatar wishlist-issue-timeline-avatar" aria-hidden="true">
-                {initial}
-            </span>
-            <section class="wishlist-issue-comment wishlist-discussion-panel" data-testid="wishlist-discussion-panel">
-                <header class="wishlist-issue-comment-header">
-                    <strong>{move || tr!("wishlist-discussion-title")}</strong>
-                </header>
-                <div class="wishlist-issue-comment-body">
-                    <p class="muted">{move || tr!("wishlist-discussion-unavailable")}</p>
-                </div>
-            </section>
-        </div>
+pub(super) fn status_label(status: WishlistStatus, in_program: bool) -> String {
+    if in_program {
+        tr!("wishlist-issue-in-program").to_string()
+    } else {
+        match status {
+            WishlistStatus::Open => tr!("wishlist-issue-open").to_string(),
+            WishlistStatus::InProgress => tr!("wishlist-issue-in-progress").to_string(),
+            WishlistStatus::Rejected => tr!("wishlist-issue-rejected").to_string(),
+        }
     }
 }
 
+/// Status badge. Closing and reopening happens in the discussion, like a GitHub issue.
 #[component]
-pub(super) fn PdfPanel() -> impl IntoView {
+pub(super) fn StatusControl(
+    status: Signal<WishlistStatus>,
+    in_program: bool,
+    plan_only: bool,
+) -> impl IntoView {
     view! {
-        <section class="wishlist-issue-sidebar-section wishlist-pdf-panel" data-testid="wishlist-pdf-panel">
-            <header>
-                <h2>{move || tr!("wishlist-pdf-title")}</h2>
-            </header>
-            <p class="muted">{move || tr!("wishlist-pdf-unavailable")}</p>
-        </section>
+        <Show when=move || !plan_only>
+            <span
+                class="wishlist-issue-state"
+                class:is-in-progress=move || !in_program && status.get() == WishlistStatus::InProgress
+                class:is-rejected=move || !in_program && status.get() == WishlistStatus::Rejected
+                class:is-in-program=in_program
+                data-testid="wishlist-issue-status"
+            >
+                <span aria-hidden="true"></span>
+                {move || status_label(status.get(), in_program)}
+            </span>
+        </Show>
     }
 }
 

@@ -19,6 +19,7 @@ fn song(id: u128, position: i32, round_id: Option<uuid::Uuid>) -> WishlistItem {
         musical_key: None,
         targets: Vec::new(),
         category: WishlistCategory::Song,
+        status: crate::models::WishlistStatus::Open,
         song_category: None,
         labels: Vec::new(),
         medley_category: None,

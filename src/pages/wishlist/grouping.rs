@@ -177,6 +177,7 @@ mod tests {
             musical_key: None,
             targets: Vec::new(),
             category: WishlistCategory::Song,
+            status: crate::models::WishlistStatus::Open,
             song_category,
             labels: Vec::new(),
             medley_category,

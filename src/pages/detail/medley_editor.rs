@@ -51,6 +51,7 @@ pub(super) fn MedleySongsEditor(
                 item.medley_id.is_none()
                     && item.program_position.is_none()
                     && !item.plan_only
+                    && item.status != crate::models::WishlistStatus::Rejected
                     && !selected.contains(&item.id)
             })
             .collect::<Vec<_>>()

@@ -4,9 +4,39 @@ use super::{
     listing::WishlistListing,
     medley::{medley_error_message, medley_name_taken},
 };
-use crate::models::{Member, WishlistData, WishlistItem};
+use crate::models::{Member, WishlistData, WishlistItem, WishlistStatus};
 use leptos::prelude::*;
 use leptos_fluent::tr;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum WishlistFilter {
+    Current,
+    NeedsFeedback,
+    Rejected,
+}
+
+#[cfg(feature = "hydrate")]
+impl WishlistFilter {
+    fn from_storage(value: &str) -> Self {
+        match value {
+            "true" | "needs-feedback" => Self::NeedsFeedback,
+            "rejected" => Self::Rejected,
+            _ => Self::Current,
+        }
+    }
+
+    fn as_storage(self) -> &'static str {
+        match self {
+            Self::Current => "false",
+            Self::NeedsFeedback => "needs-feedback",
+            Self::Rejected => "rejected",
+        }
+    }
+}
+
+fn is_current_wish(item: &WishlistItem) -> bool {
+    item.status != WishlistStatus::Rejected
+}
 
 #[component]
 pub fn WishlistPage() -> impl IntoView {
@@ -56,7 +86,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
     let items = RwSignal::new(initial_data.items);
     let metadata_options = RwSignal::new(initial_data.metadata);
     provide_context(metadata_options);
-    let show_needs_feedback = RwSignal::new(false);
+    let filter = RwSignal::new(WishlistFilter::Current);
     #[cfg(feature = "hydrate")]
     let filter_storage_key = format!("bandman-wishlist-needs-feedback-{0}", current_member.id);
     #[cfg(feature = "hydrate")]
@@ -67,18 +97,18 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
                 && let Ok(Some(storage)) = window.local_storage()
                 && let Ok(Some(value)) = storage.get_item(&load_filter_storage_key)
             {
-                show_needs_feedback.set(value != "false");
+                filter.set(WishlistFilter::from_storage(&value));
             }
         });
     }
-    let on_filter_changed = Callback::new(move |show: bool| {
-        show_needs_feedback.set(show);
+    let on_filter_changed = Callback::new(move |next: WishlistFilter| {
+        filter.set(next);
         #[cfg(feature = "hydrate")]
         {
             if let Some(window) = web_sys::window()
                 && let Ok(Some(storage)) = window.local_storage()
             {
-                let _ = storage.set_item(&filter_storage_key, if show { "true" } else { "false" });
+                let _ = storage.set_item(&filter_storage_key, next.as_storage());
             }
         }
     });
@@ -89,32 +119,38 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
     let medley_error = RwSignal::new(Option::<String>::None);
     let visible_items = Memo::new(move |_| {
         let items = items.get();
-        if show_needs_feedback.get() {
-            let medleys_with_pending_feedback: std::collections::HashSet<_> = items
-                .iter()
-                .filter(|item| {
-                    !item
-                        .feedback
-                        .iter()
-                        .any(|feedback| feedback.member_id == current_member.id)
-                })
-                .filter_map(|item| item.medley_id)
-                .collect();
-            items
+        match filter.get() {
+            WishlistFilter::Rejected => items
                 .into_iter()
-                .filter(|item| {
-                    item.medley_id
-                        .map(|medley_id| medleys_with_pending_feedback.contains(&medley_id))
-                        .unwrap_or_else(|| {
-                            !item
-                                .feedback
-                                .iter()
-                                .any(|feedback| feedback.member_id == current_member.id)
-                        })
-                })
-                .collect::<Vec<_>>()
-        } else {
-            items
+                .filter(|item| item.status == WishlistStatus::Rejected)
+                .collect::<Vec<_>>(),
+            WishlistFilter::NeedsFeedback => {
+                let current: Vec<_> = items.into_iter().filter(is_current_wish).collect();
+                let medleys_with_pending_feedback: std::collections::HashSet<_> = current
+                    .iter()
+                    .filter(|item| {
+                        !item
+                            .feedback
+                            .iter()
+                            .any(|feedback| feedback.member_id == current_member.id)
+                    })
+                    .filter_map(|item| item.medley_id)
+                    .collect();
+                current
+                    .into_iter()
+                    .filter(|item| {
+                        item.medley_id
+                            .map(|medley_id| medleys_with_pending_feedback.contains(&medley_id))
+                            .unwrap_or_else(|| {
+                                !item
+                                    .feedback
+                                    .iter()
+                                    .any(|feedback| feedback.member_id == current_member.id)
+                            })
+                    })
+                    .collect::<Vec<_>>()
+            }
+            WishlistFilter::Current => items.into_iter().filter(is_current_wish).collect(),
         }
     });
     let on_song_created = Callback::new(move |item: WishlistItem| {
@@ -154,7 +190,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
                         }
                         sort_wishlist_items(items);
                     });
-                    on_filter_changed.run(false);
+                    on_filter_changed.run(WishlistFilter::Current);
                     selected_songs.set(Vec::new());
                     selecting_medley.set(false);
                     new_medley_name.set(String::new());
@@ -211,7 +247,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
             visible_items
             on_song_created
             current_member
-            show_needs_feedback
+            filter
             on_filter_changed
             selecting_medley
             new_medley_name

@@ -8,4 +8,5 @@ pub mod layout;
 pub mod option_picker;
 pub mod order_buttons;
 pub mod password_strength;
+pub mod split_button;
 pub mod theme;

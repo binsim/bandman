@@ -1,11 +1,12 @@
-use super::chrome::{
-    DiscussionPanel, LabelsPanel, MoveToProgramButton, PdfPanel, SongCategoryField, member_initial,
-};
+use super::chrome::{LabelsPanel, MoveToProgramButton, SongCategoryField};
+use super::discussion::DiscussionPanel;
 use super::feedback::FeedbackControl;
+use super::files::FilesPanel;
+use super::heading::IssueHeading;
 use super::page::{detail_query, detail_return, program_return_path};
 use super::song_information::{SongInformationPanel, SongTitleEditor};
 use crate::components::confirm_dialog::ConfirmDeleteDialog;
-use crate::models::{Member, MemberRole, WishlistItem};
+use crate::models::{Member, MemberRole, WishlistItem, WishlistStatus};
 use crate::pages::plan::PlanOnlySongDelete;
 use crate::pages::wishlist::{
     api::{
@@ -72,6 +73,7 @@ pub(super) fn SongDetail(
                     && candidate.id != id
                     && candidate.program_position.is_none()
                     && !candidate.plan_only
+                    && candidate.status != WishlistStatus::Rejected
             })
             .collect::<Vec<_>>()
     });
@@ -134,8 +136,10 @@ pub(super) fn SongDetail(
             edit_pending.set(false);
         });
     });
-    let discussion_initial = member_initial(&member.name);
+    let discussion_member = member.clone();
     let reviews_member = member.clone();
+    let files_member_id = member.id;
+    let files_admin = member.role == MemberRole::Admin;
     let move_pending = RwSignal::new(false);
     let move_error = RwSignal::new(Option::<String>::None);
     let move_to_program = Callback::new({
@@ -174,21 +178,40 @@ pub(super) fn SongDetail(
     });
     view! {
         <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
-        <header class="wishlist-issue-heading">
-            <div class="wishlist-issue-state-line">
-                <span class="wishlist-issue-state" data-testid="wishlist-issue-open">
-                    <span aria-hidden="true"></span>
-                    {move || tr!("wishlist-issue-open")}
-                </span>
-                <span>{move || tr!("wishlist-proposed-by", {"name" => item.get().proposed_by})}</span>
-            </div>
+        <IssueHeading
+            status=Signal::derive(move || item.get().status)
+            in_program
+            plan_only=item.get_untracked().plan_only
+            byline=Signal::derive(move || {
+                Some(tr!("wishlist-proposed-by", {"name" => item.get().proposed_by}).to_string())
+            })
+            editing
+        >
             <SongTitleEditor item can_edit editing pending=edit_pending on_updated/>
-        </header>
+        </IssueHeading>
         <div class="wishlist-issue-layout" data-testid="wishlist-song-detail">
             <div class="wishlist-issue-main">
-                <DiscussionPanel initial=discussion_initial.clone()/>
+                <DiscussionPanel
+                    item_id=Some(id)
+                    medley_id=None
+                    member=discussion_member.clone()
+                    items
+                    status=Signal::derive(move || item.get().status)
+                    in_program
+                    plan_only=item.get_untracked().plan_only
+                    can_change=Signal::derive(move || {
+                        can_edit && item.get().medley_id.is_none() && !item.get().plan_only
+                    })
+                    on_status=Callback::new(move |status| {
+                        item.update(|item| item.status = status);
+                        on_updated.run(item.get_untracked());
+                    })
+                />
                 <Show when=move || {
-                    item.get().medley_id.is_none() && !in_program && !item.get().plan_only
+                    item.get().medley_id.is_none()
+                        && !in_program
+                        && !item.get().plan_only
+                        && item.get().status != WishlistStatus::Rejected
                 }>
                     <section class="wishlist-create-medley-from-song">
                         <Show
@@ -273,7 +296,12 @@ pub(super) fn SongDetail(
                     save_error=label_save_error
                     on_change=save_labels
                 />
-                <PdfPanel />
+                <FilesPanel
+                    item_id=Some(id)
+                    medley_id=None
+                    member_id=files_member_id
+                    is_admin=files_admin
+                />
                 <Show when=move || {
                     item.get().medley_id.is_none() && !in_program && !item.get().plan_only
                 }>

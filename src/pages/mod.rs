@@ -3,6 +3,7 @@ pub mod admin;
 pub mod detail;
 pub(crate) mod drag_session;
 pub mod finance;
+pub(crate) mod form_post;
 pub(crate) mod list_reorder;
 pub mod login;
 pub mod plan;

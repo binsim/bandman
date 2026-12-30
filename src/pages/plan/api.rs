@@ -59,10 +59,22 @@ pub(super) async fn plan_dispose_item(
     delete_song: bool,
 ) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_member().await?;
+    let member = crate::auth::session::require_member().await?;
     plan::dispose_plan_item(&pool, item_id, delete_song)
         .await
-        .map_err(server_error)
+        .map_err(server_error)?;
+    if !delete_song {
+        crate::models::discussion::record_event(
+            &pool,
+            ProgramEntryRef::Song(item_id),
+            member.id,
+            &member.name,
+            "program",
+            "",
+        )
+        .await;
+    }
+    Ok(())
 }
 
 #[server(PlanMoveEntry, "/api")]
@@ -102,8 +114,20 @@ pub(super) async fn plan_remove_entry(entry_id: uuid::Uuid) -> Result<(), Server
 #[server(PlanFinishEntry, "/api")]
 pub(super) async fn plan_finish_entry(entry_id: uuid::Uuid) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
-    crate::auth::session::require_member().await?;
-    plan::finish_entry(&pool, entry_id)
+    let member = crate::auth::session::require_member().await?;
+    if let Some(target) = plan::finish_entry(&pool, entry_id)
         .await
-        .map_err(server_error)
+        .map_err(server_error)?
+    {
+        crate::models::discussion::record_event(
+            &pool,
+            target,
+            member.id,
+            &member.name,
+            "program",
+            "",
+        )
+        .await;
+    }
+    Ok(())
 }

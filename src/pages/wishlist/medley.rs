@@ -269,6 +269,16 @@ pub(super) fn WishlistMedley(
             data-medley-name=move || medley_name
         >
             <MedleyCardInner songs=songs.into() href=format!("/medley/{id}")/>
+            <Show when=move || {
+                songs
+                    .get()
+                    .first()
+                    .is_some_and(|song| song.status == crate::models::WishlistStatus::InProgress)
+            }>
+                <span class="wishlist-badge wishlist-status-badge" data-testid="wishlist-status-in-progress">
+                    {move || tr!("wishlist-issue-in-progress")}
+                </span>
+            </Show>
         </section>
     }
     .into_any()

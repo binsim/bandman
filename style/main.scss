@@ -179,6 +179,77 @@ label.btn {
   }
 }
 
+.split-button {
+  position: relative;
+  display: inline-flex;
+}
+
+.split-button-primary.has-menu {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.split-button-toggle {
+  padding-left: 0.4rem;
+  padding-right: 0.4rem;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 1px solid color-mix(in srgb, #fff 35%, transparent);
+
+  svg {
+    width: 1rem;
+    height: 1rem;
+  }
+}
+
+.split-button-panel {
+  position: absolute;
+  bottom: calc(100% + 0.25rem);
+  right: 0;
+  z-index: 41;
+  display: grid;
+  gap: 0.15rem;
+  min-width: 16.5rem;
+  width: max-content;
+  max-width: 20rem;
+  padding: var(--space-1);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.split-button-action {
+  display: grid;
+  gap: 0.15rem;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--color-bg-accent);
+  }
+}
+
+.split-button-action-label {
+  font-weight: 600;
+}
+
+.split-button-action-help {
+  color: var(--color-text-muted);
+  font-size: 0.85em;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+}
+
 .lang-switcher {
   display: inline-flex;
   border: 1px solid var(--color-border);
