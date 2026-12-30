@@ -588,7 +588,7 @@ impl WishlistItem {
         name: &str,
         member_id: Uuid,
     ) -> Result<Uuid, WishlistError> {
-        Self::create_medley_with_category(pool, item_ids, name, member_id, None).await
+        Self::create_medley_with_category(pool, item_ids, name, member_id, None, &[]).await
     }
 
     pub async fn create_medley_with_category(
@@ -597,10 +597,11 @@ impl WishlistItem {
         name: &str,
         member_id: Uuid,
         category_id: Option<Uuid>,
+        label_ids: &[Uuid],
     ) -> Result<Uuid, WishlistError> {
         let name = validate_medley_name(name)?;
         ensure_unique_medley_name(pool, &name, None).await?;
-        validate_assignment(pool, category_id, &[]).await?;
+        let label_ids = validate_assignment(pool, category_id, label_ids).await?;
         if item_ids.len() < 2 {
             return Err(WishlistError::InvalidMedleySelection);
         }
@@ -650,6 +651,15 @@ impl WishlistItem {
                 .bind(item_ids)
                 .execute(&mut *transaction)
                 .await?;
+            for label_id in &label_ids {
+                sqlx::query(
+                    "INSERT INTO wishlist_medley_labels (medley_id, label_id) VALUES ($1, $2)",
+                )
+                .bind(medley_id)
+                .bind(label_id)
+                .execute(&mut *transaction)
+                .await?;
+            }
             crate::models::plan::remove_songs(&mut transaction, item_ids).await?;
             transaction.commit().await?;
             Ok(medley_id)
@@ -1802,22 +1812,28 @@ mod tests {
         assert_eq!(assignment.category, Some(category.clone()));
         assert_eq!(assignment.labels, std::slice::from_ref(&song_label));
 
-        let medley_id = WishlistItem::create_medley(
+        let medley_id = WishlistItem::create_medley_with_category(
             &pool,
             &[song.id, second_song.id],
             "Metadata medley",
             member.id,
+            Some(category.id),
+            &[medley_label.id],
         )
         .await
         .expect("medley should be created");
         let listed = WishlistItem::list(&pool)
             .await
             .expect("wishlist should load after medley creation");
+        let created_medley: Vec<_> = listed
+            .iter()
+            .filter(|item| item.medley_id == Some(medley_id))
+            .collect();
         assert!(
-            listed
+            created_medley
                 .iter()
-                .filter(|item| item.medley_id == Some(medley_id))
-                .all(|item| item.song_category.is_none())
+                .all(|item| item.medley_category == Some(category.clone())
+                    && item.medley_labels == std::slice::from_ref(&medley_label))
         );
 
         let medley_assignment = WishlistItem::update_medley_with_metadata(
@@ -1924,6 +1940,7 @@ mod tests {
             "Board medley",
             owner.id,
             Some(category.id),
+            &[],
         )
         .await
         .expect("medley should be created in the selected category");

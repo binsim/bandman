@@ -4,8 +4,7 @@ body:has(.wishlist-detail-page) > main {
   width: min(100% - 2rem, 96rem);
 }
 
-.wishlist-detail-page,
-.wishlist-detail-content {
+.wishlist-detail-page {
   display: grid;
   gap: var(--space-5);
   min-width: 0;
@@ -191,13 +190,6 @@ body:has(.wishlist-detail-page) > main {
   }
 }
 
-.wishlist-song-detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .wishlist-feature-lookup {
   display: grid;
   gap: var(--space-2);
@@ -211,6 +203,32 @@ body:has(.wishlist-detail-page) > main {
 .wishlist-suggest-field {
   position: relative;
   min-width: 0;
+}
+
+.wishlist-suggest-control {
+  position: relative;
+}
+
+.wishlist-suggest-control .input {
+  padding-right: 2.2rem;
+}
+
+.wishlist-suggest-spinner {
+  position: absolute;
+  top: 50%;
+  right: 0.75rem;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-top: -0.42rem;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: wishlist-suggest-spin 0.7s linear infinite;
+}
+
+.wishlist-suggest-pending {
+  margin: 0;
+  padding: 0.45rem 0.55rem;
 }
 
 .wishlist-suggest-list {
@@ -249,6 +267,18 @@ body:has(.wishlist-detail-page) > main {
   &:hover,
   &:focus-visible {
     background: var(--color-accent-soft);
+  }
+}
+
+@keyframes wishlist-suggest-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wishlist-suggest-spinner {
+    animation: none;
   }
 }
 
@@ -296,13 +326,6 @@ body:has(.wishlist-detail-page) > main {
   background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
 }
 
-.wishlist-issue-feedback {
-  display: flex;
-  min-height: 2.5rem;
-  align-items: center;
-  padding: 0 var(--space-3);
-}
-
 .wishlist-discussion-panel {
   position: relative;
   z-index: 1;
@@ -310,19 +333,6 @@ body:has(.wishlist-detail-page) > main {
   .wishlist-issue-comment-header {
     justify-content: space-between;
   }
-}
-
-.wishlist-discussion-empty {
-  margin: 0;
-  padding: var(--space-3);
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-}
-
-.wishlist-discussion-actions {
-  display: flex;
-  justify-content: flex-end;
 }
 
 .wishlist-issue-sidebar-section {
@@ -404,7 +414,6 @@ body > main .wishlist-issue-sidebar-section header {
   white-space: nowrap;
 }
 
-.wishlist-review-category,
 .wishlist-review-status {
   flex: 0 0 auto;
   margin-left: auto;
@@ -427,102 +436,78 @@ body > main .wishlist-issue-sidebar-section header {
   position: relative;
 }
 
-.wishlist-song-editor-main {
-  display: grid;
-  min-width: 0;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-
-  .form-fields > .field:first-child {
-    grid-column: 1 / -1;
-  }
-
-  .field-label {
-    font-size: 0.75rem;
-  }
-
-  .form-fields input,
-  .form-fields select {
-    height: 2.25rem;
-    padding-block: 0.25rem;
-  }
-
-  .form-fields > .field:first-child input {
-    height: 3rem;
-    font-size: 1.5rem;
-    font-weight: 600;
-  }
-
-  .form-actions {
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--color-border);
-  }
-}
-
-.wishlist-issue-sidebar-section .wishlist-metadata-fields {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.wishlist-pdf-empty {
-  display: grid;
-  min-height: 4rem;
-  place-items: center;
-  padding: var(--space-2);
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-  text-align: center;
-
-  p {
-    margin: 0;
-  }
-}
-
 .wishlist-create-medley-from-song {
   display: grid;
   gap: var(--space-3);
-
-  h2 {
-    margin: 0;
-    font-size: 1.125rem;
-  }
 }
 
 .wishlist-song-picker {
-  display: grid;
-  gap: var(--space-2);
   min-width: 0;
+
+  .wishlist-issue-comment-header {
+    justify-content: space-between;
+  }
+
+  .wishlist-issue-comment-header .input {
+    flex: 1 1 12rem;
+    width: auto;
+    max-width: 18rem;
+    min-width: 0;
+  }
 }
 
 .wishlist-song-picker-options {
   display: grid;
-  gap: var(--space-1);
+  gap: var(--space-2);
   max-height: 20rem;
   overflow: auto;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
 }
 
 .wishlist-song-picker-option {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: var(--space-3);
-  min-height: 3rem;
+  width: 100%;
+  min-height: 2.75rem;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--color-surface);
+  color: inherit;
+  text-align: left;
+  white-space: normal;
   cursor: pointer;
 
+  &:hover,
+  &:focus-visible {
+    border-color: var(--color-accent);
+    background: var(--color-accent-soft);
+  }
+
   > span {
-    display: grid;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
     min-width: 0;
   }
 
-  input {
-    width: 1.25rem;
-    height: 1.25rem;
+  strong {
+    overflow-wrap: anywhere;
+  }
+
+  .wishlist-artist {
+    color: var(--color-text-muted);
+  }
+
+  svg {
+    width: 1.15rem;
+    height: 1.15rem;
     flex: 0 0 auto;
-    accent-color: var(--color-accent);
+    color: var(--color-accent);
   }
 }
 
@@ -539,18 +524,6 @@ body > main .wishlist-issue-sidebar-section header {
   justify-content: space-between;
   gap: var(--space-3);
   min-width: 0;
-}
-
-.wishlist-hero-copy {
-  min-width: 0;
-
-  h1 {
-    margin-bottom: var(--space-2);
-  }
-
-  .lead {
-    margin-bottom: 0;
-  }
 }
 
 .wishlist-add-dialog {
@@ -570,91 +543,21 @@ body > main .wishlist-issue-sidebar-section header {
   }
 }
 
-.wishlist-existing-song-search {
-  display: grid;
-  gap: var(--space-2);
-  min-width: 0;
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--color-border);
-
-  h3 {
-    margin: 0;
-    font-size: 1rem;
-  }
-}
-
-.wishlist-existing-song-results {
-  display: grid;
-  gap: var(--space-1);
-  max-height: 16rem;
-  overflow: auto;
-}
-
-.wishlist-existing-song-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 3rem;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: wait;
-  }
-}
-
-.wishlist-existing-song-details {
-  display: grid;
-  min-width: 0;
-
-  > * {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-
-.wishlist-existing-song-action {
-  flex: 0 0 auto;
-  color: var(--color-accent);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.wishlist-new-song-heading {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.wishlist-add-song-form {
+.wishlist-song-create,
+.wishlist-medley-create {
   display: grid;
   gap: var(--space-3);
 
-  .form-fields {
-    grid-template-columns: minmax(0, 1fr);
+  .wishlist-issue-main {
+    display: grid;
+    gap: var(--space-3);
+    align-content: start;
   }
 }
 
 .wishlist-listing {
   min-width: 0;
   width: 100%;
-}
-
-@media (min-width: 700px) {
-  .wishlist-add-song-form .form-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-
-    .field:first-child {
-      grid-column: 1 / -1;
-    }
-  }
 }
 
 .wishlist-listing-header {
@@ -682,11 +585,6 @@ body > main .wishlist-issue-sidebar-section header {
   align-items: center;
   justify-content: flex-start;
   gap: var(--space-2);
-}
-
-.wishlist-metadata-fields {
-  display: grid;
-  gap: var(--space-3);
 }
 
 .wishlist-category-groups {
@@ -904,49 +802,6 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
   }
 }
 
-.wishlist-metadata-editor {
-  padding-block: var(--space-2);
-  border-top: 1px solid var(--color-border);
-
-  > summary {
-    color: var(--color-accent);
-    cursor: pointer;
-    font-weight: 500;
-  }
-}
-
-.wishlist-metadata-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: rgb(0 0 0 / 0.35);
-  pointer-events: auto;
-}
-
-.wishlist-metadata-dialog {
-  position: relative;
-  z-index: 31;
-  display: grid;
-  gap: var(--space-3);
-
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    margin: 0;
-    border: 0;
-
-    h2 {
-      margin: 0;
-    }
-  }
-}
-
 .wishlist-metadata-badges {
   display: flex;
   flex-wrap: wrap;
@@ -972,24 +827,6 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
   color: #fff;
 }
 
-.wishlist-label-options {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.wishlist-label-option {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.wishlist-metadata-fields {
-  max-height: calc(100dvh - 5rem);
-  overflow-y: auto;
-}
-
 .wishlist-filter-button {
   padding: 0.35rem 0.75rem;
   border: 1px solid var(--color-border);
@@ -1012,18 +849,6 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
 .wishlist-medley-controls {
   display: grid;
   gap: var(--space-3);
-
-  .wishlist-medley-selection-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .wishlist-medley-name-input {
-    width: 100%;
-    max-width: none !important;
-  }
 }
 
 .wishlist-medley-song {
@@ -1171,85 +996,6 @@ body > main .wishlist-medley-header {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
-}
-
-.wishlist-medley-header-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-1);
-  margin-left: auto;
-}
-
-.wishlist-medley-menu {
-  position: relative;
-
-  > .btn {
-    display: inline-flex;
-    align-items: center;
-    cursor: pointer;
-  }
-
-  .wishlist-medley-menu-arrow {
-    margin-left: var(--space-2);
-    font-size: inherit;
-  }
-}
-
-.wishlist-medley-menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 5;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
-.wishlist-medley-menu-items {
-  position: absolute;
-  top: calc(100% + var(--space-1));
-  right: 0;
-  z-index: 6;
-  display: grid;
-  min-width: 10rem;
-  gap: var(--space-1);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-card);
-
-  .btn {
-    justify-content: flex-start;
-    white-space: nowrap;
-  }
-}
-
-.wishlist-medley-rename {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  flex: 1 1 100%;
-  align-items: center;
-  gap: var(--space-2);
-  max-width: 42rem;
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-
-  .input {
-    width: 100%;
-    min-width: 0;
-  }
-}
-
-.wishlist-medley-remove {
-  flex: 0 0 auto;
-  min-width: 2.25rem;
-  padding-inline: var(--space-2);
 }
 
 .wishlist-medley-order-controls {
@@ -1486,13 +1232,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   animation: wishlist-drag-lift 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.wishlist-medley-category {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
 .wishlist-medley-editor {
   display: grid;
   gap: var(--space-3);
@@ -1500,17 +1239,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   padding-block: var(--space-3);
 
   > p {
-    margin: 0;
-  }
-}
-
-.wishlist-medley-editor-header {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3);
-
-  h2 {
     margin: 0;
   }
 }
@@ -1535,8 +1263,7 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   }
 }
 
-.wishlist-medley-edit-list,
-.wishlist-medley-available {
+.wishlist-medley-edit-list {
   display: grid;
   gap: var(--space-2);
 }
@@ -1570,39 +1297,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   padding-inline: 0.55rem;
 }
 
-.wishlist-medley-edit-checkbox {
-  display: grid;
-  min-width: 2.5rem;
-  min-height: 2.5rem;
-  place-items: center;
-}
-
-.wishlist-medley-available h4 {
-  margin: 0;
-}
-
-.wishlist-medley-available-song {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-
-  span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-}
-
-.wishlist-medley-select {
-  display: flex;
-  align-items: center;
-  padding-inline: var(--space-2);
-}
-
 .wishlist-item-actions {
   display: flex;
   align-items: center;
@@ -1611,23 +1305,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
 }
 
 @media (max-width: 640px) {
-  .wishlist-medley-controls.is-selecting {
-    align-items: stretch;
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--space-2);
-  }
-
-  .wishlist-medley-selection-actions {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
-  .wishlist-medley-controls.is-selecting > .btn {
-    grid-column: 1;
-    grid-row: auto;
-    justify-self: end;
-  }
-
   .wishlist-medley-song {
     flex-wrap: wrap;
   }
@@ -1636,9 +1313,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
     margin-left: auto;
   }
 
-  .wishlist-medley-remove {
-    max-width: 8rem;
-  }
 }
 
 .wishlist-items {
@@ -1796,181 +1470,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   flex: 0 0 auto;
 }
 
-.wishlist-item.is-editing {
-  z-index: 30;
-}
-
-.wishlist-edit-modal-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  background: rgb(0 0 0 / 0.35);
-  pointer-events: auto;
-}
-
-.wishlist-edit-form {
-  position: relative;
-  z-index: 1;
-}
-
-.wishlist-edit-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-
-  > :first-child {
-    margin-left: auto;
-  }
-}
-
-.wishlist-label-picker {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2);
-}
-
-.wishlist-selected-labels {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 2rem;
-}
-
-.wishlist-selected-label {
-  gap: var(--space-1);
-}
-
-.wishlist-selected-label-remove {
-  display: inline-grid;
-  width: 1.75rem;
-  height: 1.75rem;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: rgb(0 0 0 / 0.18);
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  line-height: 1;
-}
-
-.wishlist-label-picker-trigger {
-  min-height: 2.75rem;
-}
-
-.wishlist-label-picker-panel {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  z-index: 41;
-  display: grid;
-  gap: var(--space-3);
-  width: min(28rem, calc(100vw - 2rem));
-  max-height: min(80dvh, 36rem);
-  padding: var(--space-4);
-  overflow: auto;
-  transform: translate(-50%, -50%);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-card);
-  pointer-events: auto;
-}
-
-.wishlist-label-picker-header,
-.wishlist-move-category-sheet > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-
-  h2,
-  h3 {
-    margin: 0;
-    font-family: var(--font-display);
-    font-size: 1.125rem;
-    font-weight: 600;
-  }
-}
-
-.wishlist-label-picker-options,
-.wishlist-move-category-options {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.wishlist-label-picker-option,
-.wishlist-move-category-option {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: 3rem;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text);
-  cursor: pointer;
-  font: inherit;
-  text-align: left;
-
-  &:hover,
-  &:focus-visible,
-  &[aria-pressed="true"] {
-    border-color: var(--color-border);
-    background: var(--color-bg-accent);
-  }
-
-  &:disabled {
-    cursor: default;
-    opacity: 0.7;
-  }
-}
-
-.wishlist-label-picker-option input {
-  width: 1.125rem;
-  height: 1.125rem;
-  margin: 0;
-  accent-color: var(--color-accent);
-}
-
-.wishlist-move-category-sheet {
-  width: min(28rem, calc(100vw - 2rem));
-  max-height: min(80dvh, 40rem);
-  padding: var(--space-4);
-  overflow-y: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-raised);
-  box-shadow: var(--shadow-card);
-  pointer-events: auto;
-}
-
-.wishlist-category-create-modal {
-  position: relative;
-  width: min(42rem, calc(100vw - 2rem));
-  max-height: calc(100dvh - 2rem);
-  overflow-y: auto;
-  pointer-events: auto;
-
-  .wishlist-create {
-    margin-top: var(--space-5);
-  }
-}
-
-.wishlist-category-create-close {
-  position: absolute;
-  top: var(--space-2);
-  right: var(--space-2);
-  z-index: 1;
-}
-
 @media (max-width: 700px) {
   .wishlist-issue-layout {
     display: flex;
@@ -1983,6 +1482,15 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   body > main .wishlist-issue-comment-header {
     flex-direction: row;
     align-items: center;
+  }
+
+  .wishlist-song-picker .wishlist-issue-comment-header {
+    flex-wrap: wrap;
+  }
+
+  .wishlist-song-picker .wishlist-issue-comment-header .input {
+    flex-basis: 100%;
+    max-width: none;
   }
 
   .wishlist-issue-sidebar-section[data-testid="wishlist-reviews-panel"] {
@@ -2008,7 +1516,7 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   .wishlist-program-panel { order: 8; }
   .wishlist-delete-panel { order: 9; }
 
-  .wishlist-medley-detail .wishlist-medley-songs-panel,
+  .wishlist-medley-detail .wishlist-issue-main > .wishlist-medley-songs-panel,
   .wishlist-medley-detail .wishlist-medley-editor { order: 3; }
   .wishlist-medley-detail .wishlist-issue-timeline-row { order: 4; }
   .wishlist-medley-detail .wishlist-pdf-panel { order: 5; }
@@ -2095,46 +1603,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
     cursor: pointer;
   }
 
-  .wishlist-label-picker-panel,
-  .wishlist-move-category-sheet {
-    top: auto;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    max-height: min(75dvh, 42rem);
-    padding: var(--space-5) var(--space-4) max(var(--space-5), env(safe-area-inset-bottom));
-    transform: none;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  }
-
-  .wishlist-label-picker-panel {
-    left: 0;
-  }
-}
-
-.wishlist-feedback-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.wishlist-feedback-form {
-  display: grid;
-  gap: var(--space-3);
-
-  .field {
-    margin: 0;
-  }
-
-  .select,
-  .btn {
-    min-height: 2.5rem;
-  }
-
-  .form-actions {
-    justify-content: flex-end;
-  }
 }
 
 .wishlist-empty {
@@ -2190,33 +1658,12 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
     min-height: 2.5rem;
   }
 
-  .wishlist-medley-controls.is-selecting {
-    align-items: stretch;
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--space-2);
-  }
-
-  .wishlist-medley-selection-actions {
-    grid-column: 1;
-    grid-row: auto;
-  }
-
-  .wishlist-medley-controls.is-selecting > .btn {
-    grid-column: 1;
-    grid-row: auto;
-    justify-self: end;
-  }
-
   .wishlist-medley-song {
     flex-wrap: wrap;
   }
 
   .wishlist-medley-order-controls {
     margin-left: auto;
-  }
-
-  .wishlist-medley-remove {
-    max-width: 8rem;
   }
 
   .wishlist-medley {
@@ -2230,11 +1677,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
 
   .wishlist-medley-editor {
     padding-block: var(--space-2);
-  }
-
-  .wishlist-medley-editor-header {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-2);
   }
 
   .wishlist-medley-edit-hint-desktop {
@@ -2263,41 +1705,11 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
     min-height: 2.75rem;
   }
 
-  .wishlist-medley-available-song {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .wishlist-medley-available-song .muted {
-    grid-column: 2;
-  }
-
-  .wishlist-medley-menu > .btn {
-    min-height: 2.5rem;
-  }
-
-  .wishlist-medley-order-controls .btn,
-  .wishlist-medley-remove {
-    min-width: 2.5rem;
-    min-height: 2rem;
-  }
-
   .wishlist-medley-order-controls .btn {
     width: 2.5rem;
     flex: 1 1 50%;
     min-height: 2.5rem;
     padding: 0;
-  }
-
-  .wishlist-feedback-form .form-actions {
-    justify-content: flex-end;
-  }
-
-  .wishlist-edit-actions {
-    flex-wrap: wrap;
-
-    > :first-child {
-      margin-left: 0;
-    }
   }
 }
 
@@ -2339,6 +1751,12 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
 
 .wishlist-title-edit .form-error {
   grid-column: 1 / -1;
+}
+
+@media (max-width: 700px) {
+  .wishlist-song-create .wishlist-title-edit {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .wishlist-song-link {

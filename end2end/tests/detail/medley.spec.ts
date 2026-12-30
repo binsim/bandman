@@ -32,9 +32,11 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
 
     await openSongDetails(page, source);
     await page.getByTestId("wishlist-create-medley-from-song").click();
+    await expect(page.getByTestId("wishlist-medley-create")).toBeVisible();
     const medleyName = `Details medley ${role} ${testRunId}`;
     await page.getByTestId("medley-name-input").fill(medleyName);
-    await page.getByTestId(`wishlist-song-picker-${added.id}`).check();
+    await page.getByTestId("wishlist-song-search").fill(addedTitle);
+    await page.getByTestId(`wishlist-song-picker-${added.id}`).click();
     await page.getByTestId("save-medley").click();
 
     const medley = page.getByTestId("wishlist-medley-detail");
@@ -218,19 +220,17 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await gotoHydrated(page, "/wishlist");
     await page.getByTestId("filter-all-songs").click();
     await page.getByTestId("wishlist-create-medley").click();
+    await expect(page.getByTestId("wishlist-medley-create")).toBeVisible();
     const createMedleyForm = page.getByTestId("wishlist-medley-create-form");
-    await createMedleyForm
-      .getByTestId("medley-name-input")
-      .fill(editMedleyName);
+    await page.getByTestId("medley-name-input").fill(editMedleyName);
     for (const song of medleySongs) {
+      await page.getByTestId("wishlist-song-search").fill(song.title);
       await createMedleyForm
         .getByTestId(`wishlist-song-picker-${song.id}`)
-        .check();
+        .click();
     }
     await createMedleyForm.getByTestId("save-medley").click();
 
-    const boardMedley = page.locator(`[data-medley-name="${editMedleyName}"]`);
-    await boardMedley.getByTestId("wishlist-open-medley-details").click();
     const medleyLine = page.getByTestId("wishlist-medley-detail");
     await expect(medleyLine).toBeVisible();
     const medleyEditButton = page.getByTestId("medley-edit-button");

@@ -48,6 +48,7 @@ tokio::task_local! {
 }
 
 type TrackCache = Mutex<HashMap<String, (Instant, Vec<ReccoTrack>)>>;
+type ArtistCache = Mutex<HashMap<String, (Instant, Vec<ReccoArtist>)>>;
 type SuggestSenders = Mutex<HashMap<Uuid, watch::Sender<u64>>>;
 
 fn http_client() -> &'static reqwest::Client {
@@ -211,13 +212,28 @@ async fn search_tracks(
     Ok(tracks)
 }
 
+fn artist_cache() -> &'static ArtistCache {
+    static CACHE: OnceLock<ArtistCache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 async fn search_artists(query: &str) -> Result<Vec<ReccoArtist>, String> {
-    get_content(
+    if let Ok(cache) = artist_cache().lock()
+        && let Some((stored_at, artists)) = cache.get(query)
+        && stored_at.elapsed() < Duration::from_secs(45)
+    {
+        return Ok(artists.clone());
+    }
+    let artists = get_content(
         http_client()
             .get("https://api.reccobeats.com/v1/artist/search")
             .query(&[("searchText", query), ("size", "8")]),
     )
-    .await
+    .await?;
+    if let Ok(mut cache) = artist_cache().lock() {
+        cache.insert(query.to_string(), (Instant::now(), artists.clone()));
+    }
+    Ok(artists)
 }
 
 async fn artist_tracks(artist_id: &str) -> Result<Vec<ReccoTrack>, String> {

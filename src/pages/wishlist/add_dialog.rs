@@ -27,7 +27,7 @@ pub(crate) fn WishlistAddDialog(
             open
             on_close
             panel_ref
-            trigger_selector="[role='dialog'], .wishlist-metadata-backdrop"
+            trigger_selector="[role='dialog']"
         >
             <PopupModal data_testid=test_id>
                 <section

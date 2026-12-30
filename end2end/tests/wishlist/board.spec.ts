@@ -11,7 +11,7 @@ import {
   expectInCategory,
   getSongRow,
   moveItemToCategory,
-  openAddSongDialog,
+  openAddSongPage,
 } from "./ui";
 
 const duplicateWarning = "wishlist-duplicate-warning";
@@ -20,30 +20,46 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
   const { role } = tools;
 
   test("Add song is well formatted", async ({ page }) => {
-    await openAddSongDialog(page);
-    await expect(
-      page.getByTestId("wishlist-add-song-dialog-panel"),
-    ).toBeVisible();
+    await openAddSongPage(page);
+    await expect(page).toHaveURL(/\/song\/new/);
     await expect(tools.fields.titleInput).toBeVisible();
     await expect(tools.fields.titleInput).toHaveAttribute("required");
     await expect(tools.fields.artistInput).toBeVisible();
-    // await expect(tools.fields.artistInput).toHaveAttribute("required");
+    if ((page.viewportSize()?.width ?? 0) >= 700) {
+      const titleInputBox = await tools.fields.titleInput.boundingBox();
+      const artistInputBox = await tools.fields.artistInput.boundingBox();
+      expect(titleInputBox).not.toBeNull();
+      expect(artistInputBox).not.toBeNull();
+      expect(artistInputBox!.y).toBeLessThan(
+        titleInputBox!.y + titleInputBox!.height,
+      );
+    }
     await expect(tools.fields.linkInput).toBeVisible();
     await expect(tools.fields.tempoInput).toBeVisible();
     await expect(tools.fields.musicalKeyInput).toBeVisible();
     await expect(page.getByTestId("wishlist-lookup-features")).toBeVisible();
     await expect(page.getByTestId("wishlist-lookup-features")).toBeDisabled();
+    await expect(
+      page.getByTestId("wishlist-song-category-panel"),
+    ).toBeVisible();
+    await expect(page.getByTestId("wishlist-song-labels-panel")).toBeVisible();
+    await expect(page.getByTestId("wishlist-existing-song-search")).toHaveCount(
+      0,
+    );
     await expect(tools.fields.addSongButton).toBeVisible();
     await expect(tools.fields.addSongButton).toBeEnabled();
     await expect(page.getByTestId(duplicateWarning)).toBeHidden();
+    await tools.fields.addSongButton.click();
+    await expect(page.getByTestId("wishlist-create-error")).toBeVisible();
+    await expect(page).toHaveURL(/\/song\/new/);
   });
 
   test("Add song can look up tempo and key", async ({ page }) => {
-    await openAddSongDialog(page);
+    await openAddSongPage(page);
     await tools.fields.titleInput.fill("Master of Puppets");
     await tools.fields.artistInput.fill("Metallica");
-    await expect(page.getByTestId("wishlist-lookup-features")).toBeEnabled();
-    await page.getByTestId("wishlist-lookup-features").click();
+    await expect(page.getByTestId("wishlist-suggest-pending")).toBeVisible();
+    await tools.fields.artistInput.blur();
     await expect(tools.fields.tempoInput).not.toHaveValue("", {
       timeout: 25000,
     });
@@ -54,8 +70,9 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
   });
 
   test("Add song suggests titles and artists", async ({ page }) => {
-    await openAddSongDialog(page);
+    await openAddSongPage(page);
     await tools.fields.artistInput.fill("Metallica");
+    await expect(page.getByTestId("wishlist-suggest-pending")).toBeVisible();
     await expect(
       page.getByTestId("wishlist-artist-suggestion").first(),
     ).toBeVisible({
@@ -80,14 +97,14 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
   });
 
   test("Add song shows warning for same title", async ({ page }) => {
-    await openAddSongDialog(page);
+    await openAddSongPage(page);
     await tools.fields.titleInput.fill(tools.heavyCross().title);
     await expect(page.getByTestId(duplicateWarning)).toBeVisible();
     await expect(tools.fields.addSongButton).toBeEnabled();
   });
 
   test("Add song disabeled when song already in wishlist", async ({ page }) => {
-    await openAddSongDialog(page);
+    await openAddSongPage(page);
     await tools.fields.titleInput.fill(tools.heavyCross().title);
     await tools.fields.artistInput.fill("Gossip");
     await expect(page.getByTestId(duplicateWarning)).toBeVisible();
@@ -96,10 +113,12 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
 
   test("New songs start uncategorized", async ({ page }) => {
     const title = `TestSong ${role} ${testRunId}`;
-    await openAddSongDialog(page);
+    await openAddSongPage(page);
     await tools.fields.titleInput.fill(title);
     await tools.fields.artistInput.fill("TestInterpret");
     await tools.fields.addSongButton.click();
+    await expect(page).toHaveURL(/\/song\/[0-9a-f-]+$/);
+    await page.getByTestId("wishlist-detail-back").click();
 
     const songline = getSongRow(page, title);
     await expect(songline).toBeVisible();
@@ -116,26 +135,24 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
   test("Song suggestion saves its category and labels", async ({ page }) => {
     const { categoryId, categoryName, labelIds, labelNames } = tools.fixtures();
     const title = `Metadata song ${role} ${testRunId}`;
-    await openAddSongDialog(page);
+    await openAddSongPage(page);
     await tools.fields.titleInput.fill(title);
-    await page.getByTestId("wishlist-create-metadata-open").click();
-    const popup = page.getByTestId("wishlist-create-metadata-popup");
-    await popup.getByTestId("wishlist-label-picker-open").click();
-    const labelSearch = popup.getByTestId("wishlist-label-search");
-    await labelSearch.fill(labelNames[0]);
+    await page.getByTestId("wishlist-label-picker-open").click();
+    await page.getByTestId(`wishlist-label-${labelIds[0]}`).click();
+    await page.getByTestId(`wishlist-label-${labelIds[1]}`).click();
     await expect(
-      popup.getByTestId(`wishlist-label-${labelIds[0]}`),
-    ).toBeVisible();
-    await expect(
-      popup.getByTestId(`wishlist-label-${labelIds[1]}`),
-    ).toHaveCount(0);
-    await popup.getByTestId(`wishlist-label-${labelIds[0]}`).check();
-    await labelSearch.clear();
-    await popup.getByTestId(`wishlist-label-${labelIds[1]}`).check();
-    await popup.locator("h2").click();
-    await expect(popup.getByTestId("wishlist-label-picker-panel")).toBeHidden();
-    await popup.getByTestId("wishlist-create-metadata-done").click();
+      page.getByTestId(`wishlist-label-${labelIds[0]}`),
+    ).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("wishlist-label-picker-panel")).toBeHidden();
     await tools.fields.addSongButton.click();
+    await expect(page).toHaveURL(/\/song\/[0-9a-f-]+$/);
+    await expect(
+      page
+        .getByTestId("wishlist-song-labels-panel")
+        .locator(".wishlist-label-badge"),
+    ).toHaveText(labelNames);
+    await page.getByTestId("wishlist-detail-back").click();
 
     const songline = getSongRow(page, title);
     await expect(songline.locator(".wishlist-category-badge")).toHaveCount(0);
@@ -163,54 +180,17 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     const { categoryId, categoryName } = tools.fixtures();
     const title = `Column song ${role} ${testRunId}`;
     await page.getByTestId(`wishlist-add-song-category-${categoryId}`).click();
-    const createForm = page.getByTestId("wishlist-add-song-dialog-panel");
-    await createForm.getByTestId("add-song-name").fill(title);
-    await createForm.getByTestId("create-song").click();
+    await expect(page.getByTestId("wishlist-song-create")).toBeVisible();
+    await expect(page.getByTestId("wishlist-detail-category")).toHaveText(
+      categoryName,
+    );
+    await page.getByTestId("add-song-name").fill(title);
+    await page.getByTestId("create-song").click();
+    await expect(page).toHaveURL(/\/song\/[0-9a-f-]+$/);
+    await page.getByTestId("wishlist-detail-back").click();
 
     const songline = getSongRow(page, title);
     await expectInCategory(page, songline, categoryId, categoryName);
-  });
-
-  test("searching existing songs moves them into the selected category", async ({
-    page,
-  }) => {
-    const { categoryId, categoryName } = tools.fixtures();
-    const title = `Existing category song ${role} ${testRunId}`;
-    const song = await tools.createSong(page.request, {
-      title,
-      artist: "Test artist",
-      link: "",
-      tempo: "",
-      musical_key: "",
-    });
-    await gotoHydrated(page, "/wishlist");
-    await page.getByTestId(`wishlist-add-song-category-${categoryId}`).click();
-
-    const dialog = page.getByTestId("wishlist-add-song-dialog-panel");
-    const search = dialog.getByTestId("wishlist-add-existing-song-search");
-    await search.fill(title);
-    const moveButton = dialog.getByTestId(
-      `wishlist-add-existing-song-${song.id}`,
-    );
-    await expect(moveButton).toBeVisible();
-    await moveButton.click();
-    await expect(dialog).toBeHidden();
-
-    await expectInCategory(
-      page,
-      page.locator(`[data-song-id="${song.id}"]`),
-      categoryId,
-      categoryName,
-    );
-    await expect(page.locator(`[data-song-id="${song.id}"]`)).toHaveCount(1);
-    await page.getByTestId(`wishlist-add-song-category-${categoryId}`).click();
-    await page
-      .getByTestId("wishlist-add-song-dialog-panel")
-      .getByTestId("wishlist-add-existing-song-search")
-      .fill(title);
-    await expect(
-      page.getByTestId(`wishlist-add-existing-song-${song.id}`),
-    ).toHaveCount(0);
   });
 
   test("wishlist shows all songs by default", async ({ page }) => {

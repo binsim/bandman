@@ -1,13 +1,18 @@
 use super::medley::medley_songs;
+use super::page::program_return_path;
 use crate::components::{
     icons::GearIcon,
     label_picker::{LabelOption, LabelPicker},
     option_picker::{OptionPicker, SelectOption},
 };
-use crate::models::{SongCategory, SongMetadataOptions, WishlistItem};
-use crate::pages::wishlist::api::wishlist_move_category;
+use crate::models::{SongCategory, SongLabel, SongMetadataOptions, WishlistItem};
+use crate::pages::wishlist::api::{
+    wishlist_move_category, wishlist_move_medley_to_program, wishlist_move_to_program,
+    wishlist_update_medley_labels, wishlist_update_song_labels,
+};
 use leptos::prelude::*;
 use leptos_fluent::tr;
+use leptos_router::hooks::use_navigate;
 
 pub(super) fn member_initial(name: &str) -> String {
     name.chars()
@@ -67,11 +72,32 @@ pub(super) fn PdfPanel() -> impl IntoView {
 pub(super) fn MoveToProgramButton(
     name: Signal<String>,
     is_medley: bool,
-    on_confirm: Callback<()>,
-    pending: RwSignal<bool>,
-    error: RwSignal<Option<String>>,
+    id: uuid::Uuid,
 ) -> impl IntoView {
+    let pending = RwSignal::new(false);
+    let error = RwSignal::new(Option::<String>::None);
     let confirming = RwSignal::new(false);
+    let navigate = use_navigate();
+    let on_confirm = Callback::new(move |_: ()| {
+        if pending.get_untracked() {
+            return;
+        }
+        pending.set(true);
+        error.set(None);
+        let navigate = navigate.clone();
+        leptos::task::spawn_local(async move {
+            let result = if is_medley {
+                wishlist_move_medley_to_program(id).await
+            } else {
+                wishlist_move_to_program(id).await
+            };
+            match result {
+                Ok(()) => navigate(program_return_path(), Default::default()),
+                Err(message) => error.set(Some(message.to_string())),
+            }
+            pending.set(false);
+        });
+    });
     view! {
         <section class="wishlist-issue-sidebar-section wishlist-program-panel">
             <button
@@ -114,10 +140,10 @@ pub(super) fn MoveToProgramButton(
 pub(super) fn LabelsPanel(
     selected_ids: RwSignal<Vec<uuid::Uuid>>,
     pending: RwSignal<bool>,
-    save_pending: RwSignal<bool>,
-    save_error: RwSignal<Option<String>>,
+    #[prop(optional)] error: Option<RwSignal<Option<String>>>,
     on_change: Callback<Vec<uuid::Uuid>>,
 ) -> impl IntoView {
+    let error = error.unwrap_or_else(|| RwSignal::new(None));
     let metadata_options = expect_context::<RwSignal<SongMetadataOptions>>();
     let open = RwSignal::new(false);
     let label_options = Signal::derive(move || {
@@ -137,7 +163,7 @@ pub(super) fn LabelsPanel(
         <section
             class="wishlist-issue-sidebar-section wishlist-song-labels-panel"
             data-testid="wishlist-song-labels-panel"
-            aria-busy=move || save_pending.get().to_string()
+            aria-busy=move || pending.get().to_string()
         >
             <header>
                 <h2>{move || tr!("wishlist-labels")}</h2>
@@ -162,13 +188,107 @@ pub(super) fn LabelsPanel(
                 on_change
                 open
             />
-            <Show when=move || save_pending.get()>
-                <p class="muted">{move || tr!("wishlist-labels-saving")}</p>
-            </Show>
-            <Show when=move || save_error.get().is_some()>
-                <p class="form-error" role="alert">{move || save_error.get().unwrap_or_default()}</p>
+            <Show when=move || error.get().is_some()>
+                <p class="form-error" role="alert">
+                    {move || error.get().unwrap_or_default()}
+                </p>
             </Show>
         </section>
+    }
+}
+
+fn current_label_ids(labels: &[SongLabel]) -> Vec<uuid::Uuid> {
+    labels.iter().map(|label| label.id).collect()
+}
+
+#[component]
+pub(super) fn SongLabelsField(
+    item: RwSignal<WishlistItem>,
+    selected_ids: RwSignal<Vec<uuid::Uuid>>,
+    pending: RwSignal<bool>,
+    on_updated: Callback<WishlistItem>,
+) -> impl IntoView {
+    let error = RwSignal::new(Option::<String>::None);
+    let on_change = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
+        if pending.get_untracked() {
+            selected_ids.set(current_label_ids(&item.get_untracked().labels));
+            error.set(Some(tr!("wishlist-label-save-pending")));
+            return;
+        }
+        pending.set(true);
+        error.set(None);
+        leptos::task::spawn_local(async move {
+            match wishlist_update_song_labels(item.get_untracked().id, Some(selected_label_ids))
+                .await
+            {
+                Ok(assignment) => {
+                    selected_ids.set(current_label_ids(&assignment.labels));
+                    item.update(|song| {
+                        song.song_category = assignment.category.clone();
+                        song.labels = assignment.labels.clone();
+                    });
+                    on_updated.run(item.get_untracked());
+                }
+                Err(message) => {
+                    selected_ids.set(current_label_ids(&item.get_untracked().labels));
+                    error.set(Some(message.to_string()));
+                }
+            }
+            pending.set(false);
+        });
+    });
+
+    view! {
+        <LabelsPanel selected_ids pending error on_change/>
+    }
+}
+
+#[component]
+pub(super) fn MedleyLabelsField(
+    items: RwSignal<Vec<WishlistItem>>,
+    medley_id: uuid::Uuid,
+    selected_ids: RwSignal<Vec<uuid::Uuid>>,
+    pending: RwSignal<bool>,
+) -> impl IntoView {
+    let error = RwSignal::new(Option::<String>::None);
+    let current_ids = move || {
+        medley_songs(&items.get_untracked(), medley_id)
+            .first()
+            .map(|item| current_label_ids(&item.medley_labels))
+            .unwrap_or_default()
+    };
+    let on_change = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
+        if pending.get_untracked() {
+            selected_ids.set(current_ids());
+            error.set(Some(tr!("wishlist-label-save-pending")));
+            return;
+        }
+        pending.set(true);
+        error.set(None);
+        leptos::task::spawn_local(async move {
+            match wishlist_update_medley_labels(medley_id, Some(selected_label_ids)).await {
+                Ok(assignment) => {
+                    selected_ids.set(current_label_ids(&assignment.labels));
+                    items.update(|items| {
+                        for item in items
+                            .iter_mut()
+                            .filter(|item| item.medley_id == Some(medley_id))
+                        {
+                            item.medley_labels = assignment.labels.clone();
+                        }
+                    });
+                }
+                Err(message) => {
+                    selected_ids.set(current_ids());
+                    error.set(Some(message.to_string()));
+                }
+            }
+            pending.set(false);
+        });
+    });
+
+    view! {
+        <LabelsPanel selected_ids pending error on_change/>
     }
 }
 
@@ -186,7 +306,7 @@ fn category_options(options: &SongMetadataOptions) -> Vec<SelectOption> {
     values
 }
 
-fn find_category(
+pub(super) fn find_category(
     options: &SongMetadataOptions,
     category_id: Option<uuid::Uuid>,
 ) -> Option<SongCategory> {
@@ -197,7 +317,7 @@ fn find_category(
         .cloned()
 }
 
-fn category_name(category: &Option<SongCategory>) -> String {
+pub(super) fn category_name(category: &Option<SongCategory>) -> String {
     category
         .as_ref()
         .map(|category| category.name.clone())
@@ -205,13 +325,20 @@ fn category_name(category: &Option<SongCategory>) -> String {
 }
 
 #[component]
-fn CategoryPanel(
-    selected_id: Signal<String>,
-    trigger_label: Signal<String>,
+pub(super) fn CategoryPanel(
+    #[prop(into)] category: Signal<Option<SongCategory>>,
     pending: RwSignal<bool>,
-    error: RwSignal<Option<String>>,
+    #[prop(optional)] error: Option<RwSignal<Option<String>>>,
     on_select: Callback<String>,
 ) -> impl IntoView {
+    let error = error.unwrap_or_else(|| RwSignal::new(None));
+    let selected_id = Signal::derive(move || {
+        category
+            .get()
+            .map(|category| category.id.to_string())
+            .unwrap_or_default()
+    });
+    let trigger_label = Signal::derive(move || category_name(&category.get()));
     let options = expect_context::<RwSignal<SongMetadataOptions>>();
     let select_options = Signal::derive(move || category_options(&options.get()));
     let select = Callback::new(move |category_id: String| {
@@ -237,7 +364,9 @@ fn CategoryPanel(
                 quiet=true
             />
             <Show when=move || error.get().is_some()>
-                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
+                <p class="form-error" role="alert">
+                    {move || error.get().unwrap_or_default()}
+                </p>
             </Show>
         </section>
     }
@@ -251,16 +380,10 @@ pub(super) fn SongCategoryField(
 ) -> impl IntoView {
     let options = expect_context::<RwSignal<SongMetadataOptions>>();
     let error = RwSignal::new(Option::<String>::None);
-    let selected_id = Signal::derive(move || {
-        item.get()
-            .song_category
-            .map(|category| category.id.to_string())
-            .unwrap_or_default()
-    });
-    let trigger_label = Signal::derive(move || category_name(&item.get().song_category));
+    let category = Signal::derive(move || item.get().song_category);
     let on_select = Callback::new(move |category_id: String| {
-        pending.set(true);
         let parsed = uuid::Uuid::parse_str(&category_id).ok();
+        pending.set(true);
         let item_id = item.get_untracked().id;
         leptos::task::spawn_local(async move {
             match wishlist_move_category(item_id, parsed).await {
@@ -276,7 +399,7 @@ pub(super) fn SongCategoryField(
     });
 
     view! {
-        <CategoryPanel selected_id trigger_label pending error on_select/>
+        <CategoryPanel category pending error on_select/>
     }
 }
 
@@ -289,31 +412,18 @@ pub(super) fn MedleyCategoryField(
     let options = expect_context::<RwSignal<SongMetadataOptions>>();
     let error = RwSignal::new(Option::<String>::None);
     let songs = Memo::new(move |_| medley_songs(&items.get(), medley_id));
-    let selected_id = Signal::derive(move || {
+    let category = Signal::derive(move || {
         songs
             .get()
             .first()
-            .and_then(|item| {
-                item.medley_category
-                    .as_ref()
-                    .map(|category| category.id.to_string())
-            })
-            .unwrap_or_default()
-    });
-    let trigger_label = Signal::derive(move || {
-        category_name(
-            &songs
-                .get()
-                .first()
-                .and_then(|item| item.medley_category.clone()),
-        )
+            .and_then(|item| item.medley_category.clone())
     });
     let on_select = Callback::new(move |category_id: String| {
+        let parsed = uuid::Uuid::parse_str(&category_id).ok();
         let Some(item_id) = songs.get_untracked().first().map(|item| item.id) else {
             return;
         };
         pending.set(true);
-        let parsed = uuid::Uuid::parse_str(&category_id).ok();
         leptos::task::spawn_local(async move {
             match wishlist_move_category(item_id, parsed).await {
                 Ok(()) => {
@@ -335,6 +445,6 @@ pub(super) fn MedleyCategoryField(
     });
 
     view! {
-        <CategoryPanel selected_id trigger_label pending error on_select/>
+        <CategoryPanel category pending error on_select/>
     }
 }

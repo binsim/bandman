@@ -3,9 +3,9 @@ pub(crate) mod api;
 pub(crate) mod cards;
 pub(crate) mod grouping;
 mod listing;
-pub(crate) mod medley;
+mod medley;
 mod metadata;
-mod modify_song;
+pub(crate) mod modify_song;
 mod page;
 #[cfg(feature = "ssr")]
 mod reccobeats;
