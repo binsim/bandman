@@ -1,6 +1,7 @@
 //! Login page.
 
 use crate::auth::{current_member, login, login_wait_seconds, safe_next_path, server_wait_seconds};
+use crate::components::layout::Brand;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::{use_navigate, use_query_map};
@@ -100,10 +101,7 @@ pub fn LoginPage() -> impl IntoView {
         <main>
             <section class="login-page">
                 <div class="login-card">
-                    <div class="brand">
-                        <span class="mark">"♪"</span>
-                        <span class="name" data-testid="brand-name">"Bandman"</span>
-                    </div>
+                    <Brand/>
                     <p class="eyebrow">{move || tr!("login-eyebrow")}</p>
                     <h1 class="login-title" data-testid="login-title">{move || tr!("login-title")}</h1>
                     <p class="login-lead">{move || tr!("login-lead")}</p>

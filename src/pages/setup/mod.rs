@@ -1,6 +1,7 @@
 //! One-time setup link: the member chooses a password and is signed in.
 
 use crate::auth::{password_length_ok, set_password_with_setup_link, setup_link_member};
+use crate::components::layout::Brand;
 use crate::components::password_strength::PasswordStrengthMeter;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -44,10 +45,7 @@ pub fn SetupPage() -> impl IntoView {
         <main>
             <section class="login-page">
                 <div class="login-card">
-                    <div class="brand">
-                        <span class="mark">"♪"</span>
-                        <span class="name" data-testid="brand-name">"Bandman"</span>
-                    </div>
+                    <Brand/>
                     <p class="eyebrow">{move || tr!("login-eyebrow")}</p>
                     <h1 class="login-title" data-testid="setup-title">{move || tr!("setup-title")}</h1>
                     <Suspense fallback=move || view! { <p class="muted">{move || tr!("setup-loading")}</p> }>

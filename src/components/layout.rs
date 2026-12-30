@@ -25,6 +25,25 @@ pub fn PopupModal(
 }
 
 #[component]
+pub fn Brand(
+    #[prop(optional)] on_click: Option<Callback<ev::MouseEvent>>,
+) -> impl IntoView {
+    view! {
+        <div
+            class="brand"
+            on:click=move |ev| {
+                if let Some(on_click) = on_click {
+                    on_click.run(ev);
+                }
+            }
+        >
+            <span class="mark">"♪"</span>
+            <span class="name" data-testid="brand-name">"Bandman"</span>
+        </div>
+    }
+}
+
+#[component]
 pub fn AppShell(children: Children) -> impl IntoView {
     let nav_open = RwSignal::new(false);
     let menu_open = RwSignal::new(false);
@@ -37,7 +56,7 @@ pub fn AppShell(children: Children) -> impl IntoView {
 
     let location = use_location();
     #[cfg(feature = "hydrate")]
-    crate::auth::client::install_unauthenticated_redirect();
+    crate::auth::install_unauthenticated_redirect();
     #[cfg(feature = "ssr")]
     let signed_out_redirect = crate::auth::login_href_with_search(
         &location.pathname.get_untracked(),
@@ -58,16 +77,17 @@ pub fn AppShell(children: Children) -> impl IntoView {
     #[cfg(feature = "hydrate")]
     Effect::new(move |_| {
         if member.get() == Some(None) {
-            crate::auth::client::redirect_to_login();
+            crate::auth::redirect_to_login();
         }
     });
 
     view! {
         <header data-testid="topbar">
-            <div class="brand" style="border: none" on:click=move |ev| { nav_open.update(|open| *open = !*open); menu_open.set(false); ev.stop_propagation();}>
-                <span class="mark">"♪"</span>
-                <span class="name" data-testid="brand-name">"Bandman"</span>
-            </div>
+            <Brand on_click=Callback::new(move |ev: ev::MouseEvent| {
+                nav_open.update(|open| *open = !*open);
+                menu_open.set(false);
+                ev.stop_propagation();
+            })/>
             <Suspense fallback=|| ()>
                 {move || match member.get() {
                     Some(Some(m)) => view! {
