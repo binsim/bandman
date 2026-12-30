@@ -52,6 +52,29 @@ async fn note_medley_event(
 }
 
 #[cfg(feature = "ssr")]
+async fn song_status(pool: &sqlx::PgPool, item_id: uuid::Uuid) -> Result<String, ServerFnError> {
+    sqlx::query_scalar("SELECT status FROM wishlist_items WHERE id = $1")
+        .bind(item_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(server_error)?
+        .ok_or_else(|| ServerFnError::new("Song not found"))
+}
+
+#[cfg(feature = "ssr")]
+async fn medley_status(
+    pool: &sqlx::PgPool,
+    medley_id: uuid::Uuid,
+) -> Result<String, ServerFnError> {
+    sqlx::query_scalar("SELECT status FROM wishlist_medleys WHERE id = $1")
+        .bind(medley_id)
+        .fetch_optional(pool)
+        .await
+        .map_err(server_error)?
+        .ok_or_else(|| ServerFnError::new("Medley not found"))
+}
+
+#[cfg(feature = "ssr")]
 async fn note_song_label_changes(
     pool: &sqlx::PgPool,
     member: &crate::models::Member,
@@ -161,20 +184,101 @@ pub(crate) async fn wishlist_set_status(
     };
     match target {
         crate::models::ProgramEntryRef::Song(item_id) => {
+            let previous = song_status(&pool, item_id).await?;
             let saved = WishlistItem::set_song_status(&pool, item_id, status, member.id, is_admin)
                 .await
                 .map_err(server_error)?;
-            note_song_event(&pool, &member, item_id, "status", &saved.to_string()).await;
+            if let Ok(target) = crate::models::discussion::target_for_song(&pool, item_id).await {
+                crate::models::discussion::record_status_event(
+                    &pool,
+                    target,
+                    member.id,
+                    &member.name,
+                    &previous,
+                    &saved.to_string(),
+                )
+                .await;
+            }
             Ok(saved)
         }
         crate::models::ProgramEntryRef::Medley(medley_id) => {
+            let previous = medley_status(&pool, medley_id).await?;
             let saved =
                 WishlistItem::set_medley_status(&pool, medley_id, status, member.id, is_admin)
                     .await
                     .map_err(server_error)?;
-            note_medley_event(&pool, &member, medley_id, "status", &saved.to_string()).await;
+            crate::models::discussion::record_status_event(
+                &pool,
+                crate::models::ProgramEntryRef::Medley(medley_id),
+                member.id,
+                &member.name,
+                &previous,
+                &saved.to_string(),
+            )
+            .await;
             Ok(saved)
         }
+    }
+}
+
+#[server(WishlistUpdateDescription, "/api")]
+pub(crate) async fn wishlist_update_description(
+    #[server(default)] item_id: Option<uuid::Uuid>,
+    #[server(default)] medley_id: Option<uuid::Uuid>,
+    description: String,
+) -> Result<String, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    let is_admin = member.role == crate::models::MemberRole::Admin;
+    match (item_id, medley_id) {
+        (Some(item_id), None) => {
+            let (saved, changed) = WishlistItem::set_song_description(
+                &pool,
+                item_id,
+                &description,
+                member.id,
+                is_admin,
+            )
+            .await
+            .map_err(server_error)?;
+            if changed {
+                note_song_event(&pool, &member, item_id, "description", "").await;
+                if let Ok(target) = crate::models::discussion::target_for_song(&pool, item_id).await
+                {
+                    crate::models::discussion::mark_open_in_progress(
+                        &pool,
+                        target,
+                        member.id,
+                        &member.name,
+                    )
+                    .await;
+                }
+            }
+            Ok(saved)
+        }
+        (None, Some(medley_id)) => {
+            let (saved, changed) = WishlistItem::set_medley_description(
+                &pool,
+                medley_id,
+                &description,
+                member.id,
+                is_admin,
+            )
+            .await
+            .map_err(server_error)?;
+            if changed {
+                note_medley_event(&pool, &member, medley_id, "description", "").await;
+                crate::models::discussion::mark_open_in_progress(
+                    &pool,
+                    crate::models::ProgramEntryRef::Medley(medley_id),
+                    member.id,
+                    &member.name,
+                )
+                .await;
+            }
+            Ok(saved)
+        }
+        _ => Err(ServerFnError::new("Choose a song or a medley")),
     }
 }
 
@@ -210,10 +314,33 @@ pub(crate) async fn wishlist_move_category(
 ) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
+    let previous = WishlistItem::song_metadata_assignment(&pool, item_id)
+        .await
+        .map_err(server_error)?
+        .category
+        .map(|category| category.name)
+        .unwrap_or_default();
     WishlistItem::move_category(&pool, item_id, category_id)
         .await
         .map_err(server_error)?;
-    note_song_event(&pool, &member, item_id, "category", "").await;
+    let category_name = match category_id {
+        Some(category_id) => {
+            sqlx::query_scalar::<_, String>("SELECT name FROM wishlist_categories WHERE id = $1")
+                .bind(category_id)
+                .fetch_one(&pool)
+                .await
+                .map_err(server_error)?
+        }
+        None => String::new(),
+    };
+    note_song_event(
+        &pool,
+        &member,
+        item_id,
+        "category",
+        &format!("{previous}\n{category_name}\n"),
+    )
+    .await;
     Ok(())
 }
 
@@ -383,6 +510,15 @@ pub(crate) async fn wishlist_update_song_information(
 ) -> Result<WishlistItem, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
+    let previous: Option<(Option<String>, Option<i32>, Option<String>)> =
+        sqlx::query_as("SELECT link, tempo, musical_key FROM wishlist_items WHERE id = $1")
+            .bind(item_id)
+            .fetch_optional(&pool)
+            .await
+            .map_err(server_error)?;
+    let Some((previous_link, previous_tempo, previous_key)) = previous else {
+        return Err(ServerFnError::new("Song not found"));
+    };
     let link_title = resolve_link_title(&link).await;
     let tempo = parse_wishlist_tempo(&tempo)?;
     let updated = WishlistItem::update_song_information(
@@ -395,8 +531,47 @@ pub(crate) async fn wishlist_update_song_information(
     )
     .await
     .map_err(server_error)?;
-    note_song_event(&pool, &member, item_id, "song_info", "").await;
+    for detail in song_info_change_details(
+        previous_link.as_deref(),
+        previous_tempo,
+        previous_key.as_deref(),
+        &updated,
+    ) {
+        note_song_event(&pool, &member, item_id, "song_info", &detail).await;
+    }
     Ok(updated)
+}
+
+#[cfg(feature = "ssr")]
+fn song_info_change_details(
+    previous_link: Option<&str>,
+    previous_tempo: Option<i32>,
+    previous_key: Option<&str>,
+    updated: &WishlistItem,
+) -> Vec<String> {
+    let mut details = Vec::new();
+    if previous_link != updated.link.as_deref() {
+        details.push(format!(
+            "link\n{}",
+            updated.link.as_deref().unwrap_or_default()
+        ));
+    }
+    if previous_tempo != updated.tempo {
+        details.push(format!(
+            "tempo\n{}",
+            updated
+                .tempo
+                .map(|value| value.to_string())
+                .unwrap_or_default()
+        ));
+    }
+    if previous_key != updated.musical_key.as_deref() {
+        details.push(format!(
+            "key\n{}",
+            updated.musical_key.as_deref().unwrap_or_default()
+        ));
+    }
+    details
 }
 
 #[server(WishlistUpdateSongTitle, "/api")]

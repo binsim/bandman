@@ -80,9 +80,15 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     const title = `Status song ${role} ${testRunId}`;
     await tools.openCreatedSongDetail(page, title);
     await page.getByTestId("wishlist-issue-status").click();
-    await expect(page.getByTestId("wishlist-issue-status-rejected")).toHaveCount(0);
-    await expect(page.getByTestId("wishlist-issue-status-on-plan")).toHaveCount(0);
-    await expect(page.getByTestId("wishlist-issue-status-in-program")).toHaveCount(0);
+    await expect(
+      page.getByTestId("wishlist-issue-status-rejected"),
+    ).toHaveCount(0);
+    await expect(page.getByTestId("wishlist-issue-status-on-plan")).toHaveCount(
+      0,
+    );
+    await expect(
+      page.getByTestId("wishlist-issue-status-in-program"),
+    ).toHaveCount(0);
     await page.getByTestId("wishlist-issue-status-in-progress").click();
     await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
       /In progress|In Bearbeitung/,
@@ -99,6 +105,28 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await page.getByTestId("wishlist-issue-reopen").click();
     await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
       /Open|Offen/,
+    );
+    await page.getByTestId("wishlist-delete").click();
+    await page.getByTestId("wishlist-confirm-delete").click();
+  });
+
+  test("description can be saved and starts work", async ({ page }) => {
+    const title = `Description song ${role} ${testRunId}`;
+    await tools.openCreatedSongDetail(page, title);
+    await expect(page.getByTestId("wishlist-description-panel")).toBeVisible();
+    await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+      /Open|Offen/,
+    );
+    await page.getByTestId("wishlist-description-edit").click();
+    await page
+      .getByTestId("wishlist-description-input")
+      .fill("Intro, then **chorus**");
+    await page.getByTestId("wishlist-description-save").click();
+    await expect(page.getByTestId("wishlist-description")).toContainText(
+      "Intro, then chorus",
+    );
+    await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+      /In progress|In Bearbeitung/,
     );
     await page.getByTestId("wishlist-delete").click();
     await page.getByTestId("wishlist-confirm-delete").click();
@@ -326,6 +354,45 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await page.getByTestId(`wishlist-move-category-${categoryId}`).click();
     await expect(page.getByTestId("wishlist-detail-category")).toHaveText(
       categoryName,
+    );
+    const categoryEvent = page
+      .getByTestId("wishlist-discussion-panel")
+      .getByTestId("wishlist-discussion-event");
+    await expect(categoryEvent.locator(".wishlist-issue-avatar")).toBeVisible();
+    await expect(categoryEvent.locator("strong")).toBeVisible();
+    await expect(categoryEvent.locator(".wishlist-category-badge")).toHaveText([
+      /Uncategorized|Ohne Kategorie/,
+      categoryName,
+    ]);
+
+    await page.getByTestId("wishlist-delete").click();
+    await page.getByTestId("wishlist-confirm-delete").click();
+  });
+
+  test("several label changes stay in one history line", async ({ page }) => {
+    const { labelIds, labelNames } = tools.fixtures();
+    const dummyTitle = `Detail labels ${role} ${testRunId}`;
+    await tools.openCreatedSongDetail(page, dummyTitle);
+
+    await page.getByTestId("wishlist-label-picker-open").click();
+    await page.getByTestId(`wishlist-label-${labelIds[0]}`).click();
+    await expect(page.getByTestId("wishlist-song-labels-panel")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
+    await page.getByTestId(`wishlist-label-${labelIds[1]}`).click();
+    await expect(page.getByTestId("wishlist-song-labels-panel")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
+    await page.keyboard.press("Escape");
+
+    const labelEvent = page
+      .getByTestId("wishlist-discussion-panel")
+      .getByTestId("wishlist-discussion-event");
+    await expect(labelEvent).toHaveCount(1);
+    await expect(labelEvent.locator(".wishlist-label-badge")).toHaveText(
+      labelNames,
     );
 
     await page.getByTestId("wishlist-delete").click();

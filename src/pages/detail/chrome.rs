@@ -17,6 +17,28 @@ pub(super) fn member_initial(name: &str) -> String {
         .to_string()
 }
 
+pub(super) fn member_avatar_style(name: &str) -> String {
+    const COLORS: &[&str] = &[
+        "#2563EB", "#15803D", "#C2410C", "#BE123C", "#7E22CE", "#0F766E", "#A16207", "#0369A1",
+    ];
+    let hash = name.bytes().fold(0u32, |hash, byte| {
+        hash.wrapping_mul(31).wrapping_add(u32::from(byte))
+    });
+    format!("--avatar-color: {}", COLORS[hash as usize % COLORS.len()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::member_avatar_style;
+
+    #[test]
+    fn avatar_color_stays_stable_for_the_same_name() {
+        let style = member_avatar_style("Admin");
+        assert_eq!(style, member_avatar_style("Admin"));
+        assert!(style.starts_with("--avatar-color: #"));
+    }
+}
+
 pub(super) fn apply_saved_song(item: RwSignal<WishlistItem>, mut updated: WishlistItem) {
     let existing = item.get_untracked();
     updated.medley_id = existing.medley_id;
@@ -25,6 +47,8 @@ pub(super) fn apply_saved_song(item: RwSignal<WishlistItem>, mut updated: Wishli
     updated.medley_created_by_id = existing.medley_created_by_id;
     updated.medley_created_by = existing.medley_created_by;
     updated.medley_name = existing.medley_name;
+    updated.medley_description = existing.medley_description;
+    updated.description = existing.description;
     updated.medley_category = existing.medley_category;
     updated.medley_labels = existing.medley_labels;
     updated.feedback = existing.feedback;

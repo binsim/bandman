@@ -1,9 +1,10 @@
-use super::chrome::member_initial;
+use super::chrome::{member_avatar_style, member_initial};
 use super::discussion_api::wishlist_discussion;
+use super::discussion_event::EventRow;
 use super::discussion_thread::CommentThread;
-use super::heading::OpenThreadsJump;
 #[cfg(feature = "hydrate")]
 use super::heading::OpenThreadCount;
+use super::heading::OpenThreadsJump;
 use crate::components::split_button::{SplitAction, SplitButton};
 use crate::models::{DiscussionComment, DiscussionEvent, DiscussionThread, Member, WishlistStatus};
 use crate::pages::wishlist::api::wishlist_set_status;
@@ -86,6 +87,10 @@ pub(super) fn DiscussionPanel(
                                     reload
                                     expanded_threads
                                     collapsed_threads
+                                    status
+                                    in_program
+                                    plan_only
+                                    on_status
                                 />
                             }.into_any()
                         }
@@ -100,6 +105,7 @@ pub(super) fn DiscussionPanel(
                     medley_id
                     parent_id=None
                     initial=member_initial(&member_store.get_value().name)
+                    avatar_style=member_avatar_style(&member_store.get_value().name)
                     reload
                     status
                     in_program
@@ -119,6 +125,10 @@ fn DiscussionTimeline(
     reload: RwSignal<u32>,
     expanded_threads: RwSignal<std::collections::HashSet<uuid::Uuid>>,
     collapsed_threads: RwSignal<std::collections::HashSet<uuid::Uuid>>,
+    status: Signal<WishlistStatus>,
+    in_program: bool,
+    plan_only: bool,
+    on_status: Callback<WishlistStatus>,
 ) -> impl IntoView {
     let member = StoredValue::new(member);
     let mut replies = std::collections::HashMap::<uuid::Uuid, Vec<DiscussionComment>>::new();
@@ -148,7 +158,18 @@ fn DiscussionTimeline(
             {entries.into_iter().map(|entry| match entry {
                 TimelineEntry::Event(event) => view! { <EventRow event/> }.into_any(),
                 TimelineEntry::Comment { comment, replies } => view! {
-                    <CommentThread comment replies member=member.get_value() reload expanded_threads collapsed_threads/>
+                    <CommentThread
+                        comment
+                        replies
+                        member=member.get_value()
+                        reload
+                        expanded_threads
+                        collapsed_threads
+                        status
+                        in_program
+                        plan_only
+                        on_status
+                    />
                 }.into_any(),
             }).collect_view()}
         </div>
@@ -183,97 +204,12 @@ fn open_thread_count(thread: &DiscussionThread) -> usize {
 }
 
 #[component]
-fn EventRow(event: DiscussionEvent) -> impl IntoView {
-    view! {
-        <div class="wishlist-issue-timeline-row wishlist-discussion-event" data-testid="wishlist-discussion-event">
-            <span class="wishlist-discussion-event-badge" aria-hidden="true"></span>
-            <EventBody event/>
-        </div>
-    }
-}
-
-#[component]
-fn EventBody(event: DiscussionEvent) -> impl IntoView {
-    let name = event.actor_name.clone();
-    match event.kind.as_str() {
-        "status" => {
-            let status = event.detail.clone();
-            view! {
-                <p>
-                    {tr!("wishlist-event-status", {"name" => name})}
-                    " "
-                    <span
-                        class="wishlist-issue-state"
-                        class:is-in-progress=status == "in_progress"
-                        class:is-ready=status == "ready"
-                        class:is-rejected=status == "rejected"
-                    >
-                        <span aria-hidden="true"></span>
-                        {status_event_label(&status)}
-                    </span>
-                </p>
-            }.into_any()
-        }
-        "labels" => match parse_label_change(&event.detail) {
-            Some((added, label, color)) => view! {
-                <p>
-                    {if added {
-                        tr!("wishlist-event-label-added", {"name" => name}).to_string()
-                    } else {
-                        tr!("wishlist-event-label-removed", {"name" => name}).to_string()
-                    }}
-                    " "
-                    <span class="wishlist-badge wishlist-label-badge" style=format!("--label-color: {color}")>
-                        {label}
-                    </span>
-                </p>
-            }.into_any(),
-            None => view! { <p>{tr!("wishlist-event-labels", {"name" => name}).to_string()}</p> }.into_any(),
-        },
-        _ => view! { <p>{event_text(&event)}</p> }.into_any(),
-    }
-}
-
-fn parse_label_change(detail: &str) -> Option<(bool, String, String)> {
-    let mut parts = detail.splitn(3, '\n');
-    let change = parts.next()?;
-    let name = parts.next()?.to_string();
-    let color = parts.next()?.to_string();
-    match change {
-        "added" => Some((true, name, color)),
-        "removed" => Some((false, name, color)),
-        _ => None,
-    }
-}
-
-fn event_text(event: &DiscussionEvent) -> String {
-    let name = event.actor_name.clone();
-    let detail = event.detail.clone();
-    match event.kind.as_str() {
-        "title" => tr!("wishlist-event-title", {"name" => name, "detail" => detail}).to_string(),
-        "song_info" => tr!("wishlist-event-song-info", {"name" => name}).to_string(),
-        "category" => tr!("wishlist-event-category", {"name" => name}).to_string(),
-        "medley_songs" => tr!("wishlist-event-medley-songs", {"name" => name}).to_string(),
-        "program" => tr!("wishlist-event-program", {"name" => name}).to_string(),
-        _ => format!("{name}: {detail}"),
-    }
-}
-
-fn status_event_label(detail: &str) -> String {
-    match detail {
-        "in_progress" => tr!("wishlist-issue-in-progress").to_string(),
-        "ready" => tr!("wishlist-issue-ready").to_string(),
-        "rejected" => tr!("wishlist-issue-rejected").to_string(),
-        _ => tr!("wishlist-issue-open").to_string(),
-    }
-}
-
-#[component]
 pub(super) fn CommentForm(
     item_id: Option<uuid::Uuid>,
     medley_id: Option<uuid::Uuid>,
     parent_id: Option<uuid::Uuid>,
     initial: String,
+    avatar_style: String,
     reload: RwSignal<u32>,
     #[prop(optional)] status: Option<Signal<WishlistStatus>>,
     #[prop(optional)] in_program: bool,
@@ -295,6 +231,15 @@ pub(super) fn CommentForm(
         }
         reload.update(|value| *value += 1);
     };
+    let mark_started = move || {
+        if !in_program
+            && !plan_only
+            && status.is_some_and(|value| value.get_untracked() == WishlistStatus::Open)
+            && let Some(on_status) = on_status
+        {
+            on_status.run(WishlistStatus::InProgress);
+        }
+    };
     let submit = move |_| {
         if pending.get() {
             return;
@@ -303,7 +248,10 @@ pub(super) fn CommentForm(
         error.set(None);
         leptos::task::spawn_local(async move {
             match post_comment(item_id, medley_id, parent_id, false, &body.get()).await {
-                Ok(()) => clear_form(),
+                Ok(()) => {
+                    mark_started();
+                    clear_form();
+                }
                 Err(message) => error.set(Some(message)),
             }
             pending.set(false);
@@ -345,7 +293,10 @@ pub(super) fn CommentForm(
         error.set(None);
         leptos::task::spawn_local(async move {
             match post_comment(item_id, medley_id, parent_id, true, &body.get()).await {
-                Ok(()) => clear_form(),
+                Ok(()) => {
+                    mark_started();
+                    clear_form();
+                }
                 Err(message) => error.set(Some(message)),
             }
             pending.set(false);
@@ -371,6 +322,9 @@ pub(super) fn CommentForm(
                 pending.set(false);
                 return;
             }
+            if !body.get().trim().is_empty() {
+                mark_started();
+            }
             match super::discussion_api::wishlist_set_thread_resolved(comment_id, true).await {
                 Ok(()) => {
                     body.set(String::new());
@@ -382,9 +336,9 @@ pub(super) fn CommentForm(
         });
     };
     view! {
-        <div class=if nested { "wishlist-discussion-reply-form" } else { "wishlist-issue-timeline-row wishlist-discussion-note-row wishlist-discussion-composer" }>
+        <div class=if nested { "wishlist-discussion-reply-form" } else { "wishlist-issue-timeline-row wishlist-discussion-composer" }>
+            <span class="wishlist-issue-avatar" style=avatar_style.clone() aria-hidden="true">{initial.clone()}</span>
             <div class=if nested { "wishlist-discussion-form-fields" } else { "wishlist-issue-comment wishlist-discussion-composer-card" }>
-            <span class="wishlist-issue-avatar" aria-hidden="true">{initial.clone()}</span>
             <form
                 class="wishlist-discussion-form"
                 on:submit=move |event| {
@@ -555,7 +509,10 @@ fn page_is_near_bottom() -> bool {
     let Some(window) = web_sys::window() else {
         return false;
     };
-    let Some(root) = window.document().and_then(|document| document.document_element()) else {
+    let Some(root) = window
+        .document()
+        .and_then(|document| document.document_element())
+    else {
         return false;
     };
     let scroll_y = window.scroll_y().unwrap_or(0.0);
@@ -572,9 +529,11 @@ fn scroll_page_to_bottom() {
     let Some(window) = web_sys::window() else {
         return;
     };
-    let Some(root) = window.document().and_then(|document| document.document_element()) else {
+    let Some(root) = window
+        .document()
+        .and_then(|document| document.document_element())
+    else {
         return;
     };
     window.scroll_to_with_x_and_y(0.0, f64::from(root.scroll_height()));
 }
-

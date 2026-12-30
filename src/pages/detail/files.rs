@@ -1,5 +1,6 @@
 use super::discussion_api::{wishlist_delete_page_file, wishlist_page_files};
 use crate::components::icons::TrashIcon;
+use crate::models::WishlistStatus;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -9,6 +10,10 @@ pub(super) fn FilesPanel(
     medley_id: Option<uuid::Uuid>,
     member_id: uuid::Uuid,
     is_admin: bool,
+    #[prop(optional)] status: Option<Signal<WishlistStatus>>,
+    #[prop(optional)] in_program: bool,
+    #[prop(optional)] plan_only: bool,
+    #[prop(optional)] on_status: Option<Callback<WishlistStatus>>,
 ) -> impl IntoView {
     let reload = RwSignal::new(0u32);
     let files = Resource::new(
@@ -38,7 +43,18 @@ pub(super) fn FilesPanel(
                             error.set(None);
                             leptos::task::spawn_local(async move {
                                 match upload_files(item_id, medley_id, file_input).await {
-                                    Ok(()) => reload.update(|value| *value += 1),
+                                    Ok(()) => {
+                                        if !in_program
+                                            && !plan_only
+                                            && status.is_some_and(|value| {
+                                                value.get_untracked() == WishlistStatus::Open
+                                            })
+                                            && let Some(on_status) = on_status
+                                        {
+                                            on_status.run(WishlistStatus::InProgress);
+                                        }
+                                        reload.update(|value| *value += 1);
+                                    }
                                     Err(message) => error.set(Some(message)),
                                 }
                                 clear_file_input(file_input);

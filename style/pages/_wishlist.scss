@@ -250,6 +250,14 @@ button.wishlist-issue-state {
   }
 }
 
+.wishlist-description-panel {
+  textarea.input {
+    width: 100%;
+    min-height: 6rem;
+    resize: vertical;
+  }
+}
+
 .wishlist-issue-layout {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(16rem, 0.75fr);
@@ -314,10 +322,10 @@ button.wishlist-issue-state {
   width: 2rem;
   height: 2rem;
   place-items: center;
-  border: 1px solid var(--color-border);
+  border: 1px solid color-mix(in srgb, var(--avatar-color, var(--color-accent)) 28%, var(--color-border));
   border-radius: 50%;
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  background: color-mix(in srgb, var(--avatar-color, var(--color-accent)) 16%, var(--color-surface));
+  color: var(--avatar-color, var(--color-accent));
   font-size: 0.875rem;
   font-weight: 700;
 }
@@ -490,20 +498,11 @@ button.wishlist-issue-state {
   margin-left: auto;
 }
 
-.wishlist-discussion-note-row {
-  grid-template-columns: minmax(0, 1fr);
-  padding-left: calc(2rem + var(--space-3));
-}
-
 .wishlist-discussion-note {
   display: grid;
 }
 
 .wishlist-discussion-composer-card {
-  display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr);
-  gap: var(--space-2);
-  align-items: start;
   padding: var(--space-2);
 }
 
@@ -585,6 +584,24 @@ button.wishlist-issue-state {
   }
 }
 
+.wishlist-category-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 0.875rem;
+}
+
+.wishlist-discussion-flow .wishlist-issue-timeline-row > .wishlist-issue-avatar {
+  position: relative;
+  z-index: 1;
+  justify-self: center;
+}
+
 .wishlist-discussion-event {
   align-items: center;
   min-height: 2rem;
@@ -599,27 +616,14 @@ button.wishlist-issue-state {
     margin: 0;
   }
 
+  strong {
+    color: var(--color-text);
+    font-weight: 700;
+  }
+
   .wishlist-issue-state {
     padding: 0.15rem 0.55rem;
     font-size: 0.75rem;
-  }
-}
-
-.wishlist-discussion-event-badge {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  place-items: center;
-
-  &::after {
-    width: 0.5rem;
-    height: 0.5rem;
-    border: 2px solid var(--color-border);
-    border-radius: 50%;
-    background: var(--color-bg);
-    content: "";
   }
 }
 
@@ -706,17 +710,23 @@ button.wishlist-issue-state {
 }
 
 .wishlist-discussion-comment-body.is-nested {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: start;
+  padding: var(--space-2) var(--space-3);
   background: transparent;
 
   .wishlist-issue-comment-header {
-    padding: var(--space-2) var(--space-3) 0;
+    padding: 0;
     border-bottom: 0;
     background: transparent;
   }
 
-  .wishlist-comment-body {
-    padding: var(--space-1) var(--space-3) var(--space-2)
-      calc(1.5rem + var(--space-2) + var(--space-3));
+  .wishlist-comment-body,
+  .wishlist-comment-attachments {
+    padding-right: 0;
+    padding-left: 0;
   }
 }
 
@@ -864,10 +874,10 @@ body > main .wishlist-issue-sidebar-section header {
   width: 1.5rem;
   height: 1.5rem;
   place-items: center;
-  border: 1px solid var(--color-border);
+  border: 1px solid color-mix(in srgb, var(--avatar-color, var(--color-accent)) 28%, var(--color-border));
   border-radius: 50%;
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
+  background: color-mix(in srgb, var(--avatar-color, var(--color-accent)) 16%, var(--color-surface));
+  color: var(--avatar-color, var(--color-accent));
   font-size: 0.7rem;
   font-weight: 700;
 }

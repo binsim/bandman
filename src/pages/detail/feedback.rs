@@ -1,4 +1,4 @@
-use super::chrome::member_initial;
+use super::chrome::{member_avatar_style, member_initial};
 use crate::{
     components::option_picker::{OptionPicker, SelectOption},
     models::{Member, WishlistCategory, WishlistFeedback, WishlistItem},
@@ -121,7 +121,7 @@ pub(super) fn FeedbackControl(
                     />
                 </Show>
                 <li class="wishlist-review-item is-own" data-testid="wishlist-review-item">
-                    <span class="wishlist-review-avatar" aria-hidden="true">{member_initial(&member_name)}</span>
+                    <span class="wishlist-review-avatar" style=member_avatar_style(&member_name) aria-hidden="true">{member_initial(&member_name)}</span>
                     <span class="wishlist-review-member">{member_name.clone()}</span>
                     <OptionPicker
                         options=Signal::derive(move || {
@@ -175,10 +175,11 @@ pub(super) fn FeedbackControl(
 #[component]
 fn ReviewItem(feedback: WishlistFeedback) -> impl IntoView {
     let initial = member_initial(&feedback.member_name);
+    let avatar_style = member_avatar_style(&feedback.member_name);
     let label = category_label(feedback.category);
     view! {
         <li class="wishlist-review-item" data-testid="wishlist-review-item">
-            <span class="wishlist-review-avatar" aria-hidden="true">{initial}</span>
+            <span class="wishlist-review-avatar" style=avatar_style aria-hidden="true">{initial}</span>
             <span class="wishlist-review-member">{feedback.member_name}</span>
             <span class="wishlist-review-status">{label}</span>
         </li>

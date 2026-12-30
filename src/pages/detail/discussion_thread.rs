@@ -1,10 +1,10 @@
-use super::chrome::member_initial;
+use super::chrome::{member_avatar_style, member_initial};
 use super::discussion::CommentForm;
 use super::discussion_api::{
     wishlist_delete_comment, wishlist_edit_comment, wishlist_set_thread_resolved,
 };
 use crate::components::icons::{CheckIcon, ChevronDownIcon, EditIcon, TrashIcon};
-use crate::models::{DiscussionComment, Member, MemberRole};
+use crate::models::{DiscussionComment, Member, MemberRole, WishlistStatus};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use std::collections::HashSet;
@@ -17,13 +17,18 @@ pub(super) fn CommentThread(
     reload: RwSignal<u32>,
     expanded_threads: RwSignal<HashSet<uuid::Uuid>>,
     collapsed_threads: RwSignal<HashSet<uuid::Uuid>>,
+    status: Signal<WishlistStatus>,
+    in_program: bool,
+    plan_only: bool,
+    on_status: Callback<WishlistStatus>,
 ) -> impl IntoView {
     let comment_id = comment.id;
+    let initial = member_initial(&comment.author_name);
+    let avatar_style = member_avatar_style(&comment.author_name);
     let deleted = comment.deleted;
     let is_thread = comment.thread || !replies.is_empty();
     let resolved = comment.resolved;
     let has_replies = !replies.is_empty();
-    let initial = member_initial(&comment.author_name);
     let member_name = member.name.clone();
     let reply_count = replies.len();
     let last_reply_name = StoredValue::new(
@@ -65,10 +70,11 @@ pub(super) fn CommentThread(
 
     view! {
         <div
-            class="wishlist-issue-timeline-row wishlist-discussion-note-row"
+            class="wishlist-issue-timeline-row"
             data-testid=if is_thread { "wishlist-discussion-thread" } else { "wishlist-discussion-comment" }
             data-open-thread=if is_thread && !resolved { "true" } else { "false" }
         >
+            <span class="wishlist-issue-avatar" style=avatar_style aria-hidden="true">{initial}</span>
             <article
                 class="wishlist-issue-comment"
                 class:wishlist-discussion-thread=is_thread
@@ -79,7 +85,6 @@ pub(super) fn CommentThread(
                         comment
                         member=member.clone()
                         reload
-                        initial
                         resolved=is_thread && resolved
                         can_resolve=is_thread && !resolved && !deleted
                         resolve_pending
@@ -118,8 +123,8 @@ pub(super) fn CommentThread(
                             when=move || replies_open()
                             fallback=move || view! {
                                 <span class="wishlist-discussion-replies-toggle-avatars" aria-hidden="true">
-                                    {reply_avatars.get_value().into_iter().map(|initial| view! {
-                                        <span class="wishlist-issue-avatar">{initial}</span>
+                                    {reply_avatars.get_value().into_iter().map(|(name, initial)| view! {
+                                        <span class="wishlist-issue-avatar" style=member_avatar_style(&name)>{initial}</span>
                                     }).collect_view()}
                                 </span>
                                 <span class="wishlist-discussion-replies-count">{replies_label(reply_count)}</span>
@@ -133,10 +138,9 @@ pub(super) fn CommentThread(
                 <Show when=move || has_replies && replies_open()>
                     <div class="wishlist-discussion-replies">
                         {replies.clone().into_iter().map(|reply| {
-                            let initial = member_initial(&reply.author_name);
                             view! {
                                 <div class="wishlist-discussion-note wishlist-discussion-reply" data-testid="wishlist-discussion-comment">
-                                    <CommentBody comment=reply member=member.clone() reload initial nested=true/>
+                                    <CommentBody comment=reply member=member.clone() reload nested=true/>
                                 </div>
                             }
                         }).collect_view()}
@@ -167,6 +171,10 @@ pub(super) fn CommentThread(
                         show_resolve=is_thread && !resolved
                         resolved
                         collapsed_threads
+                        status
+                        in_program
+                        plan_only
+                        on_status
                     />
                 </Show>
                 <Show when=move || resolve_error.get().is_some()>
@@ -185,13 +193,16 @@ fn replies_label(count: usize) -> String {
     }
 }
 
-fn reply_avatars(replies: &[DiscussionComment]) -> Vec<String> {
+fn reply_avatars(replies: &[DiscussionComment]) -> Vec<(String, String)> {
     let mut seen = HashSet::new();
     replies
         .iter()
-        .filter_map(|reply| {
-            seen.insert(reply.author_name.clone())
-                .then(|| member_initial(&reply.author_name))
+        .filter(|&reply| seen.insert(reply.author_name.clone()))
+        .map(|reply| {
+            (
+                reply.author_name.clone(),
+                member_initial(&reply.author_name),
+            )
         })
         .take(3)
         .collect()
@@ -202,7 +213,6 @@ fn CommentBody(
     comment: DiscussionComment,
     member: Member,
     reload: RwSignal<u32>,
-    initial: String,
     #[prop(optional)] resolved: bool,
     #[prop(optional)] nested: bool,
     #[prop(optional)] can_resolve: bool,
@@ -211,6 +221,8 @@ fn CommentBody(
 ) -> impl IntoView {
     let comment_id = comment.id;
     let author = comment.author_name.clone();
+    let initial = member_initial(&author);
+    let avatar_style = member_avatar_style(&author);
     let when = comment.created_at.format("%d.%m.%Y, %H:%M").to_string();
     let html = comment.html.clone();
     let deleted = comment.deleted;
@@ -225,9 +237,12 @@ fn CommentBody(
 
     view! {
         <div class="wishlist-discussion-comment-body" class:is-nested=nested>
+                <Show when=move || nested>
+                    <span class="wishlist-issue-avatar" style=avatar_style.clone() aria-hidden="true">{initial.clone()}</span>
+                </Show>
+                <div class="wishlist-discussion-comment-main">
                 <header class="wishlist-issue-comment-header">
-                    <span class="wishlist-issue-avatar" aria-hidden="true">{initial}</span>
-                    <strong>{author}</strong>
+                    <strong>{author.clone()}</strong>
                     <span class="wishlist-discussion-comment-meta">
                         {move || format!("{} · {when}", tr!("wishlist-commented"))}
                     </span>
@@ -336,6 +351,7 @@ fn CommentBody(
                 <Show when=move || error.get().is_some()>
                     <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
                 </Show>
+                </div>
         </div>
     }
 }
@@ -349,6 +365,10 @@ fn ReplyBox(
     collapsed_threads: RwSignal<HashSet<uuid::Uuid>>,
     #[prop(optional)] show_resolve: bool,
     #[prop(optional)] resolved: bool,
+    status: Signal<WishlistStatus>,
+    in_program: bool,
+    plan_only: bool,
+    on_status: Callback<WishlistStatus>,
 ) -> impl IntoView {
     view! {
         <CommentForm
@@ -356,7 +376,12 @@ fn ReplyBox(
             medley_id=None
             parent_id=Some(comment_id)
             initial=member_initial(&member_name)
+            avatar_style=member_avatar_style(&member_name)
             reload
+            status
+            in_program
+            plan_only
+            on_status
             show_resolve
             resolved
             on_success=Callback::new(move |_| {

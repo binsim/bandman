@@ -438,6 +438,62 @@ async fn quick_label_toggle_does_not_stay_in_history(pool: PgPool) {
     )
     .await;
     let events = load_thread(&pool, target).await.unwrap().events;
-    assert_eq!(events.len(), 3);
-    assert_eq!(events[2].detail, "removed\nParty\n#0e7c66");
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].detail, "added\nBallad\n#0969da");
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn first_comment_moves_open_song_to_in_progress(pool: PgPool) {
+    let author = member(&pool, "Comment starter").await;
+    let item = song(&pool, "Comment status song", &author).await;
+    create_comment(
+        &pool,
+        ProgramEntryRef::Song(item.id),
+        None,
+        author.id,
+        &author.name,
+        "Let's try this",
+        &[],
+        false,
+    )
+    .await
+    .unwrap();
+    let listed = WishlistItem::list_all(&pool)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|song| song.id == item.id)
+        .unwrap();
+    assert_eq!(listed.status, crate::models::WishlistStatus::InProgress);
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn quick_status_changes_keep_only_the_newest(pool: PgPool) {
+    let author = member(&pool, "Status editor").await;
+    let item = song(&pool, "Status history song", &author).await;
+    let target = ProgramEntryRef::Song(item.id);
+    record_status_event(
+        &pool,
+        target,
+        author.id,
+        &author.name,
+        "open",
+        "in_progress",
+    )
+    .await;
+    record_status_event(
+        &pool,
+        target,
+        author.id,
+        &author.name,
+        "in_progress",
+        "ready",
+    )
+    .await;
+    let events = load_thread(&pool, target).await.unwrap().events;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].detail, "open\nready");
+
+    record_status_event(&pool, target, author.id, &author.name, "ready", "open").await;
+    assert!(load_thread(&pool, target).await.unwrap().events.is_empty());
 }

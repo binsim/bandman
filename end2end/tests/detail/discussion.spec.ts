@@ -44,40 +44,53 @@ test("members can discuss a song and attach files", async ({
   );
 
   const composer = panel.locator("form.wishlist-discussion-form").last();
+  await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+    /Open|Offen/,
+  );
   await composer.getByTestId("wishlist-discussion-input").fill("Hello band");
   await composer.getByTestId("wishlist-discussion-submit").click();
   const comment = panel.getByTestId("wishlist-discussion-comment").first();
   await expect(comment).toContainText("Hello band");
-  await expect(comment.getByTestId("wishlist-discussion-replies-toggle")).toHaveCount(
-    0,
+  await expect(comment.locator(":scope > .wishlist-issue-avatar")).toBeVisible();
+  await expect(
+    comment.locator(".wishlist-issue-comment-header .wishlist-issue-avatar"),
+  ).toHaveCount(0);
+  await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+    /In progress|In Bearbeitung/,
   );
+  await expect(
+    comment.getByTestId("wishlist-discussion-replies-toggle"),
+  ).toHaveCount(0);
   await expect(comment.getByTestId("wishlist-discussion-input")).toHaveCount(0);
   await comment.getByTestId("wishlist-comment-reply-open").click();
 
   await comment.getByTestId("wishlist-discussion-input").fill("A reply");
   await comment.getByTestId("wishlist-discussion-submit").click();
   const thread = panel.getByTestId("wishlist-discussion-thread").first();
-  await expect(thread.getByTestId("wishlist-discussion-replies-toggle")).toContainText(
-    /Collapse replies|Antworten einklappen/,
-  );
+  await expect(
+    thread.getByTestId("wishlist-discussion-replies-toggle"),
+  ).toContainText(/Collapse replies|Antworten einklappen/);
   await expect(thread.getByTestId("wishlist-discussion-comment")).toHaveCount(
     1,
   );
+  await expect(thread.locator(":scope > .wishlist-issue-avatar")).toBeVisible();
   await expect(panel).toContainText("A reply");
   await page.reload();
   await waitForHydration(page);
-  await expect(thread.getByTestId("wishlist-discussion-comment")).toHaveCount(1);
-  await expect(thread.getByTestId("wishlist-discussion-replies-toggle")).toContainText(
-    /Collapse replies|Antworten einklappen/,
+  await expect(thread.getByTestId("wishlist-discussion-comment")).toHaveCount(
+    1,
   );
+  await expect(
+    thread.getByTestId("wishlist-discussion-replies-toggle"),
+  ).toContainText(/Collapse replies|Antworten einklappen/);
 
   await thread.getByTestId("wishlist-discussion-replies-toggle").click();
   await expect(thread.getByTestId("wishlist-discussion-comment")).toHaveCount(
     0,
   );
-  await expect(thread.getByTestId("wishlist-discussion-replies-toggle")).toContainText(
-    /1 reply|1 Antwort/,
-  );
+  await expect(
+    thread.getByTestId("wishlist-discussion-replies-toggle"),
+  ).toContainText(/1 reply|1 Antwort/);
   await expect(thread.getByTestId("wishlist-discussion-input")).toHaveCount(0);
   await thread.getByTestId("wishlist-discussion-replies-toggle").click();
 
@@ -89,23 +102,32 @@ test("members can discuss a song and attach files", async ({
 
   await composer.getByTestId("wishlist-discussion-input").fill("A thread");
   await composer.getByTestId("wishlist-discussion-more").click();
-  await expect(composer.getByTestId("wishlist-discussion-comment-action")).toBeVisible();
-  await expect(composer.getByTestId("wishlist-discussion-start-thread")).toBeVisible();
+  await expect(
+    composer.getByTestId("wishlist-discussion-comment-action"),
+  ).toBeVisible();
+  await expect(
+    composer.getByTestId("wishlist-discussion-start-thread"),
+  ).toBeVisible();
   await composer.getByTestId("wishlist-discussion-start-thread").click();
   const emptyThread = panel.getByTestId("wishlist-discussion-thread").nth(1);
   await expect(panel.getByTestId("wishlist-discussion-thread")).toHaveCount(2);
   await expect(panel).toContainText("A thread");
-  await expect(emptyThread.getByTestId("wishlist-discussion-input")).toBeVisible();
-  await expect(emptyThread.getByTestId("wishlist-comment-reply-open")).toHaveCount(
-    0,
-  );
-  await expect(panel.getByTestId("wishlist-discussion-open-threads")).toHaveText("2");
-  await expect(panel.getByTestId("wishlist-discussion-open-threads")).toHaveAttribute(
-    "aria-label",
-    /2.*open threads|2.*offene Threads/,
-  );
+  await expect(
+    emptyThread.getByTestId("wishlist-discussion-input"),
+  ).toBeVisible();
+  await expect(
+    emptyThread.getByTestId("wishlist-comment-reply-open"),
+  ).toHaveCount(0);
+  await expect(
+    panel.getByTestId("wishlist-discussion-open-threads"),
+  ).toHaveText("2");
+  await expect(
+    panel.getByTestId("wishlist-discussion-open-threads"),
+  ).toHaveAttribute("aria-label", /2.*open threads|2.*offene Threads/);
   await expect(page.getByTestId("wishlist-issue-close")).toBeEnabled();
-  await emptyThread.getByTestId("wishlist-discussion-input").fill("Closing note");
+  await emptyThread
+    .getByTestId("wishlist-discussion-input")
+    .fill("Closing note");
   await emptyThread
     .locator("button.btn")
     .filter({ hasText: /Resolve thread|Thread schließen/ })
@@ -117,10 +139,12 @@ test("members can discuss a song and attach files", async ({
     emptyThread.getByTestId("wishlist-discussion-submit"),
   ).toHaveText(/Reopen thread|Thread neu öffnen/);
   await thread.getByTestId("wishlist-thread-resolve").first().click();
-  await expect(thread.getByTestId("wishlist-discussion-replies-toggle")).toContainText(
-    /1 reply|1 Antwort/,
-  );
-  await expect(panel.getByTestId("wishlist-discussion-open-threads")).toHaveCount(0);
+  await expect(
+    thread.getByTestId("wishlist-discussion-replies-toggle"),
+  ).toContainText(/1 reply|1 Antwort/);
+  await expect(
+    panel.getByTestId("wishlist-discussion-open-threads"),
+  ).toHaveCount(0);
   await thread.getByTestId("wishlist-discussion-replies-toggle").click();
   await expect(thread.getByTestId("wishlist-discussion-submit")).toHaveText(
     /Reopen thread|Thread neu öffnen/,
@@ -128,13 +152,16 @@ test("members can discuss a song and attach files", async ({
   await thread.getByTestId("wishlist-discussion-input").fill("Reopened");
   await thread.getByTestId("wishlist-discussion-submit").click();
   await expect(panel).toContainText("Reopened");
-  await expect(panel.getByTestId("wishlist-discussion-open-threads")).toHaveText("1");
-  await expect(panel.getByTestId("wishlist-discussion-open-threads")).toHaveAttribute(
-    "aria-label",
-    /1.*open thread|1.*offener Thread/,
-  );
+  await expect(
+    panel.getByTestId("wishlist-discussion-open-threads"),
+  ).toHaveText("1");
+  await expect(
+    panel.getByTestId("wishlist-discussion-open-threads"),
+  ).toHaveAttribute("aria-label", /1.*open thread|1.*offener Thread/);
   await thread.getByTestId("wishlist-thread-resolve").first().click();
-  await expect(panel.getByTestId("wishlist-discussion-open-threads")).toHaveCount(0);
+  await expect(
+    panel.getByTestId("wishlist-discussion-open-threads"),
+  ).toHaveCount(0);
 
   await filesPanel
     .getByTestId("wishlist-files-input")
@@ -181,21 +208,31 @@ test("scrolling keeps the compact title and sidebar readable", async ({
   await expect(heading.locator(".wishlist-issue-byline")).toBeVisible();
 
   for (let index = 1; index <= 8; index += 1) {
-    await composer.getByTestId("wishlist-discussion-input").fill(`Kommentar ${index}`);
+    await composer
+      .getByTestId("wishlist-discussion-input")
+      .fill(`Kommentar ${index}`);
     await composer.getByTestId("wishlist-discussion-submit").click();
     await expect(panel).toContainText(`Kommentar ${index}`);
   }
   await composer.getByTestId("wishlist-discussion-input").fill("Open thread");
   await composer.getByTestId("wishlist-discussion-more").click();
   await composer.getByTestId("wishlist-discussion-start-thread").click();
-  await expect(panel.getByTestId("wishlist-discussion-open-threads")).toHaveText("1");
+  await expect(
+    panel.getByTestId("wishlist-discussion-open-threads"),
+  ).toHaveText("1");
 
   await page.evaluate(() => window.scrollTo(0, 0));
-  const discussionTop = await panel.evaluate((element) => element.getBoundingClientRect().top);
+  const discussionTop = await panel.evaluate(
+    (element) => element.getBoundingClientRect().top,
+  );
   let stuckAt = 0;
   for (let y = 10; y <= 240; y += 10) {
     await page.evaluate((scrollY) => window.scrollTo(0, scrollY), y);
-    if (await heading.evaluate((element) => element.classList.contains("is-stuck"))) {
+    if (
+      await heading.evaluate((element) =>
+        element.classList.contains("is-stuck"),
+      )
+    ) {
       stuckAt = y;
       break;
     }
@@ -204,14 +241,18 @@ test("scrolling keeps the compact title and sidebar readable", async ({
   const discussionTopAfterStick = await panel.evaluate(
     (element) => element.getBoundingClientRect().top,
   );
-  expect(Math.abs(discussionTopAfterStick - (discussionTop - stuckAt))).toBeLessThan(8);
+  expect(
+    Math.abs(discussionTopAfterStick - (discussionTop - stuckAt)),
+  ).toBeLessThan(8);
 
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await expect(heading).toHaveClass(/is-stuck/);
   await expect(page.getByTestId("wishlist-issue-status")).toBeVisible();
   await expect(heading.locator("h1")).toHaveText(title);
   await expect(heading.locator(".wishlist-issue-byline")).toBeHidden();
-  await expect(heading.getByTestId("wishlist-issue-open-threads")).toHaveText("1");
+  await expect(heading.getByTestId("wishlist-issue-open-threads")).toHaveText(
+    "1",
+  );
   await expect(page.getByTestId("wishlist-files-panel")).toBeVisible();
   await expect(page.getByTestId("wishlist-move-to-program")).toBeVisible();
 
@@ -235,6 +276,16 @@ test("metadata changes appear in the discussion history", async ({ page }) => {
     renamed,
   );
 
+  const songInformation = page.getByTestId("wishlist-song-information-panel");
+  await songInformation.getByTestId("wishlist-song-information-add").click();
+  await songInformation.getByTestId("wishlist-tempo").fill("120");
+  await songInformation.getByTestId("wishlist-tempo").press("Enter");
+  await expect(panel).toContainText(/120.*BPM/);
+  await expect(panel).toContainText(/changed the tempo|hat das Tempo/);
+  await expect(
+    panel.locator(".wishlist-badge.wishlist-music-detail"),
+  ).toContainText(/120.*BPM/);
+
   await deleteSong(page.request, song.id);
 });
 
@@ -245,24 +296,26 @@ test("label changes keep the scroll position stable", async ({ page }) => {
   const panel = page.getByTestId("wishlist-discussion-panel");
   const composer = panel.locator("form.wishlist-discussion-form").last();
   for (let index = 1; index <= 8; index += 1) {
-    await composer.getByTestId("wishlist-discussion-input").fill(`Kommentar ${index}`);
+    await composer
+      .getByTestId("wishlist-discussion-input")
+      .fill(`Kommentar ${index}`);
     await composer.getByTestId("wishlist-discussion-submit").click();
     await expect(panel).toContainText(`Kommentar ${index}`);
   }
 
   await toggleFirstLabel(page);
-  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(1);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(2);
 
   await page.evaluate(() => window.scrollTo(0, 0));
   await toggleFirstLabel(page);
-  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(0);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(1);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   await page.evaluate(() => window.scrollTo(0, 400));
   const middleBefore = await page.evaluate(() => window.scrollY);
   expect(middleBefore).toBeGreaterThan(0);
   await toggleFirstLabel(page);
-  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(1);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(2);
   expect(await page.evaluate(() => window.scrollY)).toBe(middleBefore);
 
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -273,7 +326,7 @@ test("label changes keep the scroll position stable", async ({ page }) => {
   expect(Math.abs(before.scrollY - before.maxScroll)).toBeLessThan(8);
 
   await toggleFirstLabel(page);
-  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(0);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(1);
   const afterRemove = await page.evaluate(() => ({
     scrollY: window.scrollY,
     maxScroll: document.documentElement.scrollHeight - window.innerHeight,
@@ -281,7 +334,7 @@ test("label changes keep the scroll position stable", async ({ page }) => {
   expect(Math.abs(afterRemove.scrollY - afterRemove.maxScroll)).toBeLessThan(8);
 
   await toggleFirstLabel(page);
-  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(1);
+  await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(2);
   const afterAdd = await page.evaluate(() => ({
     scrollY: window.scrollY,
     maxScroll: document.documentElement.scrollHeight - window.innerHeight,
@@ -295,7 +348,9 @@ test("label changes keep the scroll position stable", async ({ page }) => {
     scrollY: window.scrollY,
     maxScroll: document.documentElement.scrollHeight - window.innerHeight,
   }));
-  expect(Math.abs(afterComment.scrollY - afterComment.maxScroll)).toBeLessThan(8);
+  expect(Math.abs(afterComment.scrollY - afterComment.maxScroll)).toBeLessThan(
+    8,
+  );
 
   await deleteSong(page.request, song.id);
 });
@@ -337,6 +392,21 @@ test("label changes show the affected label in the history", async ({
   await page.keyboard.press("Escape");
   await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(0);
 
+  await deleteSong(page.request, song.id);
+});
+
+test("uploading a file moves an open song to in progress", async ({ page }) => {
+  const title = `Upload status song ${testRunId}`;
+  const song = await createSong(page.request, { title });
+  await gotoHydrated(page, `/song/${song.id}`);
+  await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+    /Open|Offen/,
+  );
+  await page.getByTestId("wishlist-files-input").setInputFiles(pdfFile);
+  await expect(page.getByTestId("wishlist-files-item")).toHaveCount(1);
+  await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+    /In progress|In Bearbeitung/,
+  );
   await deleteSong(page.request, song.id);
 });
 

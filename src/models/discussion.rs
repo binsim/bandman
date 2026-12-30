@@ -209,7 +209,31 @@ pub async fn create_comment(
     if saved.is_err() {
         remove_files(target, &attachment_ids).await;
     }
-    saved.map(|()| comment_id)
+    saved?;
+    mark_open_in_progress(pool, target, author_id, author_name).await;
+    Ok(comment_id)
+}
+
+/// Moves an open song or medley to in progress after work has started.
+#[cfg(feature = "ssr")]
+pub async fn mark_open_in_progress(
+    pool: &PgPool,
+    target: ProgramEntryRef,
+    actor_id: Uuid,
+    actor_name: &str,
+) {
+    let advanced = match target {
+        ProgramEntryRef::Song(item_id) => {
+            crate::models::WishlistItem::advance_open_song(pool, item_id).await
+        }
+        ProgramEntryRef::Medley(medley_id) => {
+            crate::models::WishlistItem::advance_open_medley(pool, medley_id).await
+        }
+    }
+    .unwrap_or(false);
+    if advanced {
+        record_status_event(pool, target, actor_id, actor_name, "open", "in_progress").await;
+    }
 }
 
 #[cfg(feature = "ssr")]
@@ -365,7 +389,36 @@ pub async fn record_event(
     }
 }
 
-/// Drops a recent opposite label change so a quick toggle does not clutter the history.
+/// Keeps only the newest status change when the same person edits it again quickly.
+#[cfg(feature = "ssr")]
+pub async fn record_status_event(
+    pool: &PgPool,
+    target: ProgramEntryRef,
+    actor_id: Uuid,
+    actor_name: &str,
+    previous: &str,
+    next: &str,
+) {
+    if previous == next {
+        return;
+    }
+    match replace_recent_status_event(pool, target, actor_id, next).await {
+        Ok(true) => return,
+        Ok(false) => {}
+        Err(error) => tracing::warn!(%error, "Could not check recent status events"),
+    }
+    record_event(
+        pool,
+        target,
+        actor_id,
+        actor_name,
+        "status",
+        &format!("{previous}\n{next}"),
+    )
+    .await;
+}
+
+/// Groups a recent label burst and drops a quick opposite toggle.
 #[cfg(feature = "ssr")]
 pub async fn record_label_event(
     pool: &PgPool,
@@ -374,7 +427,7 @@ pub async fn record_label_event(
     actor_name: &str,
     detail: &str,
 ) {
-    match cancel_recent_label_toggle(pool, target, actor_id, detail).await {
+    match update_recent_label_event(pool, target, actor_id, detail).await {
         Ok(true) => return,
         Ok(false) => {}
         Err(error) => tracing::warn!(%error, "Could not check recent label events"),
@@ -460,15 +513,16 @@ pub async fn remove_target_files_if_gone(pool: &PgPool, target: ProgramEntryRef)
 }
 
 #[cfg(feature = "ssr")]
-async fn cancel_recent_label_toggle(
+async fn update_recent_label_event(
     pool: &PgPool,
     target: ProgramEntryRef,
     actor_id: Uuid,
     detail: &str,
 ) -> Result<bool, sqlx::Error> {
-    let Some((change, name)) = label_change_parts(detail) else {
+    let Some(change) = parse_label_change(detail) else {
         return Ok(false);
     };
+    let change_name = change.1.clone();
     let (item_id, medley_id) = split_target(target);
     let last: Option<(Uuid, Option<Uuid>, String, String, DateTime<Utc>)> = sqlx::query_as(
         "SELECT id, actor_id, kind, detail, created_at
@@ -485,18 +539,31 @@ async fn cancel_recent_label_toggle(
     let Some((id, last_actor, kind, last_detail, created_at)) = last else {
         return Ok(false);
     };
-    let Some((last_change, last_name)) = label_change_parts(&last_detail) else {
-        return Ok(false);
-    };
+    let mut changes = parse_label_changes(&last_detail);
     if kind != "labels"
         || last_actor != Some(actor_id)
-        || last_name != name
-        || last_change == change
+        || changes.is_empty()
         || Utc::now() - created_at > chrono::Duration::minutes(5)
     {
         return Ok(false);
     }
-    sqlx::query("DELETE FROM wishlist_events WHERE id = $1")
+    if let Some(index) = changes
+        .iter()
+        .rposition(|existing| existing.1 == change_name && existing.0 != change.0)
+    {
+        changes.remove(index);
+    } else {
+        changes.push(change);
+    }
+    if changes.is_empty() {
+        sqlx::query("DELETE FROM wishlist_events WHERE id = $1")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        return Ok(true);
+    }
+    sqlx::query("UPDATE wishlist_events SET detail = $1, created_at = NOW() WHERE id = $2")
+        .bind(label_changes_detail(&changes))
         .bind(id)
         .execute(pool)
         .await?;
@@ -504,11 +571,93 @@ async fn cancel_recent_label_toggle(
 }
 
 #[cfg(feature = "ssr")]
-fn label_change_parts(detail: &str) -> Option<(&str, &str)> {
-    let mut parts = detail.splitn(3, '\n');
-    let change = parts.next()?;
-    let name = parts.next()?;
-    matches!(change, "added" | "removed").then_some((change, name))
+async fn replace_recent_status_event(
+    pool: &PgPool,
+    target: ProgramEntryRef,
+    actor_id: Uuid,
+    next: &str,
+) -> Result<bool, sqlx::Error> {
+    let (item_id, medley_id) = split_target(target);
+    let last: Option<(Uuid, Option<Uuid>, String, String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, actor_id, kind, detail, created_at
+         FROM wishlist_events
+         WHERE wishlist_item_id IS NOT DISTINCT FROM $1
+           AND medley_id IS NOT DISTINCT FROM $2
+         ORDER BY created_at DESC, id DESC
+         LIMIT 1",
+    )
+    .bind(item_id)
+    .bind(medley_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((id, last_actor, kind, last_detail, created_at)) = last else {
+        return Ok(false);
+    };
+    if kind != "status"
+        || last_actor != Some(actor_id)
+        || Utc::now() - created_at > chrono::Duration::minutes(5)
+    {
+        return Ok(false);
+    }
+    let Some((burst_from, _)) = last_detail.split_once('\n') else {
+        sqlx::query("UPDATE wishlist_events SET detail = $1, created_at = NOW() WHERE id = $2")
+            .bind(next)
+            .bind(id)
+            .execute(pool)
+            .await?;
+        return Ok(true);
+    };
+    if burst_from == next {
+        sqlx::query("DELETE FROM wishlist_events WHERE id = $1")
+            .bind(id)
+            .execute(pool)
+            .await?;
+        return Ok(true);
+    }
+    sqlx::query("UPDATE wishlist_events SET detail = $1, created_at = NOW() WHERE id = $2")
+        .bind(format!("{burst_from}\n{next}"))
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(true)
+}
+
+#[cfg(feature = "ssr")]
+#[cfg(feature = "ssr")]
+fn parse_label_change(detail: &str) -> Option<(bool, String, String)> {
+    let mut changes = parse_label_changes(detail);
+    (changes.len() == 1).then(|| changes.remove(0))
+}
+
+#[cfg(feature = "ssr")]
+fn parse_label_changes(detail: &str) -> Vec<(bool, String, String)> {
+    let parts = detail.split('\n').collect::<Vec<_>>();
+    if parts.len() < 3 || !parts.len().is_multiple_of(3) {
+        return Vec::new();
+    }
+    parts
+        .chunks(3)
+        .map(|chunk| match chunk[0] {
+            "added" => Some((true, chunk[1].to_string(), chunk[2].to_string())),
+            "removed" => Some((false, chunk[1].to_string(), chunk[2].to_string())),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()
+        .unwrap_or_default()
+}
+
+#[cfg(feature = "ssr")]
+fn label_changes_detail(changes: &[(bool, String, String)]) -> String {
+    changes
+        .iter()
+        .map(|(added, name, color)| {
+            format!(
+                "{}\n{name}\n{color}",
+                if *added { "added" } else { "removed" }
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(feature = "ssr")]

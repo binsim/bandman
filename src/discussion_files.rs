@@ -87,7 +87,16 @@ async fn upload_page_files(
             match crate::models::page_files::save_files(&state.pool, target, member.id, &files)
                 .await
             {
-                Ok(()) => StatusCode::NO_CONTENT.into_response(),
+                Ok(()) => {
+                    crate::models::discussion::mark_open_in_progress(
+                        &state.pool,
+                        target,
+                        member.id,
+                        &member.name,
+                    )
+                    .await;
+                    StatusCode::NO_CONTENT.into_response()
+                }
                 Err(error) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
             }
         }

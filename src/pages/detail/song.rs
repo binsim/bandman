@@ -1,4 +1,5 @@
 use super::chrome::{LabelsPanel, MoveToProgramButton, SongCategoryField};
+use super::description::DescriptionPanel;
 use super::discussion::DiscussionPanel;
 use super::feedback::FeedbackControl;
 use super::files::FilesPanel;
@@ -199,6 +200,24 @@ pub(super) fn SongDetail(
         </IssueHeading>
         <div class="wishlist-issue-layout" data-testid="wishlist-song-detail">
             <div class="wishlist-issue-main">
+                <DescriptionPanel
+                    description=Signal::derive(move || item.get().description)
+                    can_edit=can_edit && !in_program
+                    item_id=Some(id)
+                    medley_id=None
+                    on_saved=Callback::new(move |description| {
+                        item.update(|item| {
+                            item.description = description;
+                            if item.status == WishlistStatus::Open
+                                && !in_program
+                                && !item.plan_only
+                            {
+                                item.status = WishlistStatus::InProgress;
+                            }
+                        });
+                        on_updated.run(item.get_untracked());
+                    })
+                />
                 <DiscussionPanel
                     item_id=Some(id)
                     medley_id=None
@@ -309,6 +328,13 @@ pub(super) fn SongDetail(
                     medley_id=None
                     member_id=files_member_id
                     is_admin=files_admin
+                    status=Signal::derive(move || item.get().status)
+                    in_program
+                    plan_only=item.get_untracked().plan_only
+                    on_status=Callback::new(move |status| {
+                        item.update(|item| item.status = status);
+                        on_updated.run(item.get_untracked());
+                    })
                 />
                 <Show when=move || {
                     item.get().medley_id.is_none() && !in_program && !item.get().plan_only

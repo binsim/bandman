@@ -1,4 +1,5 @@
 use super::chrome::{LabelsPanel, MedleyCategoryField, MoveToProgramButton};
+use super::description::DescriptionPanel;
 use super::discussion::DiscussionPanel;
 use super::feedback::FeedbackControl;
 use super::files::FilesPanel;
@@ -191,6 +192,28 @@ pub(super) fn MedleyDetail(
         </IssueHeading>
         <div class="wishlist-issue-layout wishlist-medley-detail" data-testid="wishlist-medley-detail">
             <div class="wishlist-issue-main">
+                <DescriptionPanel
+                    description=Signal::derive(move || {
+                        songs
+                            .get()
+                            .first()
+                            .map(|item| item.medley_description.clone())
+                            .unwrap_or_default()
+                    })
+                    can_edit=can_edit && !in_program
+                    item_id=None
+                    medley_id=Some(id)
+                    on_saved=Callback::new(move |description: String| {
+                        items.update(|items| {
+                            for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
+                                item.medley_description = description.clone();
+                                if item.status == crate::models::WishlistStatus::Open && !in_program {
+                                    item.status = crate::models::WishlistStatus::InProgress;
+                                }
+                            }
+                        });
+                    })
+                />
                 <Show
                     when=move || editing_songs.get()
                     fallback=move || view! {
@@ -275,6 +298,22 @@ pub(super) fn MedleyDetail(
                     medley_id=Some(id)
                     member_id=member_store.get_value().id
                     is_admin=member_store.get_value().role == MemberRole::Admin
+                    status=Signal::derive(move || {
+                        songs
+                            .get()
+                            .first()
+                            .map(|item| item.status)
+                            .unwrap_or_default()
+                    })
+                    in_program
+                    plan_only=false
+                    on_status=Callback::new(move |status| {
+                        items.update(|items| {
+                            for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
+                                item.status = status;
+                            }
+                        });
+                    })
                 />
                 <Show when=move || !in_program>
                     <MoveToProgramButton

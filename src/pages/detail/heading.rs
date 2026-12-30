@@ -1,9 +1,9 @@
 use super::status::StatusControl;
 use crate::components::icons::CommentsIcon;
 use crate::models::WishlistStatus;
-use leptos::prelude::*;
 #[cfg(feature = "hydrate")]
 use leptos::ev;
+use leptos::prelude::*;
 use leptos_fluent::tr;
 
 #[derive(Clone, Copy)]

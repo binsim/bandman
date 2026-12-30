@@ -1,9 +1,9 @@
 mod chrome;
-mod status;
-#[cfg(feature = "ssr")]
 mod comment_markdown;
+mod description;
 mod discussion;
 mod discussion_api;
+mod discussion_event;
 mod discussion_thread;
 mod feedback;
 mod files;
@@ -13,5 +13,6 @@ mod medley_editor;
 mod page;
 mod song;
 mod song_information;
+mod status;
 
 pub use page::DetailPage;
