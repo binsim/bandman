@@ -59,7 +59,7 @@ pub(crate) async fn wishlist_create_medley(
     item_ids: Vec<uuid::Uuid>,
     name: String,
     category_id: Option<uuid::Uuid>,
-    label_ids: Option<Vec<uuid::Uuid>>,
+    label_ids: Vec<uuid::Uuid>,
 ) -> Result<uuid::Uuid, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
@@ -69,7 +69,7 @@ pub(crate) async fn wishlist_create_medley(
         &name,
         member.id,
         category_id,
-        &label_ids.unwrap_or_default(),
+        &label_ids,
     )
     .await
     .map_err(server_error)

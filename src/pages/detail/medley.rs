@@ -5,7 +5,7 @@ use super::chrome::{
 use super::feedback::FeedbackControl;
 use super::medley_editor::MedleySongsEditor;
 use super::page::{detail_query, detail_return};
-use super::song_information::{MedleySongInfo, SongTitleEditor};
+use super::song_information::{MedleySongEditor, MedleySongInfo};
 use super::song_picker::MedleySongPicker;
 use crate::pages::wishlist::api::{
     wishlist_create_medley, wishlist_disband_medley, wishlist_rename_medley,
@@ -80,7 +80,7 @@ pub(super) fn MedleyCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -
             let labels = label_ids.get();
             let navigate = navigate.clone();
             leptos::task::spawn_local(async move {
-                match wishlist_create_medley(ids, name, category_id, Some(labels)).await {
+                match wishlist_create_medley(ids, name, category_id, labels).await {
                     Ok(medley_id) => {
                         navigate(&format!("/medley/{medley_id}{query}"), Default::default());
                     }
@@ -518,13 +518,12 @@ fn MedleySongEntry(
                 <span class="wishlist-medley-song-number">
                     {move || song.get().medley_position.unwrap_or_default() + 1}
                 </span>
-                <SongTitleEditor
+                <MedleySongEditor
                     item=song
                     can_edit=true
                     editing=title_editing
                     pending=info_pending
                     on_updated=on_info_updated
-                    compact=true
                 />
             </div>
             <MedleySongInfo item=song/>

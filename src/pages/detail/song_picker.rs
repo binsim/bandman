@@ -9,7 +9,7 @@ use crate::pages::{
     wishlist::{
         api::wishlist_create_with_metadata,
         grouping::sort_wishlist_items,
-        modify_song::SongDetailFields,
+        song_fields::SongDetailFields,
         song_suggest::{SuggestField, SuggestKind, resume_after_lookup},
     },
 };

@@ -5,12 +5,15 @@ use crate::{
         icons::{EditIconButton, LinkIcon},
         inline_edit::{EditableField, focus_first_field, focus_left_editor},
     },
-    models::{WishlistItem, wishlist_musical_keys},
+    models::WishlistItem,
     pages::wishlist::{
         api::{wishlist_update_song_information, wishlist_update_song_title},
-        modify_song::SongDetailFields,
-        song_lookup::SongFeatureLookupSaveButton,
-        song_suggest::{SuggestField, SuggestKind},
+        song_fields::{SongDetailFields, musical_key_options},
+        song_lookup::{
+            apply_lookup_to_fields, lookup_error_text, lookup_query_ready,
+            wishlist_lookup_song_features,
+        },
+        song_suggest::{SuggestField, SuggestKind, resume_after_lookup},
     },
 };
 use leptos::prelude::*;
@@ -108,18 +111,57 @@ pub(super) fn SongInformationPanel(
         pending.into(),
     );
 
-    let add_button = move || {
-        view! {
-            <EditIconButton
-                label=Signal::derive(move || tr!("wishlist-song-information-add"))
-                test_id="wishlist-song-information-add"
-                on_click=Callback::new(move |_| {
-                    fill_from_item();
-                    adding.set(true);
-                })
-            />
+    let lookup_missing = Callback::new(move |_: ()| {
+        if pending.get() {
+            return;
         }
-    };
+        let current = item.get_untracked();
+        if !lookup_query_ready(
+            &current.title,
+            current.artist.as_deref().unwrap_or_default(),
+        ) {
+            return;
+        }
+        fill_from_item();
+        pending.set(true);
+        error.set(None);
+        leptos::task::spawn_local(async move {
+            match wishlist_lookup_song_features(
+                current.title.clone(),
+                current.artist.clone().unwrap_or_default(),
+            )
+            .await
+            {
+                Ok(lookup) => {
+                    let latest = item.get_untracked();
+                    if latest.title == current.title && latest.artist == current.artist {
+                        apply_lookup_to_fields(tempo, musical_key, &lookup);
+                        match wishlist_update_song_information(
+                            current.id,
+                            link.get(),
+                            tempo.get(),
+                            musical_key.get(),
+                        )
+                        .await
+                        {
+                            Ok(updated) => {
+                                apply_saved_song(item, updated);
+                                on_updated.run(item.get_untracked());
+                            }
+                            Err(message) => error.set(Some(message.to_string())),
+                        }
+                    }
+                }
+                Err(message) => {
+                    let latest = item.get_untracked();
+                    if latest.title == current.title && latest.artist == current.artist {
+                        error.set(Some(lookup_error_text(&message)));
+                    }
+                }
+            }
+            pending.set(false);
+        });
+    });
 
     view! {
         <section
@@ -129,7 +171,14 @@ pub(super) fn SongInformationPanel(
             <header>
                 <h2>{move || tr!("wishlist-song-information")}</h2>
                 <Show when=move || can_edit && missing_any.get() && !adding.get()>
-                    {add_button()}
+                    <EditIconButton
+                        label=Signal::derive(move || tr!("wishlist-song-information-add"))
+                        test_id="wishlist-song-information-add"
+                        on_click=Callback::new(move |_| {
+                            fill_from_item();
+                            adding.set(true);
+                        })
+                    />
                 </Show>
             </header>
             <Show when=move || adding.get()>
@@ -258,20 +307,32 @@ pub(super) fn SongInformationPanel(
                                 disabled=move || pending.get()
                             >
                                 <option value="">{move || tr!("wishlist-key-unknown")}</option>
-                                {wishlist_musical_keys().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
+                                {musical_key_options()}
                             </select>
                         </EditableField>
                     </Show>
                     <Show when=move || can_edit && missing_features.get() && !adding.get()>
-                        <SongFeatureLookupSaveButton
-                            item
-                            pending
-                            error
-                            on_updated=Callback::new(move |updated| {
-                                apply_saved_song(item, updated);
-                                on_updated.run(item.get_untracked());
-                            })
-                        />
+                        <button
+                            class="btn btn-ghost btn-sm"
+                            type="button"
+                            data-testid="wishlist-song-lookup-features"
+                            disabled=move || {
+                                pending.get()
+                                    || !lookup_query_ready(
+                                        &item.get().title,
+                                        item.get().artist.as_deref().unwrap_or_default(),
+                                    )
+                            }
+                            on:click=move |_| lookup_missing.run(())
+                        >
+                            {move || {
+                                if pending.get() {
+                                    tr!("wishlist-lookup-pending")
+                                } else {
+                                    tr!("wishlist-lookup-features")
+                                }
+                            }}
+                        </button>
                     </Show>
                 </div>
             </Show>
@@ -328,7 +389,144 @@ pub(super) fn SongTitleEditor(
     editing: RwSignal<bool>,
     pending: RwSignal<bool>,
     on_updated: Callback<WishlistItem>,
-    #[prop(optional)] compact: bool,
+) -> impl IntoView {
+    let title = RwSignal::new(item.get_untracked().title.clone());
+    let artist = RwSignal::new(item.get_untracked().artist.clone().unwrap_or_default());
+    let error = RwSignal::new(Option::<String>::None);
+    let form_ref = NodeRef::<leptos::html::Form>::new();
+
+    let reset = move || {
+        let current = item.get_untracked();
+        title.set(current.title);
+        artist.set(current.artist.unwrap_or_default());
+        error.set(None);
+        editing.set(false);
+    };
+    let save = Callback::new(move |_: ()| {
+        if pending.get() || !editing.get() || title.get().trim().is_empty() {
+            return;
+        }
+        let current = item.get_untracked();
+        if title.get() == current.title
+            && artist.get() == current.artist.clone().unwrap_or_default()
+        {
+            editing.set(false);
+            return;
+        }
+        pending.set(true);
+        error.set(None);
+        leptos::task::spawn_local(async move {
+            match wishlist_update_song_title(current.id, title.get(), artist.get()).await {
+                Ok(updated) => {
+                    apply_saved_song(item, updated);
+                    on_updated.run(item.get_untracked());
+                    editing.set(false);
+                }
+                Err(message) => error.set(Some(message.to_string())),
+            }
+            pending.set(false);
+        });
+    });
+    Effect::new(move |_| {
+        if editing.get()
+            && let Some(form) = form_ref.get()
+        {
+            focus_first_field(&form);
+        }
+    });
+    listen_dismiss(
+        editing.into(),
+        form_ref,
+        save,
+        Callback::new(move |_| reset()),
+        None,
+        pending.into(),
+    );
+
+    view! {
+        <Show
+            when=move || editing.get()
+            fallback=move || view! {
+                <div class="wishlist-issue-title-row">
+                    <div class="wishlist-issue-title">
+                        <h1>{move || item.get().title}</h1>
+                        <Show when=move || item.get().artist.is_some()>
+                            <span data-testid="wishlist-detail-artist">{move || item.get().artist}</span>
+                        </Show>
+                    </div>
+                    <Show when=move || can_edit>
+                        <EditIconButton
+                            label=Signal::derive(move || tr!("wishlist-edit-song-details"))
+                            test_id="wishlist-detail-edit"
+                            on_click=Callback::new(move |_| {
+                                reset();
+                                editing.set(true);
+                            })
+                        />
+                    </Show>
+                </div>
+            }
+        >
+            <form
+                class="wishlist-title-edit"
+                data-testid="wishlist-song-edit-form"
+                node_ref=form_ref
+                on:submit=move |event| {
+                    event.prevent_default();
+                    save.run(());
+                }
+                on:focusout=move |event| {
+                    if !pending.get() && focus_left_editor(&event) {
+                        set_timeout(
+                            move || {
+                                if !pending.get_untracked() {
+                                    save.run(());
+                                }
+                            },
+                            std::time::Duration::ZERO,
+                        );
+                    }
+                }
+                on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                    if event.key() == "Escape" && !pending.get() {
+                        event.prevent_default();
+                        reset();
+                    } else if event.key() == "Enter" && !pending.get() {
+                        event.prevent_default();
+                        save.run(());
+                    }
+                }
+            >
+                <SuggestField
+                    kind=SuggestKind::Title
+                    title
+                    artist
+                    disabled=pending.into()
+                    test_id="add-song-name".to_string()
+                    required=true
+                />
+                <SuggestField
+                    kind=SuggestKind::Artist
+                    title
+                    artist
+                    disabled=pending.into()
+                    test_id="wishlist-artist".to_string()
+                />
+                <Show when=move || error.get().is_some()>
+                    <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
+                </Show>
+            </form>
+        </Show>
+    }
+}
+
+#[component]
+pub(super) fn MedleySongEditor(
+    item: RwSignal<WishlistItem>,
+    can_edit: bool,
+    editing: RwSignal<bool>,
+    pending: RwSignal<bool>,
+    on_updated: Callback<WishlistItem>,
 ) -> impl IntoView {
     let title = RwSignal::new(item.get_untracked().title.clone());
     let artist = RwSignal::new(item.get_untracked().artist.clone().unwrap_or_default());
@@ -342,6 +540,7 @@ pub(super) fn SongTitleEditor(
     let musical_key = RwSignal::new(item.get_untracked().musical_key.clone().unwrap_or_default());
     let error = RwSignal::new(Option::<String>::None);
     let lookup_pending = RwSignal::new(false);
+    let save_after_lookup = RwSignal::new(false);
     let form_ref = NodeRef::<leptos::html::Form>::new();
 
     let reset = move || {
@@ -358,27 +557,27 @@ pub(super) fn SongTitleEditor(
         musical_key.set(current.musical_key.unwrap_or_default());
         error.set(None);
         lookup_pending.set(false);
+        save_after_lookup.set(false);
         editing.set(false);
     };
     let save = Callback::new(move |_: ()| {
-        if pending.get()
-            || lookup_pending.get()
-            || !editing.get()
-            || title.get().trim().is_empty()
-        {
+        if pending.get() || !editing.get() || title.get().trim().is_empty() {
+            return;
+        }
+        if lookup_pending.get() {
+            save_after_lookup.set(true);
             return;
         }
         let current = item.get_untracked();
         let title_changed = title.get() != current.title
             || artist.get() != current.artist.clone().unwrap_or_default();
-        let info_changed = compact
-            && (link.get() != current.link.clone().unwrap_or_default()
-                || tempo.get()
-                    != current
-                        .tempo
-                        .map(|value| value.to_string())
-                        .unwrap_or_default()
-                || musical_key.get() != current.musical_key.clone().unwrap_or_default());
+        let info_changed = link.get() != current.link.clone().unwrap_or_default()
+            || tempo.get()
+                != current
+                    .tempo
+                    .map(|value| value.to_string())
+                    .unwrap_or_default()
+            || musical_key.get() != current.musical_key.clone().unwrap_or_default();
         if !title_changed && !info_changed {
             editing.set(false);
             return;
@@ -423,6 +622,7 @@ pub(super) fn SongTitleEditor(
             pending.set(false);
         });
     });
+    resume_after_lookup(lookup_pending, save_after_lookup, save);
     Effect::new(move |_| {
         if editing.get()
             && let Some(form) = form_ref.get()
@@ -439,47 +639,23 @@ pub(super) fn SongTitleEditor(
         pending.into(),
     );
 
-    let edit_test_id = if compact {
-        "wishlist-medley-song-edit"
-    } else {
-        "wishlist-detail-edit"
-    };
-    let form_test_id = if compact {
-        "wishlist-medley-song-edit-form"
-    } else {
-        "wishlist-song-edit-form"
-    };
-    let artist_test_id = if compact {
-        "wishlist-medley-song-artist"
-    } else {
-        "wishlist-detail-artist"
-    };
-
     view! {
         <Show
             when=move || editing.get()
             fallback=move || view! {
-                <div class=if compact {
-                    "wishlist-medley-song-title"
-                } else {
-                    "wishlist-issue-title-row"
-                }>
-                    <div class=if compact { "wishlist-medley-song-title-text" } else { "wishlist-issue-title" }>
-                        {if compact {
-                            view! { <h3>{move || item.get().title}</h3> }.into_any()
-                        } else {
-                            view! { <h1>{move || item.get().title}</h1> }.into_any()
-                        }}
-                        <span class:wishlist-medley-song-title-meta=compact>
+                <div class="wishlist-medley-song-title">
+                    <div class="wishlist-medley-song-title-text">
+                        <h3>{move || item.get().title}</h3>
+                        <span class="wishlist-medley-song-title-meta">
                             <Show when=move || item.get().artist.is_some()>
-                                <span class:wishlist-artist=compact data-testid=artist_test_id>
+                                <span class="wishlist-artist" data-testid="wishlist-medley-song-artist">
                                     {move || item.get().artist}
                                 </span>
                             </Show>
-                            <Show when=move || compact && can_edit>
+                            <Show when=move || can_edit>
                                 <EditIconButton
                                     label=Signal::derive(move || tr!("wishlist-edit-song-details"))
-                                    test_id=edit_test_id
+                                    test_id="wishlist-medley-song-edit"
                                     on_click=Callback::new(move |_| {
                                         reset();
                                         editing.set(true);
@@ -488,33 +664,22 @@ pub(super) fn SongTitleEditor(
                             </Show>
                         </span>
                     </div>
-                    <Show when=move || !compact && can_edit>
-                        <EditIconButton
-                            label=Signal::derive(move || tr!("wishlist-edit-song-details"))
-                            test_id=edit_test_id
-                            on_click=Callback::new(move |_| {
-                                reset();
-                                editing.set(true);
-                            })
-                        />
-                    </Show>
                 </div>
             }
         >
             <form
-                class="wishlist-title-edit"
-                class:wishlist-medley-song-title-edit=compact
-                data-testid=form_test_id
+                class="wishlist-title-edit wishlist-medley-song-title-edit"
+                data-testid="wishlist-medley-song-edit-form"
                 node_ref=form_ref
                 on:submit=move |event| {
                     event.prevent_default();
                     save.run(());
                 }
                 on:focusout=move |event| {
-                    if !pending.get() && !lookup_pending.get() && focus_left_editor(&event) {
+                    if !pending.get() && focus_left_editor(&event) {
                         set_timeout(
                             move || {
-                                if !pending.get_untracked() && !lookup_pending.get_untracked() {
+                                if !pending.get_untracked() {
                                     save.run(());
                                 }
                             },
@@ -526,7 +691,7 @@ pub(super) fn SongTitleEditor(
                     if event.key() == "Escape" && !pending.get() {
                         event.prevent_default();
                         reset();
-                    } else if event.key() == "Enter" && !pending.get() && !lookup_pending.get() {
+                    } else if event.key() == "Enter" && !pending.get() {
                         event.prevent_default();
                         save.run(());
                     }
@@ -536,34 +701,42 @@ pub(super) fn SongTitleEditor(
                     kind=SuggestKind::Title
                     title
                     artist
+                    tempo
+                    musical_key
+                    pending=lookup_pending
+                    error
                     disabled=pending.into()
                     test_id="add-song-name".to_string()
-                    with_label=compact
+                    with_label=true
                     required=true
+                    keep_details=true
                 />
                 <SuggestField
                     kind=SuggestKind::Artist
                     title
                     artist
+                    tempo
+                    musical_key
+                    pending=lookup_pending
+                    error
                     disabled=pending.into()
                     test_id="wishlist-artist".to_string()
-                    with_label=compact
+                    with_label=true
+                    keep_details=true
                 />
-                <Show when=move || compact>
-                    <div class="wishlist-song-information-add">
-                        <SongDetailFields
-                            title
-                            artist
-                            link
-                            tempo
-                            musical_key
-                            disabled=pending.into()
-                            pending=lookup_pending
-                            error
-                            lookup_test_id="wishlist-song-lookup-features"
-                        />
-                    </div>
-                </Show>
+                <div class="wishlist-song-information-add">
+                    <SongDetailFields
+                        title
+                        artist
+                        link
+                        tempo
+                        musical_key
+                        disabled=pending.into()
+                        pending=lookup_pending
+                        error
+                        lookup_test_id="wishlist-song-lookup-features"
+                    />
+                </div>
                 <Show when=move || error.get().is_some()>
                     <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
                 </Show>

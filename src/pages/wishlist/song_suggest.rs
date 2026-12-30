@@ -116,6 +116,30 @@ impl SuggestJob {
     }
 }
 
+fn clear_lookup_fields(tempo: Option<RwSignal<String>>, musical_key: Option<RwSignal<String>>) {
+    if let Some(tempo) = tempo {
+        tempo.set(String::new());
+    }
+    if let Some(musical_key) = musical_key {
+        musical_key.set(String::new());
+    }
+}
+
+fn matching_track_id(found: &[Suggestion], title: &str, artist: &str) -> Option<String> {
+    found.iter().find_map(|item| match item {
+        Suggestion::Track {
+            id,
+            title: found_title,
+            artist: found_artist,
+        } if found_title.trim().eq_ignore_ascii_case(title.trim())
+            && found_artist.trim().eq_ignore_ascii_case(artist.trim()) =>
+        {
+            Some(id.clone())
+        }
+        _ => None,
+    })
+}
+
 fn fill_tempo_and_key(
     title: RwSignal<String>,
     artist: RwSignal<String>,
@@ -131,11 +155,11 @@ fn fill_tempo_and_key(
     if pending.is_some_and(|pending| pending.get_untracked()) {
         return;
     }
-    let expected_title = title.get_untracked();
-    let expected_artist = artist.get_untracked();
     if !tempo.get_untracked().trim().is_empty() && !musical_key.get_untracked().trim().is_empty() {
         return;
     }
+    let expected_title = title.get_untracked();
+    let expected_artist = artist.get_untracked();
     if let Some(error) = error {
         error.set(None);
     }
@@ -152,21 +176,10 @@ fn fill_tempo_and_key(
         if tempo.try_get_untracked().is_none() || musical_key.try_get_untracked().is_none() {
             return;
         }
-        let same_query = current_title == expected_title && current_artist == expected_artist;
-        if same_query {
-            match result {
-                Ok(result) => apply_lookup_to_fields(tempo, musical_key, &result),
-                Err(message) => {
-                    if let Some(error) = error {
-                        let _ = error.try_set(Some(lookup_error_text(&message)));
-                    }
-                }
+        if current_title != expected_title || current_artist != expected_artist {
+            if let Some(pending) = pending {
+                let _ = pending.try_set(false);
             }
-        }
-        if let Some(pending) = pending {
-            let _ = pending.try_set(false);
-        }
-        if !same_query {
             lookup_missing_features(
                 title,
                 artist,
@@ -175,6 +188,18 @@ fn fill_tempo_and_key(
                 pending,
                 error,
             );
+            return;
+        }
+        match result {
+            Ok(result) => apply_lookup_to_fields(tempo, musical_key, &result),
+            Err(message) => {
+                if let Some(error) = error {
+                    let _ = error.try_set(Some(lookup_error_text(&message)));
+                }
+            }
+        }
+        if let Some(pending) = pending {
+            let _ = pending.try_set(false);
         }
     });
 }
@@ -202,7 +227,7 @@ fn lookup_missing_features(
         musical_key,
         pending,
         error,
-        wishlist_lookup_song_features(title.get_untracked(), artist.get_untracked()),
+        wishlist_lookup_song_features(title_value, artist_value),
     );
 }
 
@@ -220,6 +245,7 @@ pub(crate) fn SuggestField(
     #[prop(optional)] with_label: bool,
     #[prop(optional)] with_placeholders: bool,
     #[prop(optional)] required: bool,
+    #[prop(optional)] keep_details: bool,
 ) -> impl IntoView {
     let title_field = kind == SuggestKind::Title;
     let value = if title_field { title } else { artist };
@@ -241,35 +267,18 @@ pub(crate) fn SuggestField(
                 let has_items = !found.is_empty();
                 if title_field
                     && lookup_query_ready(&title.get_untracked(), &artist.get_untracked())
+                    && let Some(id) =
+                        matching_track_id(&found, &title.get_untracked(), &artist.get_untracked())
                 {
-                    let current_title = title.get_untracked();
-                    let current_artist = artist.get_untracked();
-                    if let Some(Suggestion::Track { id, .. }) = found.iter().find(|item| match item
-                    {
-                        Suggestion::Track {
-                            title: found_title,
-                            artist: found_artist,
-                            ..
-                        } => {
-                            found_title
-                                .trim()
-                                .eq_ignore_ascii_case(current_title.trim())
-                                && found_artist
-                                    .trim()
-                                    .eq_ignore_ascii_case(current_artist.trim())
-                        }
-                        Suggestion::Artist(_) => false,
-                    }) {
-                        fill_tempo_and_key(
-                            title,
-                            artist,
-                            tempo,
-                            musical_key,
-                            pending,
-                            None,
-                            wishlist_lookup_track_features(id.clone()),
-                        );
-                    }
+                    fill_tempo_and_key(
+                        title,
+                        artist,
+                        tempo,
+                        musical_key,
+                        pending,
+                        error,
+                        wishlist_lookup_track_features(id),
+                    );
                 }
                 suggestions.set(found);
                 open.set(has_items && focused.get_untracked());
@@ -305,6 +314,45 @@ pub(crate) fn SuggestField(
         job.cancel();
     };
 
+    let choose = move |item: Suggestion| {
+        match item {
+            Suggestion::Track {
+                id,
+                title: next_title,
+                artist: next_artist,
+            } => {
+                title.set(next_title);
+                artist.set(next_artist);
+                clear_lookup_fields(tempo, musical_key);
+                fill_tempo_and_key(
+                    title,
+                    artist,
+                    tempo,
+                    musical_key,
+                    pending,
+                    error,
+                    wishlist_lookup_track_features(id),
+                );
+            }
+            Suggestion::Artist(name) => {
+                artist.set(name.clone());
+                clear_lookup_fields(tempo, musical_key);
+                if lookup_query_ready(&title.get_untracked(), &name) {
+                    fill_tempo_and_key(
+                        title,
+                        artist,
+                        tempo,
+                        musical_key,
+                        pending,
+                        error,
+                        wishlist_lookup_song_features(title.get_untracked(), name),
+                    );
+                }
+            }
+        }
+        hide();
+    };
+
     let label = move || {
         if title_field {
             tr!("wishlist-song-label").to_string()
@@ -321,6 +369,16 @@ pub(crate) fn SuggestField(
             tr!("wishlist-artist-placeholder").to_string()
         }
     };
+    let list_test_id = if title_field {
+        "wishlist-title-suggestions"
+    } else {
+        "wishlist-artist-suggestions"
+    };
+    let option_test_id = if title_field {
+        "wishlist-title-suggestion"
+    } else {
+        "wishlist-artist-suggestion"
+    };
 
     view! {
         <div class=if with_label { "field wishlist-suggest-field" } else { "wishlist-suggest-field" }>
@@ -328,63 +386,54 @@ pub(crate) fn SuggestField(
                 <span class="field-label">{label}</span>
             </Show>
             <div class="wishlist-suggest-control">
-            <input
-                class="input"
-                data-testid=test_id
-                type="text"
-                maxlength="120"
-                autocomplete="off"
-                aria-label=label
-                aria-autocomplete="list"
-                aria-busy=move || searching.get().to_string()
-                placeholder=placeholder
-                required=required
-                prop:value=move || value.get()
-                on:input=move |event| {
-                    value.set(event_target_value(&event));
-                    suggestions.set(Vec::new());
-                    open.set(false);
-                    searching.set(suggest_query_ready(&value.get_untracked()));
-                    if let Some(tempo) = tempo {
-                        tempo.set(String::new());
+                <input
+                    class="input"
+                    data-testid=test_id
+                    type="text"
+                    maxlength="120"
+                    autocomplete="off"
+                    aria-label=label
+                    aria-autocomplete="list"
+                    aria-busy=move || searching.get().to_string()
+                    placeholder=placeholder
+                    required=required
+                    prop:value=move || value.get()
+                    on:input=move |event| {
+                        value.set(event_target_value(&event));
+                        suggestions.set(Vec::new());
+                        open.set(false);
+                        searching.set(suggest_query_ready(&value.get_untracked()));
+                        if !keep_details {
+                            clear_lookup_fields(tempo, musical_key);
+                        }
+                        if let Some(error) = error {
+                            error.set(None);
+                        }
+                        job.schedule(refresh);
                     }
-                    if let Some(musical_key) = musical_key {
-                        musical_key.set(String::new());
+                    on:focus=move |_| {
+                        focused.set(true);
+                        if !suggestions.get().is_empty() {
+                            open.set(true);
+                        }
                     }
-                    if let Some(error) = error {
-                        error.set(None);
+                    on:blur=move |_| {
+                        focused.set(false);
+                        open.set(false);
+                        searching.set(false);
+                        job.cancel();
+                        lookup_missing_features(title, artist, tempo, musical_key, pending, error);
                     }
-                    job.schedule(refresh);
-                }
-                on:focus=move |_| {
-                    focused.set(true);
-                    if !suggestions.get().is_empty() {
-                        open.set(true);
-                    }
-                }
-                on:blur=move |_| {
-                    focused.set(false);
-                    open.set(false);
-                    searching.set(false);
-                    job.cancel();
-                    lookup_missing_features(title, artist, tempo, musical_key, pending, None);
-                }
-                disabled=move || disabled.get()
-            />
-            <Show when=move || searching.get() && !open.get()>
-                <span class="wishlist-suggest-spinner" aria-hidden="true"></span>
-            </Show>
+                    disabled=move || disabled.get()
+                />
+                <Show when=move || searching.get() && !open.get()>
+                    <span class="wishlist-suggest-spinner" aria-hidden="true"></span>
+                </Show>
             </div>
-            <Show when=move || (searching.get() && !open.get()) || (open.get() && !suggestions.get().is_empty())>
-                <div
-                    class="wishlist-suggest-list"
-                    role="listbox"
-                    data-testid=if title_field {
-                        "wishlist-title-suggestions"
-                    } else {
-                        "wishlist-artist-suggestions"
-                    }
-                >
+            <Show when=move || {
+                (searching.get() && !open.get()) || (open.get() && !suggestions.get().is_empty())
+            }>
+                <div class="wishlist-suggest-list" role="listbox" data-testid=list_test_id>
                     <Show when=move || searching.get() && !open.get()>
                         <p
                             class="muted wishlist-suggest-pending"
@@ -407,67 +456,10 @@ pub(crate) fn SuggestField(
                                     class="wishlist-suggest-option"
                                     type="button"
                                     role="option"
-                                    data-testid=if title_field {
-                                        "wishlist-title-suggestion"
-                                    } else {
-                                        "wishlist-artist-suggestion"
-                                    }
+                                    data-testid=option_test_id
                                     disabled=move || disabled.get()
                                     on:mousedown=move |event| event.prevent_default()
-                                    on:click=move |_| {
-                                        match selected.clone() {
-                                            Suggestion::Track { id, title: next_title, artist: next_artist } => {
-                                                title.set(next_title);
-                                                artist.set(next_artist);
-                                                if let Some(tempo) = tempo {
-                                                    tempo.set(String::new());
-                                                }
-                                                if let Some(musical_key) = musical_key {
-                                                    musical_key.set(String::new());
-                                                }
-                                                fill_tempo_and_key(
-                                                    title,
-                                                    artist,
-                                                    tempo,
-                                                    musical_key,
-                                                    pending,
-                                                    error,
-                                                    wishlist_lookup_track_features(id),
-                                                );
-                                            }
-                                            Suggestion::Artist(name) => {
-                                                artist.set(name.clone());
-                                                if lookup_query_ready(&title.get_untracked(), &name) {
-                                                    if let Some(tempo) = tempo {
-                                                        tempo.set(String::new());
-                                                    }
-                                                    if let Some(musical_key) = musical_key {
-                                                        musical_key.set(String::new());
-                                                    }
-                                                    fill_tempo_and_key(
-                                                        title,
-                                                        artist,
-                                                        tempo,
-                                                        musical_key,
-                                                        pending,
-                                                        error,
-                                                        wishlist_lookup_song_features(
-                                                            title.get_untracked(),
-                                                            name,
-                                                        ),
-                                                    );
-                                                } else {
-                                                    if let Some(tempo) = tempo {
-                                                        tempo.set(String::new());
-                                                    }
-                                                    if let Some(musical_key) = musical_key {
-                                                        musical_key.set(String::new());
-                                                    }
-                                                }
-                                            }
-                                        }
-                                        hide();
-                                    }
+                                    on:click=move |_| choose(selected.clone())
                                 >
                                     {match item {
                                         Suggestion::Track { title, artist, .. } => view! {

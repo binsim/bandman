@@ -9,7 +9,10 @@ const LOOKUP_FAILED: &str = "lookup_failed";
 const SUGGEST_CANCELLED: &str = "suggest_cancelled";
 const SEARCH_SIZE: &str = "10";
 const TITLE_SEARCH_SIZE: &str = "20";
+const SUGGEST_SEARCH_SIZE: &str = "8";
+const SUGGEST_FALLBACK_SIZE: &str = "12";
 const SUGGEST_LIMIT: usize = 6;
+const CACHE_TTL: Duration = Duration::from_secs(45);
 
 #[derive(Clone, Deserialize)]
 pub(super) struct ReccoTrack {
@@ -177,11 +180,12 @@ fn artist_cache() -> &'static SearchCache<ReccoArtist> {
 fn cached_search<T: Clone>(cache: &SearchCache<T>, key: &str) -> Option<Vec<T>> {
     let cache = cache.lock().ok()?;
     let (stored_at, values) = cache.get(key)?;
-    (stored_at.elapsed() < Duration::from_secs(45)).then(|| values.clone())
+    (stored_at.elapsed() < CACHE_TTL).then(|| values.clone())
 }
 
 fn store_search<T: Clone>(cache: &SearchCache<T>, key: String, values: &[T]) {
     if let Ok(mut cache) = cache.lock() {
+        cache.retain(|_, (stored_at, _)| stored_at.elapsed() < CACHE_TTL);
         cache.insert(key, (Instant::now(), values.to_vec()));
     }
 }
@@ -262,48 +266,50 @@ async fn find_artist(query: &str) -> Result<Option<ReccoArtist>, String> {
         .cloned())
 }
 
+async fn matched_search(
+    query: &str,
+    artist_filter: Option<&str>,
+    size: &str,
+    title: &str,
+    artist: &str,
+) -> Result<Option<String>, String> {
+    Ok(matched_track(
+        &search_tracks(query, artist_filter, size).await?,
+        title,
+        artist,
+    )
+    .map(|track| track.id))
+}
+
 pub(super) async fn find_matching_track(
     title: &str,
     artist: &str,
 ) -> Result<Option<String>, String> {
-    if let Some(track) = matched_track(
-        &search_tracks(title, Some(artist), SEARCH_SIZE).await?,
-        title,
-        artist,
-    ) {
-        return Ok(Some(track.id));
+    if let Some(id) = matched_search(title, Some(artist), SEARCH_SIZE, title, artist).await? {
+        return Ok(Some(id));
     }
-    if let Some(track) = matched_track(
-        &search_tracks(title, None, TITLE_SEARCH_SIZE).await?,
-        title,
-        artist,
-    ) {
-        return Ok(Some(track.id));
+    if let Some(id) = matched_search(title, None, TITLE_SEARCH_SIZE, title, artist).await? {
+        return Ok(Some(id));
     }
 
     let Some(found_artist) = find_artist(artist).await? else {
         return Ok(None);
     };
     if !found_artist.name.eq_ignore_ascii_case(artist)
-        && let Some(track) = matched_track(
-            &search_tracks(title, Some(&found_artist.name), SEARCH_SIZE).await?,
-            title,
-            artist,
-        )
+        && let Some(id) =
+            matched_search(title, Some(&found_artist.name), SEARCH_SIZE, title, artist).await?
     {
-        return Ok(Some(track.id));
+        return Ok(Some(id));
     }
 
     for word in title_search_words(title) {
         if word.eq_ignore_ascii_case(title) {
             continue;
         }
-        if let Some(track) = matched_track(
-            &search_tracks(&word, Some(&found_artist.name), SEARCH_SIZE).await?,
-            title,
-            artist,
-        ) {
-            return Ok(Some(track.id));
+        if let Some(id) =
+            matched_search(&word, Some(&found_artist.name), SEARCH_SIZE, title, artist).await?
+        {
+            return Ok(Some(id));
         }
     }
 
@@ -312,14 +318,14 @@ pub(super) async fn find_matching_track(
 
 pub(super) async fn suggest_tracks(title: &str, artist: &str) -> Result<Vec<ReccoTrack>, String> {
     let artist_filter = (artist.chars().count() >= 3).then_some(artist);
-    let mut tracks = search_tracks(title, artist_filter, "8").await?;
+    let mut tracks = search_tracks(title, artist_filter, SUGGEST_SEARCH_SIZE).await?;
     if artist_filter.is_some() {
         let matches_query = |track: &ReccoTrack| {
             artist_matches(track, artist) && titles_close(&track.track_title, title)
         };
         tracks.retain(matches_query);
         if tracks.is_empty() {
-            tracks = search_tracks(title, None, "12").await?;
+            tracks = search_tracks(title, None, SUGGEST_FALLBACK_SIZE).await?;
             tracks.retain(matches_query);
         }
         if tracks.is_empty()
@@ -327,7 +333,7 @@ pub(super) async fn suggest_tracks(title: &str, artist: &str) -> Result<Vec<Recc
             && let Some(word) = title.split_whitespace().last()
             && word.chars().count() >= 3
         {
-            tracks = search_tracks(word, Some(&found.name), "8").await?;
+            tracks = search_tracks(word, Some(&found.name), SUGGEST_SEARCH_SIZE).await?;
             tracks.retain(|track| titles_close(&track.track_title, title));
         }
     }
@@ -337,7 +343,7 @@ pub(super) async fn suggest_tracks(title: &str, artist: &str) -> Result<Vec<Recc
 pub(super) async fn suggest_artists(artist: &str, title: &str) -> Result<Vec<String>, String> {
     let mut names = Vec::new();
     if title.chars().count() >= 3 {
-        let tracks = search_tracks(title, Some(artist), "8").await?;
+        let tracks = search_tracks(title, Some(artist), SUGGEST_SEARCH_SIZE).await?;
         for track in tracks {
             for candidate in track.artists {
                 push_artist_name(&mut names, candidate.name, artist);
@@ -475,7 +481,7 @@ fn artist_close(name: &str, query: &str) -> bool {
             || part
                 .split_whitespace()
                 .next()
-                .is_some_and(|token| names_close(token, query))
+                .is_some_and(|token| names_equal(token, query))
     })
 }
 
@@ -581,6 +587,7 @@ mod tests {
         assert!(titles_close("Hey!", "Hey"));
         assert!(artist_close("Sershen&Zaritskaya", "Serhsen"));
         assert!(!artist_close("Gossip", "Serhsen"));
+        assert!(!artist_close("The Beatles", "The Who"));
         let tracks = vec![
             track("cover", "Skater Boi", "Piano Tribute Players"),
             track("original", "Sk8er Boi", "Avril Lavigne"),

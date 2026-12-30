@@ -5,10 +5,10 @@ pub(crate) mod grouping;
 mod listing;
 mod medley;
 mod metadata;
-pub(crate) mod modify_song;
 mod page;
 #[cfg(feature = "ssr")]
 mod reccobeats;
+pub(crate) mod song_fields;
 pub(crate) mod song_lookup;
 pub(crate) mod song_suggest;
 

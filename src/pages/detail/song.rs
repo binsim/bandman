@@ -10,7 +10,7 @@ use crate::models::{Member, MemberRole, SongMetadataOptions, WishlistItem};
 use crate::pages::plan::PlanOnlySongDelete;
 use crate::pages::wishlist::{
     api::{wishlist_create_with_metadata, wishlist_delete},
-    modify_song::SongDetailFields,
+    song_fields::SongDetailFields,
     song_suggest::{SuggestField, SuggestKind, resume_after_lookup},
 };
 use leptos::prelude::*;
@@ -94,16 +94,23 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
             }
             pending.set(true);
             create_error.set(None);
+            let title_value = title.get().trim().to_string();
+            let artist_value = artist.get().trim().to_string();
+            let link_value = link.get().trim().to_string();
+            let tempo_value = tempo.get();
+            let musical_key_value = musical_key.get();
+            let category_id = category.get().map(|category| category.id);
+            let labels = label_ids.get();
             let navigate = navigate.clone();
             leptos::task::spawn_local(async move {
                 match wishlist_create_with_metadata(
-                    title.get().trim().to_string(),
-                    artist.get().trim().to_string(),
-                    link.get().trim().to_string(),
-                    tempo.get(),
-                    musical_key.get(),
-                    category.get().map(|category| category.id),
-                    Some(label_ids.get()),
+                    title_value,
+                    artist_value,
+                    link_value,
+                    tempo_value,
+                    musical_key_value,
+                    category_id,
+                    Some(labels),
                 )
                 .await
                 {

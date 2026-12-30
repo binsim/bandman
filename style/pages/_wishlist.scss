@@ -198,10 +198,6 @@ body:has(.wishlist-detail-page) > main {
   display: grid;
   gap: var(--space-2);
   grid-column: 1 / -1;
-
-  .form-error {
-    margin: 0;
-  }
 }
 
 .wishlist-suggest-field {
@@ -774,22 +770,11 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
   overflow: visible;
 }
 
-.wishlist-category-group .wishlist-item-actions {
-  width: 100%;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  padding-top: 0.1rem;
-}
-
 .wishlist-category-group .wishlist-medley {
   margin: 0;
   padding: var(--space-2);
   background: var(--color-surface-raised);
   box-shadow: 0 1px 2px var(--color-shadow);
-}
-
-.wishlist-medley {
-  min-width: 0;
 }
 
 .wishlist-item-title-link {
@@ -869,6 +854,7 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
 }
 
 .wishlist-medley {
+  min-width: 0;
   margin: 0;
   padding: var(--space-2);
   border: 1px solid var(--color-border);
@@ -1172,11 +1158,6 @@ body > main .wishlist-medley-header {
   margin-top: 0;
 }
 
-.wishlist-medley-detail-song .wishlist-feature-lookup .btn {
-  min-height: 1.75rem;
-  padding: 0.15rem 0.5rem;
-}
-
 .wishlist-medley-detail-song .wishlist-review-list.is-compact,
 .wishlist-medley-detail-song .wishlist-medley-other-reviews,
 .wishlist-medley-detail-song [data-testid="wishlist-medley-other-reviews"] {
@@ -1318,13 +1299,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   padding-inline: 0.55rem;
 }
 
-.wishlist-item-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex: 0 0 auto;
-}
-
 @media (max-width: 640px) {
   .wishlist-medley-song {
     flex-wrap: wrap;
@@ -1453,16 +1427,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
     }
   }
 
-  .wishlist-category-group .wishlist-item-actions {
-    width: 100%;
-    flex-direction: row;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    align-items: center;
-    padding-top: var(--space-1);
-    border-top: 1px solid var(--color-border);
-  }
-
   .wishlist-song-summary {
     max-width: none;
 
@@ -1478,11 +1442,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
         margin-right: 0;
       }
     }
-  }
-
-  .wishlist-item-actions {
-    flex-direction: column;
-    align-items: end;
   }
 }
 

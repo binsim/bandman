@@ -3,6 +3,16 @@ use crate::models::wishlist_musical_keys;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
+pub(crate) fn musical_key_options() -> impl IntoView {
+    wishlist_musical_keys()
+        .iter()
+        .map(|key| {
+            let value = key.clone();
+            view! { <option value=value.clone()>{value.clone()}</option> }
+        })
+        .collect_view()
+}
+
 #[component]
 pub(crate) fn SongDetailFields(
     #[prop(into)] title: Signal<String>,
@@ -15,12 +25,7 @@ pub(crate) fn SongDetailFields(
     error: RwSignal<Option<String>>,
     #[prop(default = "wishlist-lookup-features")] lookup_test_id: &'static str,
 ) -> impl IntoView {
-    let key_options = wishlist_musical_keys()
-        .map(|key| {
-            let value = key.clone();
-            view! { <option value=value>{key}</option> }
-        })
-        .collect_view();
+    let key_options = musical_key_options();
     let locked = Signal::derive(move || disabled.get() || pending.get());
 
     view! {
