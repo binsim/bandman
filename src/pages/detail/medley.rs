@@ -511,6 +511,7 @@ fn MedleySongEntry(
     view! {
         <li
             class="wishlist-medley-detail-song"
+            class:is-song-editing=move || title_editing.get()
             data-song-name=move || song.get().title
         >
             <div class="wishlist-medley-detail-song-heading">

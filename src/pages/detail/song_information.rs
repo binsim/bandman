@@ -338,6 +338,7 @@ pub(super) fn SongTitleEditor(
     );
     let musical_key = RwSignal::new(item.get_untracked().musical_key.clone().unwrap_or_default());
     let error = RwSignal::new(Option::<String>::None);
+    let lookup_pending = RwSignal::new(false);
     let form_ref = NodeRef::<leptos::html::Form>::new();
 
     let reset = move || {
@@ -502,10 +503,10 @@ pub(super) fn SongTitleEditor(
                     save.run(());
                 }
                 on:focusout=move |event| {
-                    if !pending.get() && focus_left_editor(&event) {
+                    if !pending.get() && !lookup_pending.get() && focus_left_editor(&event) {
                         set_timeout(
                             move || {
-                                if !pending.get_untracked() {
+                                if !pending.get_untracked() && !lookup_pending.get_untracked() {
                                     save.run(());
                                 }
                             },
@@ -529,6 +530,7 @@ pub(super) fn SongTitleEditor(
                     artist
                     disabled=pending.into()
                     test_id="add-song-name".to_string()
+                    with_label=compact
                     required=true
                 />
                 <SuggestField
@@ -537,6 +539,7 @@ pub(super) fn SongTitleEditor(
                     artist
                     disabled=pending.into()
                     test_id="wishlist-artist".to_string()
+                    with_label=compact
                 />
                 <Show when=move || compact>
                     <div class="wishlist-song-information-add">
@@ -561,7 +564,7 @@ pub(super) fn SongTitleEditor(
                             tempo
                             musical_key
                             disabled=pending.into()
-                            pending
+                            pending=lookup_pending
                             error
                             test_id="wishlist-song-lookup-features"
                         />

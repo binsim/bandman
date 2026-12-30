@@ -283,6 +283,26 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText(
       "C major",
     );
+    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    await expect(songEditForm).toBeVisible();
+    await songEditForm.getByTestId("wishlist-song-lookup-features").click();
+    await expect(songEditForm).toBeVisible();
+    await songEditForm.getByTestId("wishlist-tempo").press("Escape");
+    await expect(songEditForm).toBeHidden();
+    await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
+      /110.*BPM/,
+    );
+    await expect(songInfo.getByTestId("wishlist-feedback-popup")).toBeVisible();
+    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    await expect(songEditForm).toBeVisible();
+    await songEditForm.getByTestId("add-song-name").press("Escape");
+    await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
+      /110.*BPM/,
+    );
+    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText(
+      "C major",
+    );
+    await expect(songInfo.getByTestId("wishlist-feedback-popup")).toBeVisible();
 
     const originalSongTitle = medleySongs[0].title;
     const renamedSongTitle = `${originalSongTitle} renamed`;
