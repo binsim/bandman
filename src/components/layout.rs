@@ -25,9 +25,7 @@ pub fn PopupModal(
 }
 
 #[component]
-pub fn Brand(
-    #[prop(optional)] on_click: Option<Callback<ev::MouseEvent>>,
-) -> impl IntoView {
+pub fn Brand(#[prop(optional)] on_click: Option<Callback<ev::MouseEvent>>) -> impl IntoView {
     view! {
         <div
             class="brand"
