@@ -43,13 +43,7 @@ pub fn PlanPage() -> impl IntoView {
                         }.into_any(),
                         None => ().into_any(),
                     },
-                    None => view! {
-                        <section>
-                            <h1>{tr!("nav-plan")}</h1>
-                            <p>{tr!("plan-sign-in")}</p>
-                            <a class="btn btn-primary" href=move || crate::auth::login_href("/plan")>{move || tr!("nav-login")}</a>
-                        </section>
-                    }.into_any(),
+                    None => ().into_any(),
                 }}
             </Suspense>
         </div>

@@ -1,6 +1,7 @@
 //! One-time setup link: the member chooses a password and is signed in.
 
 use crate::auth::{password_length_ok, set_password_with_setup_link, setup_link_member};
+use crate::components::layout::Brand;
 use crate::components::password_strength::PasswordStrengthMeter;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -41,23 +42,25 @@ pub fn SetupPage() -> impl IntoView {
 
     view! {
         <Meta name="referrer" content="no-referrer"/>
-        <section class="login-page">
-            <div class="login-card">
-                <p class="eyebrow">{move || tr!("login-eyebrow")}</p>
-                <h1 class="login-title" data-testid="setup-title">{move || tr!("setup-title")}</h1>
-                <Suspense fallback=move || view! { <p class="muted">{move || tr!("setup-loading")}</p> }>
-                    {move || match member_name.get() {
-                        Some(Ok(name)) => view! {
-                            <SetupForm name token error pending />
-                        }.into_any(),
-                        Some(Err(_)) => view! {
-                            <p class="form-error" data-testid="setup-error" role="alert">{move || tr!("setup-invalid")}</p>
-                        }.into_any(),
-                        None => view! { <p class="muted">{move || tr!("setup-loading")}</p> }.into_any(),
-                    }}
-                </Suspense>
-            </div>
-        </section>
+        <main>
+            <section class="login-page">
+                <div class="login-card">
+                    <Brand/>
+                    <h1 class="login-title" data-testid="setup-title">{move || tr!("setup-title")}</h1>
+                    <Suspense fallback=move || view! { <p class="muted">{move || tr!("setup-loading")}</p> }>
+                        {move || match member_name.get() {
+                            Some(Ok(name)) => view! {
+                                <SetupForm name token error pending />
+                            }.into_any(),
+                            Some(Err(_)) => view! {
+                                <p class="form-error" data-testid="setup-error" role="alert">{move || tr!("setup-invalid")}</p>
+                            }.into_any(),
+                            None => view! { <p class="muted">{move || tr!("setup-loading")}</p> }.into_any(),
+                        }}
+                    </Suspense>
+                </div>
+            </section>
+        </main>
     }
 }
 
@@ -73,7 +76,6 @@ fn SetupForm(
     let password_input = NodeRef::<leptos::html::Input>::new();
     let confirm_input = NodeRef::<leptos::html::Input>::new();
     let navigate = use_navigate();
-    let auth_revision = expect_context::<RwSignal<u64>>();
     let on_submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
         let password_value = password_input
@@ -101,7 +103,6 @@ fn SetupForm(
         leptos::task::spawn_local(async move {
             match set_password_with_setup_link(token_value, password_value).await {
                 Ok(_) => {
-                    auth_revision.update(|revision| *revision += 1);
                     navigate("/", Default::default());
                 }
                 Err(error_value) => {

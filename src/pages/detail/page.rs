@@ -72,15 +72,7 @@ pub fn DetailPage() -> impl IntoView {
                         }.into_any(),
                         (_, None) => ().into_any(),
                     },
-                    None => view! {
-                        <p>{move || tr!("wishlist-sign-in")}</p>
-                        <a class="btn btn-primary" href=move || {
-                            crate::auth::login_href_with_search(
-                                &location.pathname.get(),
-                                &location.search.get(),
-                            )
-                        }>{move || tr!("nav-login")}</a>
-                    }.into_any(),
+                    None => ().into_any(),
                 }}
             </Suspense>
         </div>

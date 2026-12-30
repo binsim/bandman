@@ -85,13 +85,13 @@ pub fn AdminPage() -> impl IntoView {
                     }}
                     </div>
                 }.into_any(),
-                _ => view! {
+                Some(_) => view! {
                     <section>
                         <h1>{tr!("admin-title")}</h1>
                         <p class="form-error" data-testid="admin-access-denied">{tr!("admin-access-denied-title")}</p>
-                        <a class="btn btn-primary" href=move || crate::auth::login_href("/admin")>{move || tr!("nav-login")}</a>
                     </section>
-                }.into_any()
+                }.into_any(),
+                None => ().into_any()
             }}
         </Suspense>
     }

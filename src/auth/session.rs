@@ -180,7 +180,7 @@ pub async fn require_member() -> Result<crate::models::Member, leptos::prelude::
     let cookies: CookieJar = extract().await?;
     member_from_session(&pool, &cookies)
         .await?
-        .ok_or_else(|| ServerFnError::new("Sign in required"))
+        .ok_or_else(crate::auth::unauthenticated_error)
 }
 
 #[cfg(test)]

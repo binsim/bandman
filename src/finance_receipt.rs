@@ -107,7 +107,9 @@ async fn require_finance_member(
     match session::member_from_session(&state.pool, jar).await {
         Ok(Some(member)) if member.role.can_access_finance() => Ok(member),
         Ok(Some(_)) => Err(StatusCode::FORBIDDEN),
-        Ok(None) => Err(StatusCode::UNAUTHORIZED),
+        Ok(None) => {
+            Err(StatusCode::from_u16(crate::auth::UNAUTHENTICATED_STATUS).expect("valid status"))
+        }
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }

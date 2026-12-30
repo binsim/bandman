@@ -20,10 +20,12 @@ test.describe("No user logged in", { tag: "@mobile" }, () => {
   });
 
   test("Titlebar shows correct information", async ({ page }) => {
+    await expect(page).toHaveURL(/\/login\?next=\//);
+    await expect(page.getByTestId("login-form")).toBeVisible();
     await expect(page.getByTestId(USER_ICON)).toBeHidden();
-    await expect(page.getByTestId(LOGIN_BUTTON)).toBeVisible();
+    await expect(page.getByTestId(LOGIN_BUTTON)).toBeHidden();
     await expect(page.getByTestId("brand-name")).toHaveText("Bandman");
-    await expect(page.getByTestId(TOPBAR_NAVIGATION_CONTAINER)).toBeHidden();
+    await expect(page.getByTestId("topbar")).toHaveCount(0);
   });
 });
 
