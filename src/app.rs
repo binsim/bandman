@@ -100,7 +100,9 @@ pub fn App() -> impl IntoView {
                             <Route path=StaticSegment("") view=ProgramPage/>
                             <Route path=(StaticSegment("account"), StaticSegment("password")) view=ChangePasswordPage/>
                             <Route path=StaticSegment("wishlist") view=WishlistPage/>
+                            <Route path=(StaticSegment("song"), StaticSegment("new")) view=DetailPage/>
                             <Route path=(StaticSegment("song"), ParamSegment("id")) view=DetailPage/>
+                            <Route path=(StaticSegment("medley"), StaticSegment("new")) view=DetailPage/>
                             <Route path=(StaticSegment("medley"), ParamSegment("id")) view=DetailPage/>
                             <Route path=StaticSegment("plan") view=PlanPage/>
                             <Route path=StaticSegment("finance") view=FinancePage/>

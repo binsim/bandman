@@ -32,9 +32,11 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
 
     await openSongDetails(page, source);
     await page.getByTestId("wishlist-create-medley-from-song").click();
+    await expect(page.getByTestId("wishlist-medley-create")).toBeVisible();
     const medleyName = `Details medley ${role} ${testRunId}`;
     await page.getByTestId("medley-name-input").fill(medleyName);
-    await page.getByTestId(`wishlist-song-picker-${added.id}`).check();
+    await page.getByTestId("wishlist-song-search").fill(addedTitle);
+    await page.getByTestId(`wishlist-song-picker-${added.id}`).click();
     await page.getByTestId("save-medley").click();
 
     const medley = page.getByTestId("wishlist-medley-detail");
@@ -208,7 +210,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
       medleySongs.push(
         await tools.createSong(page.request, {
           title: `Medley edit candidate ${role} ${testRunId} ${Date.now()} ${index}`,
-          artist: "",
+          artist: "Band",
           link: "",
           tempo: "",
           musical_key: "",
@@ -218,19 +220,17 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await gotoHydrated(page, "/wishlist");
     await page.getByTestId("filter-all-songs").click();
     await page.getByTestId("wishlist-create-medley").click();
+    await expect(page.getByTestId("wishlist-medley-create")).toBeVisible();
     const createMedleyForm = page.getByTestId("wishlist-medley-create-form");
-    await createMedleyForm
-      .getByTestId("medley-name-input")
-      .fill(editMedleyName);
+    await page.getByTestId("medley-name-input").fill(editMedleyName);
     for (const song of medleySongs) {
+      await page.getByTestId("wishlist-song-search").fill(song.title);
       await createMedleyForm
         .getByTestId(`wishlist-song-picker-${song.id}`)
-        .check();
+        .click();
     }
     await createMedleyForm.getByTestId("save-medley").click();
 
-    const boardMedley = page.locator(`[data-medley-name="${editMedleyName}"]`);
-    await boardMedley.getByTestId("wishlist-open-medley-details").click();
     const medleyLine = page.getByTestId("wishlist-medley-detail");
     await expect(medleyLine).toBeVisible();
     const medleyEditButton = page.getByTestId("medley-edit-button");
@@ -264,21 +264,49 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     const songInfo = medleyLine.locator(
       `[data-song-name="${medleySongs[0].title}"]`,
     );
-    await songInfo.getByTestId("wishlist-song-information-add").click();
-    await songInfo.getByTestId("wishlist-tempo").fill("110");
-    await songInfo.getByTestId("wishlist-key").selectOption("C major");
-    await songInfo.getByTestId("wishlist-tempo").press("Enter");
+    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    const songEditForm = songInfo.getByTestId("wishlist-medley-song-edit-form");
+    await expect(
+      songEditForm.getByTestId("wishlist-song-lookup-features"),
+    ).toBeEnabled();
+    await songEditForm.getByTestId("wishlist-song-lookup-features").click();
+    await expect(songEditForm).toBeVisible();
+    await reloadHydrated(page);
+    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    await expect(songEditForm).toBeVisible();
+    await songEditForm.getByTestId("wishlist-tempo").fill("110");
+    await songEditForm.getByTestId("wishlist-key").selectOption("C major");
+    await songEditForm.getByTestId("wishlist-tempo").press("Enter");
     await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
       /110.*BPM/,
     );
     await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText(
       "C major",
     );
+    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    await expect(songEditForm).toBeVisible();
+    await songEditForm.getByTestId("wishlist-song-lookup-features").click();
+    await expect(songEditForm).toBeVisible();
+    await songEditForm.getByTestId("wishlist-tempo").press("Escape");
+    await expect(songEditForm).toBeHidden();
+    await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
+      /110.*BPM/,
+    );
+    await expect(songInfo.getByTestId("wishlist-feedback-popup")).toBeVisible();
+    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    await expect(songEditForm).toBeVisible();
+    await songEditForm.getByTestId("add-song-name").press("Escape");
+    await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
+      /110.*BPM/,
+    );
+    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText(
+      "C major",
+    );
+    await expect(songInfo.getByTestId("wishlist-feedback-popup")).toBeVisible();
 
     const originalSongTitle = medleySongs[0].title;
     const renamedSongTitle = `${originalSongTitle} renamed`;
     await songInfo.getByTestId("wishlist-medley-song-edit").click();
-    const songEditForm = songInfo.getByTestId("wishlist-medley-song-edit-form");
     await expect(songEditForm).toBeVisible();
     await songEditForm.getByTestId("add-song-name").fill(renamedSongTitle);
     await songEditForm.getByTestId("add-song-name").press("Escape");

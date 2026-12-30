@@ -46,6 +46,7 @@ pub fn listen_dismiss<T>(
 {
     let escape_listener = window_event_listener(leptos::ev::keydown, move |event| {
         if event.key() == "Escape" && open.get() && !disabled.get() {
+            event.stop_immediate_propagation();
             on_escape.run(());
         }
     });

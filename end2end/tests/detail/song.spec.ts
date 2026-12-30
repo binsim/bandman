@@ -156,6 +156,46 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await page.getByTestId("wishlist-confirm-delete").click();
   });
 
+  test("missing tempo and key can be looked up", async ({ page }) => {
+    const lookupSong =
+      role === "Admin"
+        ? {
+            title: "Master of Puppets",
+            artist: "Metallica",
+            key: "E minor",
+          }
+        : role === "Member"
+          ? {
+              title: "Schrei nach Liebe",
+              artist: "Die Ärzte",
+              key: "D minor",
+            }
+          : {
+              title: "Atemlos durch die Nacht",
+              artist: "Helene Fischer",
+              key: "B major",
+            };
+    const song = await tools.createSong(page.request, {
+      title: lookupSong.title,
+      artist: lookupSong.artist,
+    });
+    await gotoHydrated(page, `/song/${song.id}`);
+    await expect(page.getByTestId("wishlist-song-detail")).toBeVisible();
+
+    const songInformation = page.getByTestId("wishlist-song-information-panel");
+    await songInformation.getByTestId("wishlist-song-lookup-features").click();
+    await expect(songInformation.getByTestId("wishlist-song-key")).toHaveText(
+      lookupSong.key,
+      { timeout: 25000 },
+    );
+    await expect(songInformation.getByTestId("wishlist-song-tempo")).toHaveText(
+      /BPM/,
+    );
+
+    await page.getByTestId("wishlist-delete").click();
+    await page.getByTestId("wishlist-confirm-delete").click();
+  });
+
   test("missing song information can be added", async ({ page }) => {
     const dummyTitle = `Detail info ${role} ${testRunId}`;
     await tools.openCreatedSongDetail(page, dummyTitle);

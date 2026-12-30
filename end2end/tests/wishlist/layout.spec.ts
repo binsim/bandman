@@ -11,7 +11,7 @@ import {
 import {
   expectInCategory,
   getSongRow,
-  openAddSongDialog,
+  openAddSongPage,
   visibleColumnDropPoint,
 } from "./ui";
 
@@ -20,6 +20,13 @@ test.describe("Wishlist layout", () => {
     test.use({ storageState: MEMBER_FILE });
     const songs: CreatedSong[] = [];
     const createdResponses: Promise<{ id?: string }>[] = [];
+    let fixtures: WishlistFixtures | undefined;
+
+    test.beforeAll(async ({ browser }) => {
+      fixtures = await createWishlistFixtures(browser, "layout", "Member", {
+        heavyCross: false,
+      });
+    });
 
     test.beforeEach(async ({ page }) => {
       watchCreatedSongs(page, createdResponses);
@@ -27,66 +34,48 @@ test.describe("Wishlist layout", () => {
     });
 
     test.afterAll(async ({ browser }) => {
-      await deleteWishlistFixtures(browser, undefined, songs, createdResponses);
+      await deleteWishlistFixtures(browser, fixtures, songs, createdResponses);
     });
 
     test("add dialogs are responsive and the medley picker is searchable", async ({
       page,
     }) => {
       await page.setViewportSize({ width: 390, height: 844 });
-      await openAddSongDialog(page);
-      const songDialog = page.getByTestId("wishlist-add-song-dialog-panel");
-      await expect(songDialog).toBeVisible();
-      const songBounds = await songDialog.boundingBox();
+      await openAddSongPage(page);
+      const createPage = page.getByTestId("wishlist-song-create");
+      await expect(createPage).toBeVisible();
+      const songBounds = await createPage.boundingBox();
       expect(songBounds).not.toBeNull();
       expect(songBounds!.x).toBeGreaterThanOrEqual(0);
       expect(songBounds!.x + songBounds!.width).toBeLessThanOrEqual(390);
-      await page.keyboard.press("Escape");
-      await expect(songDialog).toBeHidden();
+      await page.getByTestId("wishlist-detail-back").click();
+      await expect(page).toHaveURL(/\/wishlist$/);
 
       await page.getByTestId("wishlist-create-medley").click();
-      const medleyDialog = page.getByTestId(
-        "wishlist-create-medley-dialog-panel",
-      );
-      await expect(medleyDialog).toBeVisible();
-      const search = medleyDialog.getByTestId("wishlist-song-search");
+      const createMedleyPage = page.getByTestId("wishlist-medley-create");
+      await expect(createMedleyPage).toBeVisible();
+      const medleyBounds = await createMedleyPage.boundingBox();
+      expect(medleyBounds).not.toBeNull();
+      expect(medleyBounds!.x).toBeGreaterThanOrEqual(0);
+      expect(medleyBounds!.x + medleyBounds!.width).toBeLessThanOrEqual(390);
+      const search = createMedleyPage.getByTestId("wishlist-song-search");
       await search.fill(`missing song ${testRunId}`);
-      await expect(medleyDialog.getByRole("status")).toBeVisible();
-      await page.getByTestId("cancel-medley").click();
-      await expect(medleyDialog).toBeHidden();
+      await expect(createMedleyPage.getByRole("status")).toBeVisible();
+      await page.getByTestId("wishlist-detail-back").click();
+      await expect(page).toHaveURL(/\/wishlist$/);
     });
 
     test("fits the mobile viewport", async ({ page }) => {
       await page.setViewportSize({ width: 390, height: 844 });
-      await openAddSongDialog(page);
-      await page.getByTestId("wishlist-create-metadata-open").click();
-      const popup = page.getByTestId("wishlist-create-metadata-popup");
-      await expect(
-        page.getByTestId("wishlist-create-metadata-dialog"),
-      ).toHaveAttribute("aria-modal", "true");
+      await openAddSongPage(page);
+      const createPage = page.getByTestId("wishlist-song-create");
+      await expect(createPage).toBeVisible();
 
-      const bounds = await popup
-        .locator(".wishlist-metadata-dialog")
-        .boundingBox();
+      const bounds = await createPage.boundingBox();
       const viewportWidth = await page.evaluate(() => window.innerWidth);
-      const viewportHeight = await page.evaluate(() => window.innerHeight);
       expect(bounds).not.toBeNull();
       expect(bounds!.x).toBeGreaterThanOrEqual(0);
       expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewportWidth);
-      expect(bounds!.y).toBeGreaterThanOrEqual(0);
-      expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(viewportHeight);
-    });
-
-    test("closes with Escape", async ({ page }) => {
-      await openAddSongDialog(page);
-      await page.getByTestId("wishlist-create-metadata-open").click();
-      await expect(
-        page.getByTestId("wishlist-create-metadata-popup"),
-      ).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(
-        page.getByTestId("wishlist-create-metadata-popup"),
-      ).toBeHidden();
     });
 
     test("song details remain usable on mobile-sized screens", async ({

@@ -527,10 +527,7 @@ test.describe("return after login", () => {
     await expect(page.getByTestId(USER_ICON)).toBeVisible();
     await page.context().clearCookies();
     await page.getByTestId("wishlist-add-song-category-uncategorized").click();
-    const dialog = page.getByTestId("wishlist-add-song-dialog-panel");
-    await dialog.getByTestId("add-song-name").fill(`Expired ${Date.now()}`);
-    await dialog.getByTestId("create-song").click();
-    await expect(page).toHaveURL(/\/login\?next=\/wishlist/);
+    await expect(page).toHaveURL(/\/login\?next=\/song\/new/);
     await expect(page.getByTestId("login-form")).toBeVisible();
     await expect(page.getByText(/unauthenticated/i)).toHaveCount(0);
   });

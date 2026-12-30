@@ -25,8 +25,9 @@ export function getSongRow(page: Page, songTitle: string): Locator {
   return page.locator(`[data-song-name="${songTitle}"]`).locator("xpath=..");
 }
 
-export async function openAddSongDialog(page: Page): Promise<void> {
+export async function openAddSongPage(page: Page): Promise<void> {
   await page.getByTestId("wishlist-add-song-category-uncategorized").click();
+  await expect(page.getByTestId("wishlist-song-create")).toBeVisible();
 }
 
 export async function visibleColumnDropPoint(
