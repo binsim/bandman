@@ -13,6 +13,7 @@ pub(crate) fn SongDetailFields(
     disabled: Signal<bool>,
     pending: RwSignal<bool>,
     error: RwSignal<Option<String>>,
+    #[prop(default = "wishlist-lookup-features")] lookup_test_id: &'static str,
 ) -> impl IntoView {
     let key_options = wishlist_musical_keys()
         .map(|key| {
@@ -30,7 +31,6 @@ pub(crate) fn SongDetailFields(
                 data-testid="wishlist-link"
                 type="url"
                 maxlength="2048"
-                placeholder="https://"
                 prop:value=move || link.get()
                 on:input=move |event| link.set(event_target_value(&event))
                 disabled=move || locked.get()
@@ -44,8 +44,6 @@ pub(crate) fn SongDetailFields(
                 type="number"
                 min="20"
                 max="300"
-                step="1"
-                placeholder="120"
                 prop:value=move || tempo.get()
                 on:input=move |event| tempo.set(event_target_value(&event))
                 disabled=move || locked.get()
@@ -72,7 +70,7 @@ pub(crate) fn SongDetailFields(
             disabled
             pending
             error
-            test_id="wishlist-lookup-features"
+            test_id=lookup_test_id
         />
     }
 }

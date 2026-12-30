@@ -1,4 +1,3 @@
-use super::song_information::CompactSongDetails;
 use crate::components::icons::PlusIcon;
 use crate::models::WishlistItem;
 use crate::pages::{
@@ -10,7 +9,8 @@ use crate::pages::{
     wishlist::{
         api::wishlist_create_with_metadata,
         grouping::sort_wishlist_items,
-        song_suggest::{SuggestField, SuggestKind},
+        modify_song::SongDetailFields,
+        song_suggest::{SuggestField, SuggestKind, resume_after_lookup},
     },
 };
 use leptos::prelude::*;
@@ -270,9 +270,13 @@ fn MedleyNewSongForm(
     let lookup_pending = RwSignal::new(false);
     let busy = Signal::derive(move || pending.get() || lookup_pending.get());
     let error = RwSignal::new(Option::<String>::None);
-    let create = move |event: leptos::ev::SubmitEvent| {
-        event.prevent_default();
-        if pending.get() || lookup_pending.get() || title.get().trim().is_empty() {
+    let create_after_lookup = RwSignal::new(false);
+    let create = Callback::new(move |_: ()| {
+        if pending.get() || title.get().trim().is_empty() {
+            return;
+        }
+        if lookup_pending.get() {
+            create_after_lookup.set(true);
             return;
         }
         pending.set(true);
@@ -299,13 +303,17 @@ fn MedleyNewSongForm(
             }
             pending.set(false);
         });
-    };
+    });
+    resume_after_lookup(lookup_pending, create_after_lookup, create);
 
     view! {
         <form
             class="wishlist-title-edit wishlist-medley-song-title-edit wishlist-medley-new-song"
             data-testid="medley-new-song-form"
-            on:submit=create
+            on:submit=move |event| {
+                event.prevent_default();
+                create.run(());
+            }
         >
             <SuggestField
                 kind=SuggestKind::Title
@@ -315,7 +323,7 @@ fn MedleyNewSongForm(
                 musical_key
                 pending=lookup_pending
                 error
-                disabled=busy
+                disabled=pending.into()
                 test_id="medley-new-song-title".to_string()
                 with_label=true
                 required=true
@@ -328,24 +336,22 @@ fn MedleyNewSongForm(
                 musical_key
                 pending=lookup_pending
                 error
-                disabled=busy
+                disabled=pending.into()
                 test_id="medley-new-song-artist".to_string()
                 with_label=true
             />
-            <CompactSongDetails
-                title
-                artist
-                link
-                tempo
-                musical_key
-                disabled=busy
-                lookup_pending
-                error
-                link_test_id="medley-new-song-link"
-                tempo_test_id="medley-new-song-tempo"
-                key_test_id="medley-new-song-key"
-                lookup_test_id="medley-new-song-lookup-features"
-            />
+            <div class="wishlist-song-information-add">
+                <SongDetailFields
+                    title
+                    artist
+                    link
+                    tempo
+                    musical_key
+                    disabled=busy
+                    pending=lookup_pending
+                    error
+                />
+            </div>
             <Show when=move || error.get().is_some()>
                 <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
@@ -353,7 +359,7 @@ fn MedleyNewSongForm(
                 <button
                     class="btn btn-primary btn-sm"
                     type="submit"
-                    disabled=move || busy.get() || title.get().trim().is_empty()
+                    disabled=move || pending.get() || title.get().trim().is_empty()
                     data-testid="medley-new-song-save"
                     on:mousedown=move |event| event.prevent_default()
                 >

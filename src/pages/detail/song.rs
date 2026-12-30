@@ -11,7 +11,7 @@ use crate::pages::plan::PlanOnlySongDelete;
 use crate::pages::wishlist::{
     api::{wishlist_create_with_metadata, wishlist_delete},
     modify_song::SongDetailFields,
-    song_suggest::{SuggestField, SuggestKind},
+    song_suggest::{SuggestField, SuggestKind, resume_after_lookup},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -35,8 +35,8 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
     let label_ids = RwSignal::new(Vec::<uuid::Uuid>::new());
     let pending = RwSignal::new(false);
     let lookup_pending = RwSignal::new(false);
-    let busy = Signal::derive(move || pending.get() || lookup_pending.get());
     let create_error = RwSignal::new(Option::<String>::None);
+    let create_after_lookup = RwSignal::new(false);
     let title_form_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
         if !title.get().trim().is_empty() {
@@ -81,11 +81,15 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
     let create_song = Callback::new({
         let navigate = navigate.clone();
         move |_: ()| {
-            if pending.get() || lookup_pending.get() || duplicate.get() == Some(true) {
+            if pending.get() || duplicate.get() == Some(true) {
                 return;
             }
             if title.get().trim().is_empty() {
                 create_error.set(Some(tr!("wishlist-title-required").to_string()));
+                return;
+            }
+            if lookup_pending.get() {
+                create_after_lookup.set(true);
                 return;
             }
             pending.set(true);
@@ -112,6 +116,7 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
             });
         }
     });
+    resume_after_lookup(lookup_pending, create_after_lookup, create_song);
     let on_select = Callback::new(move |category_id: String| {
         category.set(find_category(
             &options.get_untracked(),
@@ -136,7 +141,7 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
                         artist
                         tempo
                         musical_key
-                        disabled=busy
+                        disabled=pending.into()
                         pending=lookup_pending
                         error=create_error
                         test_id="add-song-name".to_string()
@@ -149,7 +154,7 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
                         artist
                         tempo
                         musical_key
-                        disabled=busy
+                        disabled=pending.into()
                         pending=lookup_pending
                         error=create_error
                         test_id="wishlist-artist".to_string()
@@ -178,7 +183,7 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
                             class="btn btn-primary"
                             type="button"
                             data-testid="create-song"
-                            disabled=move || busy.get() || duplicate.get() == Some(true)
+                            disabled=move || pending.get() || duplicate.get() == Some(true)
                             on:click=move |_| create_song.run(())
                         >
                             {move || if pending.get() {

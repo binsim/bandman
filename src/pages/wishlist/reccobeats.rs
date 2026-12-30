@@ -47,8 +47,7 @@ tokio::task_local! {
     static SUGGEST_CANCEL: SuggestCancel;
 }
 
-type TrackCache = Mutex<HashMap<String, (Instant, Vec<ReccoTrack>)>>;
-type ArtistCache = Mutex<HashMap<String, (Instant, Vec<ReccoArtist>)>>;
+type SearchCache<T> = Mutex<HashMap<String, (Instant, Vec<T>)>>;
 type SuggestSenders = Mutex<HashMap<Uuid, watch::Sender<u64>>>;
 
 fn http_client() -> &'static reqwest::Client {
@@ -165,20 +164,25 @@ async fn read_json<T: serde::de::DeserializeOwned>(
     })
 }
 
-fn track_cache() -> &'static TrackCache {
-    static CACHE: OnceLock<TrackCache> = OnceLock::new();
+fn track_cache() -> &'static SearchCache<ReccoTrack> {
+    static CACHE: OnceLock<SearchCache<ReccoTrack>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn cached_tracks(key: &str) -> Option<Vec<ReccoTrack>> {
-    let cache = track_cache().lock().ok()?;
-    let (stored_at, tracks) = cache.get(key)?;
-    (stored_at.elapsed() < Duration::from_secs(45)).then(|| tracks.clone())
+fn artist_cache() -> &'static SearchCache<ReccoArtist> {
+    static CACHE: OnceLock<SearchCache<ReccoArtist>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn store_tracks(key: String, tracks: &[ReccoTrack]) {
-    if let Ok(mut cache) = track_cache().lock() {
-        cache.insert(key, (Instant::now(), tracks.to_vec()));
+fn cached_search<T: Clone>(cache: &SearchCache<T>, key: &str) -> Option<Vec<T>> {
+    let cache = cache.lock().ok()?;
+    let (stored_at, values) = cache.get(key)?;
+    (stored_at.elapsed() < Duration::from_secs(45)).then(|| values.clone())
+}
+
+fn store_search<T: Clone>(cache: &SearchCache<T>, key: String, values: &[T]) {
+    if let Ok(mut cache) = cache.lock() {
+        cache.insert(key, (Instant::now(), values.to_vec()));
     }
 }
 
@@ -198,7 +202,7 @@ async fn search_tracks(
     size: &str,
 ) -> Result<Vec<ReccoTrack>, String> {
     let cache_key = format!("search:{title}:{}:{size}", artist.unwrap_or(""));
-    if let Some(tracks) = cached_tracks(&cache_key) {
+    if let Some(tracks) = cached_search(track_cache(), &cache_key) {
         return Ok(tracks);
     }
     let mut request = http_client()
@@ -208,21 +212,13 @@ async fn search_tracks(
         request = request.query(&[("artist", artist)]);
     }
     let tracks = get_content(request).await?;
-    store_tracks(cache_key, &tracks);
+    store_search(track_cache(), cache_key, &tracks);
     Ok(tracks)
 }
 
-fn artist_cache() -> &'static ArtistCache {
-    static CACHE: OnceLock<ArtistCache> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
 async fn search_artists(query: &str) -> Result<Vec<ReccoArtist>, String> {
-    if let Ok(cache) = artist_cache().lock()
-        && let Some((stored_at, artists)) = cache.get(query)
-        && stored_at.elapsed() < Duration::from_secs(45)
-    {
-        return Ok(artists.clone());
+    if let Some(artists) = cached_search(artist_cache(), query) {
+        return Ok(artists);
     }
     let artists = get_content(
         http_client()
@@ -230,9 +226,7 @@ async fn search_artists(query: &str) -> Result<Vec<ReccoArtist>, String> {
             .query(&[("searchText", query), ("size", "8")]),
     )
     .await?;
-    if let Ok(mut cache) = artist_cache().lock() {
-        cache.insert(query.to_string(), (Instant::now(), artists.clone()));
-    }
+    store_search(artist_cache(), query.to_string(), &artists);
     Ok(artists)
 }
 

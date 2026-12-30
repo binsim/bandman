@@ -5,7 +5,7 @@ use super::chrome::{
 use super::feedback::FeedbackControl;
 use super::medley_editor::MedleySongsEditor;
 use super::page::{detail_query, detail_return};
-use super::song_information::{SongInformationPanel, SongTitleEditor};
+use super::song_information::{MedleySongInfo, SongTitleEditor};
 use super::song_picker::MedleySongPicker;
 use crate::pages::wishlist::api::{
     wishlist_create_medley, wishlist_disband_medley, wishlist_rename_medley,
@@ -527,13 +527,7 @@ fn MedleySongEntry(
                     compact=true
                 />
             </div>
-            <SongInformationPanel
-                item=song
-                can_edit=true
-                pending=info_pending
-                on_updated=on_info_updated
-                compact=true
-            />
+            <MedleySongInfo item=song/>
             <Show when=move || !in_program>
                 <FeedbackControl
                     item=song

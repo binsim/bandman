@@ -10,6 +10,19 @@ use serde::{Deserialize, Serialize};
 
 const SUGGEST_DELAY_MS: u64 = 150;
 
+pub(crate) fn resume_after_lookup(
+    lookup_pending: RwSignal<bool>,
+    queued: RwSignal<bool>,
+    action: Callback<()>,
+) {
+    Effect::new(move |_| {
+        if queued.get() && !lookup_pending.get() {
+            queued.set(false);
+            action.run(());
+        }
+    });
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum SuggestKind {
     Title,
@@ -154,7 +167,14 @@ fn fill_tempo_and_key(
             let _ = pending.try_set(false);
         }
         if !same_query {
-            lookup_missing_features(title, artist, Some(tempo), Some(musical_key));
+            lookup_missing_features(
+                title,
+                artist,
+                Some(tempo),
+                Some(musical_key),
+                pending,
+                error,
+            );
         }
     });
 }
@@ -164,6 +184,8 @@ fn lookup_missing_features(
     artist: RwSignal<String>,
     tempo: Option<RwSignal<String>>,
     musical_key: Option<RwSignal<String>>,
+    pending: Option<RwSignal<bool>>,
+    error: Option<RwSignal<Option<String>>>,
 ) {
     let (Some(title_value), Some(artist_value)) =
         (title.try_get_untracked(), artist.try_get_untracked())
@@ -178,8 +200,8 @@ fn lookup_missing_features(
         artist,
         tempo,
         musical_key,
-        None,
-        None,
+        pending,
+        error,
         wishlist_lookup_song_features(title.get_untracked(), artist.get_untracked()),
     );
 }
@@ -243,7 +265,7 @@ pub(crate) fn SuggestField(
                             artist,
                             tempo,
                             musical_key,
-                            None,
+                            pending,
                             None,
                             wishlist_lookup_track_features(id.clone()),
                         );
@@ -345,7 +367,7 @@ pub(crate) fn SuggestField(
                     open.set(false);
                     searching.set(false);
                     job.cancel();
-                    lookup_missing_features(title, artist, tempo, musical_key);
+                    lookup_missing_features(title, artist, tempo, musical_key, pending, None);
                 }
                 disabled=move || disabled.get()
             />
