@@ -333,6 +333,7 @@ pub(crate) fn MedleyNewSongForm(
                 tempo
                 musical_key
                 pending
+                error
                 test_id_prefix="medley-new-song"
             />
             <Show when=move || error.get().is_some()>

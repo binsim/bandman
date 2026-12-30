@@ -15,15 +15,12 @@ const MUSICAL_NOTES: &[&str] = &[
     "Cb",
 ];
 
-pub fn wishlist_musical_keys() -> Vec<String> {
-    ["major", "minor"]
-        .into_iter()
-        .flat_map(|mode| {
-            MUSICAL_NOTES
-                .iter()
-                .map(move |note| format!("{note} {mode}"))
-        })
-        .collect()
+pub fn wishlist_musical_keys() -> impl Iterator<Item = String> {
+    ["major", "minor"].into_iter().flat_map(|mode| {
+        MUSICAL_NOTES
+            .iter()
+            .map(move |note| format!("{note} {mode}"))
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1571,10 +1568,7 @@ fn validate_musical_key(key: Option<&str>) -> Result<Option<String>, WishlistErr
     let Some(key) = key.map(str::trim).filter(|key| !key.is_empty()) else {
         return Ok(None);
     };
-    if !wishlist_musical_keys()
-        .iter()
-        .any(|candidate| candidate == key)
-    {
+    if !wishlist_musical_keys().any(|candidate| candidate == key) {
         return Err(WishlistError::InvalidMusicalKey);
     }
     Ok(Some(key.to_string()))

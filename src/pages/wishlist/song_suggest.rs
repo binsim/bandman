@@ -1,8 +1,8 @@
 #[cfg(feature = "ssr")]
 use super::reccobeats::{run_suggest_search, suggest_artists, suggest_tracks};
 use super::song_lookup::{
-    SongFeatureLookup, apply_lookup_to_fields, lookup_query_ready, suggest_query_ready,
-    wishlist_lookup_song_features, wishlist_lookup_track_features,
+    SongFeatureLookup, apply_lookup_to_fields, lookup_error_text, lookup_query_ready,
+    suggest_query_ready, wishlist_lookup_song_features, wishlist_lookup_track_features,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -109,25 +109,27 @@ fn fill_tempo_and_key(
     tempo: Option<RwSignal<String>>,
     musical_key: Option<RwSignal<String>>,
     pending: Option<RwSignal<bool>>,
+    error: Option<RwSignal<Option<String>>>,
     lookup: impl std::future::Future<Output = Result<SongFeatureLookup, ServerFnError>> + 'static,
 ) {
-    let (Some(tempo), Some(musical_key)) = (tempo, musical_key) else {
+    let (Some(tempo), Some(musical_key), Some(error)) = (tempo, musical_key, error) else {
         return;
     };
     let expected_title = title.get_untracked();
     let expected_artist = artist.get_untracked();
     tempo.set(String::new());
     musical_key.set(String::new());
+    error.set(None);
     if let Some(pending) = pending {
         pending.set(true);
     }
     leptos::task::spawn_local(async move {
         let result = lookup.await;
-        if title.get_untracked() == expected_title
-            && artist.get_untracked() == expected_artist
-            && let Ok(result) = result
-        {
-            apply_lookup_to_fields(tempo, musical_key, &result);
+        if title.get_untracked() == expected_title && artist.get_untracked() == expected_artist {
+            match result {
+                Ok(result) => apply_lookup_to_fields(tempo, musical_key, &result),
+                Err(message) => error.set(Some(lookup_error_text(&message))),
+            }
         }
         if let Some(pending) = pending {
             pending.set(false);
@@ -145,6 +147,7 @@ pub(crate) fn SuggestField(
     #[prop(optional)] tempo: Option<RwSignal<String>>,
     #[prop(optional)] musical_key: Option<RwSignal<String>>,
     #[prop(optional)] pending: Option<RwSignal<bool>>,
+    #[prop(optional)] error: Option<RwSignal<Option<String>>>,
     #[prop(optional)] with_label: bool,
     #[prop(optional)] with_placeholders: bool,
     #[prop(optional)] required: bool,
@@ -163,10 +166,20 @@ pub(crate) fn SuggestField(
         if search.version().get() == 0 {
             return;
         }
-        if let Some(Ok(found)) = search.value().get() {
-            let has_items = !found.is_empty();
-            suggestions.set(found);
-            open.set(has_items && focused.get_untracked());
+        match search.value().get() {
+            Some(Ok(found)) => {
+                let has_items = !found.is_empty();
+                suggestions.set(found);
+                open.set(has_items && focused.get_untracked());
+            }
+            Some(Err(_)) => {
+                suggestions.set(Vec::new());
+                open.set(false);
+                if let Some(error) = error {
+                    error.set(Some(tr!("wishlist-lookup-failed").to_string()));
+                }
+            }
+            None => {}
         }
     });
 
@@ -220,6 +233,11 @@ pub(crate) fn SuggestField(
                 prop:value=move || value.get()
                 on:input=move |event| {
                     value.set(event_target_value(&event));
+                    suggestions.set(Vec::new());
+                    open.set(false);
+                    if let Some(error) = error {
+                        error.set(None);
+                    }
                     job.schedule(refresh);
                 }
                 on:focus=move |_| {
@@ -278,6 +296,7 @@ pub(crate) fn SuggestField(
                                                     tempo,
                                                     musical_key,
                                                     pending,
+                                                    error,
                                                     wishlist_lookup_track_features(id),
                                                 );
                                             }
@@ -290,6 +309,7 @@ pub(crate) fn SuggestField(
                                                         tempo,
                                                         musical_key,
                                                         pending,
+                                                        error,
                                                         wishlist_lookup_song_features(
                                                             title.get_untracked(),
                                                             name,

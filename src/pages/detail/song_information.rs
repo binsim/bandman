@@ -185,7 +185,7 @@ pub(super) fn SongInformationPanel(
                         <span class="field-label">{move || tr!("wishlist-key-label")}</span>
                         <select class="input" data-testid="wishlist-key" prop:value=move || musical_key.get() on:change=move |event| musical_key.set(event_target_value(&event)) disabled=move || pending.get()>
                             <option value="">{move || tr!("wishlist-key-unknown")}</option>
-                            {wishlist_musical_keys().into_iter().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
+                            {wishlist_musical_keys().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
                         </select>
                     </label>
                     <SongFeatureLookupButton
@@ -195,6 +195,7 @@ pub(super) fn SongInformationPanel(
                         musical_key
                         disabled=pending.into()
                         pending
+                        error
                         test_id="wishlist-song-lookup-features"
                     />
                 </div>
@@ -286,12 +287,20 @@ pub(super) fn SongInformationPanel(
                                 disabled=move || pending.get()
                             >
                                 <option value="">{move || tr!("wishlist-key-unknown")}</option>
-                                {wishlist_musical_keys().into_iter().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
+                                {wishlist_musical_keys().map(|key| { let value = key.clone(); view! { <option value=value>{key}</option> } }).collect_view()}
                             </select>
                         </EditableField>
                     </Show>
                     <Show when=move || can_edit && missing_features.get() && !adding.get()>
-                        <SongFeatureLookupSaveButton item pending on_updated error/>
+                        <SongFeatureLookupSaveButton
+                            item
+                            pending
+                            error
+                            on_updated=Callback::new(move |updated| {
+                                apply_saved_song(item, updated);
+                                on_updated.run(item.get_untracked());
+                            })
+                        />
                     </Show>
                     <Show when=move || compact && can_edit && missing_any.get()>
                         {add_button()}

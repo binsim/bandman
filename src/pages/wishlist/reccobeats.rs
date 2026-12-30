@@ -98,8 +98,11 @@ pub(super) async fn run_suggest_search<T: Default>(
     search: impl std::future::Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
     let sender = suggest_sender(member_id);
-    let generation = sender.borrow().saturating_add(1);
-    sender.send_replace(generation);
+    let mut generation = 0;
+    sender.send_modify(|value| {
+        *value = value.saturating_add(1);
+        generation = *value;
+    });
     match SUGGEST_CANCEL
         .scope(
             SuggestCancel {

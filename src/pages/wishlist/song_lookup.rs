@@ -1,5 +1,3 @@
-use crate::models::WishlistItem;
-use crate::pages::wishlist::api::wishlist_update_song_information;
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use serde::{Deserialize, Serialize};
@@ -44,20 +42,6 @@ fn tempo_from_bpm(bpm: f64) -> Option<i32> {
     }
     let rounded = bpm.round() as i32;
     (20..=300).contains(&rounded).then_some(rounded)
-}
-
-fn apply_saved_song(item: RwSignal<WishlistItem>, mut updated: WishlistItem) {
-    let existing = item.get_untracked();
-    updated.medley_id = existing.medley_id;
-    updated.medley_position = existing.medley_position;
-    updated.medley_size = existing.medley_size;
-    updated.medley_created_by_id = existing.medley_created_by_id;
-    updated.medley_created_by = existing.medley_created_by;
-    updated.medley_name = existing.medley_name;
-    updated.medley_category = existing.medley_category;
-    updated.medley_labels = existing.medley_labels;
-    updated.feedback = existing.feedback;
-    item.set(updated);
 }
 
 pub(super) fn apply_lookup_to_fields(
@@ -116,7 +100,16 @@ pub(super) async fn wishlist_lookup_track_features(
     track_id: String,
 ) -> Result<SongFeatureLookup, ServerFnError> {
     crate::auth::session::require_member().await?;
-    features_for_track(&track_id)
+    let track_id = track_id.trim();
+    if track_id.is_empty()
+        || track_id.len() > 64
+        || !track_id
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+    {
+        return Err(ServerFnError::new(LOOKUP_NOT_FOUND));
+    }
+    features_for_track(track_id)
         .await
         .map_err(ServerFnError::new)
 }
@@ -146,10 +139,15 @@ pub(crate) fn SongFeatureLookupButton(
     disabled: Signal<bool>,
     #[prop(optional)] test_id: Option<&'static str>,
     pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
 ) -> impl IntoView {
-    let error = RwSignal::new(Option::<String>::None);
     let test_id = test_id.unwrap_or("wishlist-lookup-features");
     let can_lookup = Signal::derive(move || lookup_query_ready(&title.get(), &artist.get()));
+    Effect::new(move |_| {
+        title.get();
+        artist.get();
+        error.set(None);
+    });
 
     let lookup = move |_| {
         if pending.get() || disabled.get() || !can_lookup.get() {
@@ -162,12 +160,16 @@ pub(crate) fn SongFeatureLookupButton(
         leptos::task::spawn_local(async move {
             match wishlist_lookup_song_features(title_value.clone(), artist_value.clone()).await {
                 Ok(result) => {
-                    if title.get() == title_value && artist.get() == artist_value {
+                    if title.get_untracked() == title_value
+                        && artist.get_untracked() == artist_value
+                    {
                         apply_lookup_to_fields(tempo, musical_key, &result);
                     }
                 }
                 Err(message) => {
-                    if title.get() == title_value && artist.get() == artist_value {
+                    if title.get_untracked() == title_value
+                        && artist.get_untracked() == artist_value
+                    {
                         error.set(Some(lookup_error_text(&message)));
                     }
                 }
@@ -193,20 +195,15 @@ pub(crate) fn SongFeatureLookupButton(
                     }
                 }}
             </button>
-            <Show when=move || error.get().is_some()>
-                <p class="form-error" role="alert" data-testid="wishlist-lookup-error">
-                    {move || error.get().unwrap_or_default()}
-                </p>
-            </Show>
         </div>
     }
 }
 
 #[component]
 pub(crate) fn SongFeatureLookupSaveButton(
-    item: RwSignal<WishlistItem>,
+    item: RwSignal<crate::models::WishlistItem>,
     pending: RwSignal<bool>,
-    on_updated: Callback<WishlistItem>,
+    on_updated: Callback<crate::models::WishlistItem>,
     error: RwSignal<Option<String>>,
 ) -> impl IntoView {
     let can_lookup = Signal::derive(move || {
@@ -244,7 +241,7 @@ pub(crate) fn SongFeatureLookupSaveButton(
                             .clone()
                             .or(result.musical_key)
                             .unwrap_or_default();
-                        match wishlist_update_song_information(
+                        match crate::pages::wishlist::api::wishlist_update_song_information(
                             current.id,
                             current.link.clone().unwrap_or_default(),
                             tempo,
@@ -252,10 +249,7 @@ pub(crate) fn SongFeatureLookupSaveButton(
                         )
                         .await
                         {
-                            Ok(updated) => {
-                                apply_saved_song(item, updated);
-                                on_updated.run(item.get_untracked());
-                            }
+                            Ok(updated) => on_updated.run(updated),
                             Err(message) => error.set(Some(message.to_string())),
                         }
                     }

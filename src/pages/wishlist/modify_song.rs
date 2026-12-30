@@ -23,6 +23,7 @@ pub(super) fn WishlistSongFields(
     musical_key: RwSignal<String>,
     #[prop(optional, into)] disabled: Option<Signal<bool>>,
     pending: RwSignal<bool>,
+    error: RwSignal<Option<String>>,
     #[prop(optional)] test_id_prefix: Option<&'static str>,
 ) -> impl IntoView {
     let is_disabled = disabled.unwrap_or_else(|| Signal::derive(|| false));
@@ -52,7 +53,6 @@ pub(super) fn WishlistSongFields(
         _ => "wishlist-lookup-features",
     };
     let key_options = wishlist_musical_keys()
-        .into_iter()
         .map(|key| {
             let value = key.clone();
             view! { <option value=value>{key}</option> }
@@ -68,6 +68,7 @@ pub(super) fn WishlistSongFields(
                 tempo
                 musical_key
                 pending
+                error
                 disabled=locked
                 test_id=title_test_id
                 with_label=true
@@ -81,6 +82,7 @@ pub(super) fn WishlistSongFields(
                 tempo
                 musical_key
                 pending
+                error
                 disabled=locked
                 test_id=artist_test_id
                 with_label=true
@@ -134,6 +136,7 @@ pub(super) fn WishlistSongFields(
                 musical_key
                 disabled=is_disabled
                 pending
+                error
                 test_id=lookup_test_id
             />
         </div>
@@ -379,6 +382,7 @@ pub(super) fn CreateSong(
                     musical_key
                     pending=lookup_pending
                     disabled=pending
+                    error
                 />
 
                 <Show when=move || matching_title.get().is_some()>
