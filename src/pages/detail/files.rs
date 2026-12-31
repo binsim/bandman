@@ -1,4 +1,4 @@
-use super::discussion_api::{wishlist_delete_page_file, wishlist_page_files};
+use super::discussion::{wishlist_delete_page_file, wishlist_page_files};
 use crate::components::icons::DeleteIconButton;
 use crate::models::WishlistStatus;
 use leptos::prelude::*;

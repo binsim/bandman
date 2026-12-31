@@ -21,8 +21,7 @@ pub(super) fn DescriptionPanel(
     let draft = RwSignal::new(String::new());
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
-    let html =
-        Signal::derive(move || super::comment_markdown::render_comment(&description.get(), &[]));
+    let html = Signal::derive(move || super::discussion::render_comment(&description.get(), &[]));
     let start_edit = move |_| {
         draft.set(description.get_untracked());
         error.set(None);

@@ -1,15 +1,20 @@
 use super::chrome::member_avatar;
-use super::discussion_api::wishlist_discussion;
-use super::discussion_event::EventRow;
-use super::discussion_thread::CommentThread;
 #[cfg(feature = "hydrate")]
 use super::heading::OpenThreadCount;
-use super::heading::OpenThreadsJump;
+use super::heading::{OpenThreadsJump, StatusBadge};
+use crate::components::icons::{
+    CheckIcon, ChevronDownIcon, DeleteIconButton, EditIconButton, LinkIcon,
+};
 use crate::components::split_button::{SplitAction, SplitButton};
-use crate::models::{DiscussionComment, DiscussionEvent, DiscussionThread, Member, WishlistStatus};
+use crate::models::{
+    DiscussionComment, DiscussionEvent, DiscussionThread, LabelChange, Member, MemberRole,
+    WishlistStatus, parse_label_changes,
+};
 use crate::pages::wishlist::api::wishlist_set_status;
 use leptos::prelude::*;
 use leptos_fluent::tr;
+use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
+use std::collections::HashSet;
 
 #[component]
 pub(super) fn DiscussionPanel(
@@ -292,7 +297,7 @@ pub(super) fn CommentForm(
                 pending.set(false);
                 return;
             }
-            match super::discussion_api::wishlist_set_thread_resolved(comment_id, true).await {
+            match wishlist_set_thread_resolved(comment_id, true).await {
                 Ok(()) => {
                     body.set(String::new());
                     reload.update(|value| *value += 1);
@@ -526,4 +531,726 @@ fn scroll_page_to_bottom() {
         return;
     };
     window.scroll_to_with_x_and_y(0.0, f64::from(root.scroll_height()));
+}
+
+#[component]
+fn CommentThread(
+    comment: DiscussionComment,
+    replies: Vec<DiscussionComment>,
+    member: Member,
+    item_id: Option<uuid::Uuid>,
+    medley_id: Option<uuid::Uuid>,
+    reload: RwSignal<u32>,
+    expanded_threads: RwSignal<HashSet<uuid::Uuid>>,
+    collapsed_threads: RwSignal<HashSet<uuid::Uuid>>,
+    status: Signal<WishlistStatus>,
+    in_program: bool,
+    plan_only: bool,
+    on_status: Callback<WishlistStatus>,
+) -> impl IntoView {
+    let comment_id = comment.id;
+    let deleted = comment.deleted;
+    let is_thread = comment.thread || !replies.is_empty();
+    let resolved = comment.resolved;
+    let has_replies = !replies.is_empty();
+    let member_name = member.name.clone();
+    let reply_count = replies.len();
+    let last_reply_name = StoredValue::new(
+        replies
+            .last()
+            .map(|reply| reply.author_name.clone())
+            .unwrap_or_default(),
+    );
+    let reply_avatars = StoredValue::new(reply_avatars(&replies));
+    let replies_open = move || {
+        if resolved {
+            expanded_threads.get().contains(&comment_id)
+        } else {
+            !collapsed_threads.get().contains(&comment_id)
+        }
+    };
+    let reply_open = RwSignal::new(false);
+    let show_reply_form = move || {
+        if deleted {
+            false
+        } else if is_thread {
+            replies_open() || !has_replies
+        } else {
+            reply_open.get()
+        }
+    };
+    let resolve_pending = RwSignal::new(false);
+    let resolve_error = RwSignal::new(Option::<String>::None);
+    let set_resolved = move |_| {
+        if resolve_pending.get() {
+            return;
+        }
+        resolve_pending.set(true);
+        resolve_error.set(None);
+        leptos::task::spawn_local(async move {
+            match wishlist_set_thread_resolved(comment_id, true).await {
+                Ok(()) => {
+                    expanded_threads.update(|ids| {
+                        ids.remove(&comment_id);
+                    });
+                    reload.update(|value| *value += 1);
+                }
+                Err(message) => resolve_error.set(Some(message.to_string())),
+            }
+            resolve_pending.set(false);
+        });
+    };
+
+    view! {
+        <div
+            class="detail-timeline-row"
+            data-testid=if is_thread { "wishlist-discussion-thread" } else { "wishlist-discussion-comment" }
+            data-open-thread=if is_thread && !resolved { "true" } else { "false" }
+        >
+            {member_avatar(comment.author_name.clone())}
+            <article
+                class="detail-comment"
+                class:discussion-thread=is_thread
+                class:is-resolved=resolved
+            >
+                <CommentBody
+                    comment
+                    member=member.clone()
+                    reload
+                    resolved=is_thread && resolved
+                    can_resolve=is_thread && !resolved && !deleted
+                    resolve_pending
+                    on_resolve=Callback::new(set_resolved)
+                />
+                <Show when=move || has_replies>
+                    <button
+                        class="discussion-replies-toggle"
+                        class:is-open=move || replies_open()
+                        type="button"
+                        aria-expanded=move || replies_open().to_string()
+                        data-testid="wishlist-discussion-replies-toggle"
+                        on:click=move |_| {
+                            let threads = if resolved {
+                                expanded_threads
+                            } else {
+                                collapsed_threads
+                            };
+                            threads.update(|ids| {
+                                if !ids.remove(&comment_id) {
+                                    ids.insert(comment_id);
+                                }
+                            });
+                        }
+                    >
+                        <ChevronDownIcon/>
+                        <Show
+                            when=move || replies_open()
+                            fallback=move || view! {
+                                <span class="discussion-replies-toggle-avatars" aria-hidden="true">
+                                    {reply_avatars.get_value().into_iter().map(member_avatar).collect_view()}
+                                </span>
+                                <span class="discussion-replies-count">{replies_label(reply_count)}</span>
+                                <span>{tr!("wishlist-thread-last-reply", {"name" => last_reply_name.get_value()})}</span>
+                            }
+                        >
+                            {move || tr!("wishlist-thread-collapse-replies")}
+                        </Show>
+                    </button>
+                </Show>
+                <Show when=move || has_replies && replies_open()>
+                    <div class="discussion-replies">
+                        {replies.clone().into_iter().map(|reply| {
+                            view! {
+                                <div class="discussion-reply" data-testid="wishlist-discussion-comment">
+                                    <CommentBody comment=reply member=member.clone() reload nested=true/>
+                                </div>
+                            }
+                        }).collect_view()}
+                    </div>
+                </Show>
+                <Show when=move || !is_thread && !deleted && !reply_open.get()>
+                    <div class="discussion-comment-reply-action">
+                        <button
+                            class="btn btn-ghost btn-sm"
+                            type="button"
+                            data-testid="wishlist-comment-reply-open"
+                            on:click=move |_| reply_open.set(true)
+                        >
+                            {move || tr!("wishlist-comment-reply")}
+                        </button>
+                    </div>
+                </Show>
+                <Show when=show_reply_form>
+                    <CommentForm
+                        item_id
+                        medley_id
+                        parent_id=Some(comment_id)
+                        author_name=member_name.clone()
+                        reload
+                        status
+                        in_program
+                        plan_only
+                        on_status
+                        show_resolve=is_thread && !resolved
+                        resolved
+                        on_success=Callback::new(move |_| {
+                            expanded_threads.update(|ids| {
+                                ids.insert(comment_id);
+                            });
+                            collapsed_threads.update(|ids| {
+                                ids.remove(&comment_id);
+                            });
+                        })
+                    />
+                </Show>
+                <Show when=move || resolve_error.get().is_some()>
+                    <p class="form-error" role="alert">{move || resolve_error.get().unwrap_or_default()}</p>
+                </Show>
+            </article>
+        </div>
+    }
+}
+
+fn replies_label(count: usize) -> String {
+    if count == 1 {
+        tr!("wishlist-thread-reply-one").to_string()
+    } else {
+        tr!("wishlist-thread-replies", {"count" => count.to_string()}).to_string()
+    }
+}
+
+fn reply_avatars(replies: &[DiscussionComment]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    replies
+        .iter()
+        .filter(|&reply| seen.insert(reply.author_name.clone()))
+        .map(|reply| reply.author_name.clone())
+        .take(3)
+        .collect()
+}
+
+#[component]
+fn CommentBody(
+    comment: DiscussionComment,
+    member: Member,
+    reload: RwSignal<u32>,
+    #[prop(optional)] resolved: bool,
+    #[prop(optional)] nested: bool,
+    #[prop(optional)] can_resolve: bool,
+    #[prop(optional)] resolve_pending: Option<RwSignal<bool>>,
+    #[prop(optional)] on_resolve: Option<Callback<()>>,
+) -> impl IntoView {
+    let comment_id = comment.id;
+    let author = comment.author_name.clone();
+    let avatar_name = author.clone();
+    let when = comment.created_at.format("%d.%m.%Y, %H:%M").to_string();
+    let html = comment.html.clone();
+    let deleted = comment.deleted;
+    let can_edit = comment.author_id == Some(member.id) && !deleted;
+    let can_delete =
+        (comment.author_id == Some(member.id) || member.role == MemberRole::Admin) && !deleted;
+    let editing = RwSignal::new(false);
+    let draft = RwSignal::new(comment.body.clone());
+    let pending = RwSignal::new(false);
+    let error = RwSignal::new(Option::<String>::None);
+    let attachments = comment.attachments.clone();
+
+    view! {
+        <div class="discussion-comment-body" class:is-nested=nested>
+            <Show when=move || nested>
+                {member_avatar(avatar_name.clone())}
+            </Show>
+            <div>
+                <header class="detail-comment-header">
+                    <strong>{author.clone()}</strong>
+                    <span class="discussion-comment-meta">
+                        {move || format!("{} · {when}", tr!("wishlist-commented"))}
+                    </span>
+                    <Show when=move || resolved>
+                        <span class="discussion-thread-resolved">{move || tr!("wishlist-thread-resolved")}</span>
+                    </Show>
+                    <div class="discussion-comment-actions">
+                        <Show when=move || can_resolve>
+                            <button
+                                class="icon-button"
+                                type="button"
+                                aria-label=move || tr!("wishlist-thread-resolve")
+                                title=move || tr!("wishlist-thread-resolve")
+                                data-testid="wishlist-thread-resolve"
+                                disabled=move || resolve_pending.is_some_and(|pending| pending.get())
+                                on:click=move |_| {
+                                    if let Some(on_resolve) = on_resolve {
+                                        on_resolve.run(());
+                                    }
+                                }
+                            >
+                                <CheckIcon/>
+                            </button>
+                        </Show>
+                        <Show when=move || can_edit>
+                            <EditIconButton
+                                label=Signal::derive(move || tr!("wishlist-edit"))
+                                test_id="wishlist-comment-edit"
+                                on_click=Callback::new(move |_| editing.set(true))
+                            />
+                        </Show>
+                        <Show when=move || can_delete>
+                            <DeleteIconButton
+                                label=Signal::derive(move || tr!("wishlist-delete"))
+                                test_id="wishlist-comment-delete"
+                                disabled=pending.into()
+                                on_click=Callback::new(move |_| {
+                                    pending.set(true);
+                                    leptos::task::spawn_local(async move {
+                                        match wishlist_delete_comment(comment_id).await {
+                                            Ok(()) => reload.update(|value| *value += 1),
+                                            Err(message) => error.set(Some(message.to_string())),
+                                        }
+                                        pending.set(false);
+                                    });
+                                })
+                            />
+                        </Show>
+                    </div>
+                </header>
+                <Show
+                    when=move || deleted
+                    fallback=move || view! {
+                        <Show
+                            when=move || editing.get()
+                            fallback={
+                                let html = html.clone();
+                                move || view! { <div class="comment-body" inner_html=html.clone()></div> }
+                            }
+                        >
+                            <textarea
+                                class="input"
+                                prop:value=move || draft.get()
+                                on:input=move |event| draft.set(event_target_value(&event))
+                                data-testid="wishlist-comment-edit-body"
+                            />
+                            <button
+                                class="btn btn-primary btn-sm"
+                                type="button"
+                                data-testid="wishlist-comment-save"
+                                disabled=move || pending.get()
+                                on:click=move |_| {
+                                    pending.set(true);
+                                    leptos::task::spawn_local(async move {
+                                        match wishlist_edit_comment(comment_id, draft.get()).await {
+                                            Ok(()) => {
+                                                editing.set(false);
+                                                reload.update(|value| *value += 1);
+                                            }
+                                            Err(message) => error.set(Some(message.to_string())),
+                                        }
+                                        pending.set(false);
+                                    });
+                                }
+                            >
+                                {move || tr!("wishlist-comment-save")}
+                            </button>
+                        </Show>
+                    }
+                >
+                    <p class="muted">{move || tr!("wishlist-comment-deleted")}</p>
+                </Show>
+                <ul class="comment-attachments">
+                    {attachments.into_iter().map(|file| {
+                        let href = format!("/api/discussion/attachments/{}", file.id);
+                        view! {
+                            <li>
+                                <a href=href data-testid="wishlist-comment-attachment">{file.file_name}</a>
+                            </li>
+                        }
+                    }).collect_view()}
+                </ul>
+                <Show when=move || error.get().is_some()>
+                    <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
+                </Show>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+fn EventRow(event: DiscussionEvent) -> impl IntoView {
+    let name = event.actor_name.clone();
+    view! {
+        <div class="detail-timeline-row discussion-event" data-testid="wishlist-discussion-event">
+            {member_avatar(event.actor_name.clone())}
+            <p>
+                <strong>{name}</strong>
+                {match event.kind.as_str() {
+                    "status" => status_event_view(&event.detail),
+                    "song_info" => song_info_event_view(&event.detail),
+                    "category" => category_event_view(&event.detail),
+                    "labels" => label_event_view(&event.detail),
+                    _ => event_text(&event).into_any(),
+                }}
+            </p>
+        </div>
+    }
+}
+
+fn status_event_view(detail: &str) -> AnyView {
+    let status = detail
+        .lines()
+        .last()
+        .unwrap_or(detail)
+        .parse::<WishlistStatus>()
+        .unwrap_or(WishlistStatus::Open);
+    view! {
+        {tr!("wishlist-event-status")}
+        <StatusBadge status/>
+    }
+    .into_any()
+}
+
+fn label_event_view(detail: &str) -> AnyView {
+    let changes = parse_label_changes(detail);
+    if changes.is_empty() {
+        return tr!("wishlist-event-labels").into_any();
+    }
+    let added = changes
+        .iter()
+        .filter(|change| change.added)
+        .cloned()
+        .collect::<Vec<_>>();
+    let removed = changes
+        .iter()
+        .filter(|change| !change.added)
+        .cloned()
+        .collect::<Vec<_>>();
+    let added_text = match added.len() {
+        0 => None,
+        1 => Some(tr!("wishlist-event-label-added").to_string()),
+        _ => Some(tr!("wishlist-event-labels-added").to_string()),
+    };
+    let removed_text = match removed.len() {
+        0 => None,
+        1 => Some(tr!("wishlist-event-label-removed").to_string()),
+        _ => Some(tr!("wishlist-event-labels-removed").to_string()),
+    };
+    let mixed = !added.is_empty() && !removed.is_empty();
+    view! {
+        {added_text}
+        {added.into_iter().map(label_badge).collect_view()}
+        {mixed.then(|| tr!("wishlist-event-labels-and"))}
+        {removed_text}
+        {removed.into_iter().map(label_badge).collect_view()}
+    }
+    .into_any()
+}
+
+fn label_badge(change: LabelChange) -> impl IntoView {
+    view! {
+        <span class="badge label-badge" style=format!("--label-color: {}", change.color)>
+            {change.name}
+        </span>
+    }
+}
+
+fn event_text(event: &DiscussionEvent) -> String {
+    match event.kind.as_str() {
+        "title" => tr!("wishlist-event-title", {"detail" => event.detail.clone()}).to_string(),
+        "description" => tr!("wishlist-event-description").to_string(),
+        "medley_songs" => tr!("wishlist-event-medley-songs").to_string(),
+        "program" => tr!("wishlist-event-program").to_string(),
+        _ => event.detail.clone(),
+    }
+}
+
+fn category_event_view(detail: &str) -> AnyView {
+    let Some((from, to)) = parse_category_change(detail) else {
+        return tr!("wishlist-event-category").into_any();
+    };
+    let from = from.map(|name| category_label(&name));
+    let to = category_label(&to);
+    let changed_from = from.is_some();
+    view! {
+        {if changed_from {
+            tr!("wishlist-event-category-from")
+        } else {
+            tr!("wishlist-event-category")
+        }}
+        {from.map(|from| view! { <span class="category-badge">{from}</span> })}
+        {changed_from.then(|| tr!("wishlist-event-category-to"))}
+        <span class="category-badge">{to}</span>
+    }
+    .into_any()
+}
+
+fn parse_category_change(detail: &str) -> Option<(Option<String>, String)> {
+    let body = detail.strip_suffix('\n')?;
+    match body.split_once('\n') {
+        Some((from, to)) => Some((Some(from.to_string()), to.to_string())),
+        None => Some((None, body.to_string())),
+    }
+}
+
+fn category_label(name: &str) -> String {
+    if name.is_empty() {
+        tr!("wishlist-uncategorized").to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+fn song_info_event_view(detail: &str) -> AnyView {
+    let (field, value) = detail.split_once('\n').unwrap_or((detail, ""));
+    let value = value.to_string();
+    match (field, value.is_empty()) {
+        ("link", false) => view! {
+            {tr!("wishlist-event-song-info-link")}
+            <a
+                class="badge music-detail song-link"
+                href=value
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                <LinkIcon />
+                {tr!("wishlist-open-link")}
+            </a>
+        }
+        .into_any(),
+        ("link", true) => tr!("wishlist-event-song-info-link-cleared").into_any(),
+        ("tempo", false) => view! {
+            {tr!("wishlist-event-song-info-tempo")}
+            <span class="badge music-detail">
+                {tr!("wishlist-tempo-badge", {"tempo" => value})}
+            </span>
+        }
+        .into_any(),
+        ("tempo", true) => tr!("wishlist-event-song-info-tempo-cleared").into_any(),
+        ("key", false) => view! {
+            {tr!("wishlist-event-song-info-key")}
+            <span class="badge music-detail">{value}</span>
+        }
+        .into_any(),
+        ("key", true) => tr!("wishlist-event-song-info-key-cleared").into_any(),
+        _ => tr!("wishlist-event-song-info").into_any(),
+    }
+}
+
+#[cfg(feature = "ssr")]
+fn server_error(error: impl ToString) -> ServerFnError {
+    ServerFnError::new(error.to_string())
+}
+
+#[server(WishlistDiscussion, "/api")]
+pub(crate) async fn wishlist_discussion(
+    #[server(default)] item_id: Option<uuid::Uuid>,
+    #[server(default)] medley_id: Option<uuid::Uuid>,
+) -> Result<DiscussionThread, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    let target = crate::models::discussion::target_from_ids(item_id, medley_id)
+        .map_err(|_| ServerFnError::new("Choose a song or a medley"))?;
+    let mut thread = crate::models::discussion::load_thread(&pool, target)
+        .await
+        .map_err(server_error)?;
+    for comment in &mut thread.comments {
+        if !comment.deleted {
+            comment.html = render_comment(&comment.body, &thread.mention_names);
+        }
+    }
+    Ok(thread)
+}
+
+#[server(WishlistEditComment, "/api")]
+pub(crate) async fn wishlist_edit_comment(
+    comment_id: uuid::Uuid,
+    body: String,
+) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    crate::models::discussion::edit_comment(&pool, comment_id, member.id, &body)
+        .await
+        .map_err(server_error)
+}
+
+#[server(WishlistDeleteComment, "/api")]
+pub(crate) async fn wishlist_delete_comment(comment_id: uuid::Uuid) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    crate::models::discussion::delete_comment(
+        &pool,
+        comment_id,
+        member.id,
+        member.role == crate::models::MemberRole::Admin,
+    )
+    .await
+    .map_err(server_error)
+}
+
+#[server(WishlistSetThreadResolved, "/api")]
+pub(crate) async fn wishlist_set_thread_resolved(
+    comment_id: uuid::Uuid,
+    resolved: bool,
+) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    crate::models::discussion::set_thread_resolved(&pool, comment_id, resolved)
+        .await
+        .map_err(server_error)
+}
+
+#[server(WishlistPageFiles, "/api")]
+pub(crate) async fn wishlist_page_files(
+    #[server(default)] item_id: Option<uuid::Uuid>,
+    #[server(default)] medley_id: Option<uuid::Uuid>,
+) -> Result<Vec<crate::models::PageFile>, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    let target = crate::models::discussion::target_from_ids(item_id, medley_id)
+        .map_err(|_| ServerFnError::new("Choose a song or a medley"))?;
+    crate::models::page_files::list_files(&pool, target)
+        .await
+        .map_err(server_error)
+}
+
+#[server(WishlistDeletePageFile, "/api")]
+pub(crate) async fn wishlist_delete_page_file(file_id: uuid::Uuid) -> Result<(), ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    crate::models::page_files::delete_file(
+        &pool,
+        file_id,
+        member.id,
+        member.role == crate::models::MemberRole::Admin,
+    )
+    .await
+    .map_err(server_error)
+}
+
+/// Renders comment Markdown and highlights @mentions of active members.
+pub(super) fn render_comment(markdown: &str, mention_names: &[String]) -> String {
+    let parser = Parser::new_ext(markdown, Options::empty()).map(|event| match event {
+        Event::Html(html) | Event::InlineHtml(html) => Event::Text(html),
+        other => other,
+    });
+    let events = highlight_mentions(parser, mention_names);
+    let mut rendered = String::new();
+    html::push_html(&mut rendered, events.into_iter());
+    ammonia::Builder::default()
+        .add_tag_attributes("span", ["class"])
+        .rm_tags(["img"])
+        .clean(&rendered)
+        .to_string()
+}
+
+fn highlight_mentions<'a>(
+    parser: impl Iterator<Item = Event<'a>>,
+    mention_names: &[String],
+) -> Vec<Event<'a>> {
+    let mut events = Vec::new();
+    let mut skip_mentions = 0usize;
+    for event in parser {
+        match event {
+            Event::Start(Tag::Link { .. } | Tag::CodeBlock(_)) => {
+                skip_mentions += 1;
+                events.push(event);
+            }
+            Event::End(TagEnd::Link | TagEnd::CodeBlock) => {
+                skip_mentions = skip_mentions.saturating_sub(1);
+                events.push(event);
+            }
+            Event::Code(_) => events.push(event),
+            Event::Text(text) if skip_mentions == 0 => {
+                events.extend(mention_events(&text, mention_names));
+            }
+            other => events.push(other),
+        }
+    }
+    events
+}
+
+fn mention_events<'a>(text: &str, mention_names: &[String]) -> Vec<Event<'a>> {
+    let mut events = Vec::new();
+    let mut rest = text;
+    while let Some(at) = rest.find('@') {
+        if at > 0 {
+            events.push(Event::Text(CowStr::from(rest[..at].to_string())));
+        }
+        let after = &rest[at + 1..];
+        if let Some(name) = matching_name(after, mention_names) {
+            events.push(Event::Html(CowStr::from(format!(
+                "<span class=\"mention\">@{}</span>",
+                html_escape(name)
+            ))));
+            rest = &after[name.len()..];
+        } else {
+            events.push(Event::Text(CowStr::from("@".to_string())));
+            rest = after;
+        }
+    }
+    if !rest.is_empty() {
+        events.push(Event::Text(CowStr::from(rest.to_string())));
+    }
+    events
+}
+
+fn matching_name<'a>(after: &'a str, mention_names: &'a [String]) -> Option<&'a str> {
+    mention_names.iter().find_map(|name| {
+        after
+            .starts_with(name)
+            .then_some(name.as_str())
+            .filter(|_| {
+                after[name.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|next| !next.is_alphanumeric())
+            })
+    })
+}
+
+fn html_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_category_change, render_comment};
+
+    #[test]
+    fn reads_old_and_new_category_events() {
+        assert_eq!(
+            parse_category_change("Party\n"),
+            Some((None, "Party".to_string()))
+        );
+        assert_eq!(
+            parse_category_change("\nParty\n"),
+            Some((Some(String::new()), "Party".to_string()))
+        );
+    }
+
+    #[test]
+    fn strips_script_and_javascript_links() {
+        let html = render_comment("<script>alert(1)</script>\n\n[x](javascript:alert(1))", &[]);
+        assert!(!html.contains("<script"));
+        assert!(!html.contains("javascript:"));
+        assert!(html.contains("&lt;script&gt;"));
+    }
+
+    #[test]
+    fn highlights_longest_mention_with_spaces() {
+        let html = render_comment(
+            "Hi @Anna Maria and @Anna",
+            &["Anna Maria".into(), "Anna".into()],
+        );
+        assert!(html.contains("<span class=\"mention\">@Anna Maria</span>"));
+        assert!(html.contains("<span class=\"mention\">@Anna</span>"));
+    }
+
+    #[test]
+    fn leaves_mentions_inside_code_alone() {
+        let html = render_comment("`@Anna` and @Anna", &["Anna".into()]);
+        assert!(html.contains("<code>@Anna</code>"));
+        assert!(html.contains("<span class=\"mention\">@Anna</span>"));
+    }
 }
