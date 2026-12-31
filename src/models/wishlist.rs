@@ -131,6 +131,13 @@ pub struct DescriptionRevision {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MedleyTransition {
+    pub from_item_id: Uuid,
+    pub to_item_id: Option<Uuid>,
+    pub body: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WishlistItem {
     pub id: Uuid,
     pub proposed_by_id: Option<Uuid>,
@@ -979,6 +986,7 @@ impl WishlistItem {
             .execute(&mut *transaction)
             .await?;
         crate::models::plan::remove_songs(&mut transaction, item_ids).await?;
+        prune_medley_transitions(&mut transaction, medley_id).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -1734,7 +1742,7 @@ impl WishlistItem {
         medley_id: Uuid,
         description: &str,
         member_id: Uuid,
-        actor_name: &str,
+        _actor_name: &str,
         is_admin: bool,
     ) -> Result<(String, bool), WishlistError> {
         let description = validate_description(description)?;
@@ -1752,18 +1760,282 @@ impl WishlistItem {
         if previous == description {
             return Ok((description, false));
         }
-        replace_description(
-            pool,
-            None,
-            Some(medley_id),
-            &previous,
-            &description,
-            member_id,
-            actor_name,
-        )
-        .await?;
+        sqlx::query("UPDATE wishlist_medleys SET description = $1 WHERE id = $2")
+            .bind(&description)
+            .bind(medley_id)
+            .execute(pool)
+            .await?;
         Ok((description, true))
     }
+}
+
+#[cfg(feature = "ssr")]
+pub async fn medley_transitions(
+    pool: &PgPool,
+    medley_id: Uuid,
+) -> Result<Vec<MedleyTransition>, sqlx::Error> {
+    sqlx::query_as::<_, (Uuid, Option<Uuid>, String)>(
+        "SELECT from_item_id, to_item_id, body
+         FROM wishlist_medley_transitions
+         WHERE medley_id = $1",
+    )
+    .bind(medley_id)
+    .fetch_all(pool)
+    .await
+    .map(|rows| {
+        rows.into_iter()
+            .map(|(from_item_id, to_item_id, body)| MedleyTransition {
+                from_item_id,
+                to_item_id,
+                body,
+            })
+            .collect()
+    })
+}
+
+#[cfg(feature = "ssr")]
+pub async fn set_medley_transition(
+    pool: &PgPool,
+    medley_id: Uuid,
+    from_item_id: Uuid,
+    to_item_id: Option<Uuid>,
+    body: &str,
+    member_id: Uuid,
+    is_admin: bool,
+) -> Result<String, WishlistError> {
+    let body = validate_description(body)?;
+    let created_by: Option<Option<Uuid>> =
+        sqlx::query_scalar("SELECT created_by FROM wishlist_medleys WHERE id = $1")
+            .bind(medley_id)
+            .fetch_optional(pool)
+            .await?;
+    let Some(created_by) = created_by else {
+        return Err(WishlistError::NotFound);
+    };
+    if !is_admin && created_by != Some(member_id) {
+        return Err(WishlistError::EditForbidden);
+    }
+    let valid_place: bool = if let Some(to_item_id) = to_item_id {
+        sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1
+                FROM wishlist_medley_items AS current
+                JOIN wishlist_medley_items AS next
+                  ON next.medley_id = current.medley_id
+                 AND next.position = current.position + 1
+                WHERE current.medley_id = $1
+                  AND current.wishlist_item_id = $2
+                  AND next.wishlist_item_id = $3
+            )",
+        )
+        .bind(medley_id)
+        .bind(from_item_id)
+        .bind(to_item_id)
+        .fetch_one(pool)
+        .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1
+                FROM wishlist_medley_items AS current
+                WHERE current.medley_id = $1
+                  AND current.wishlist_item_id = $2
+                  AND NOT EXISTS (
+                        SELECT 1
+                        FROM wishlist_medley_items AS next
+                        WHERE next.medley_id = current.medley_id
+                          AND next.position = current.position + 1
+                  )
+            )",
+        )
+        .bind(medley_id)
+        .bind(from_item_id)
+        .fetch_one(pool)
+        .await?
+    };
+    if !valid_place {
+        return Err(WishlistError::InvalidMedleySelection);
+    }
+    if body.is_empty() {
+        sqlx::query(
+            "DELETE FROM wishlist_medley_transitions
+             WHERE medley_id = $1
+               AND from_item_id = $2
+               AND to_item_id IS NOT DISTINCT FROM $3",
+        )
+        .bind(medley_id)
+        .bind(from_item_id)
+        .bind(to_item_id)
+        .execute(pool)
+        .await?;
+    } else if let Some(to_item_id) = to_item_id {
+        sqlx::query(
+            "INSERT INTO wishlist_medley_transitions (medley_id, from_item_id, to_item_id, body)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (medley_id, from_item_id, to_item_id)
+             WHERE to_item_id IS NOT NULL
+             DO UPDATE SET body = EXCLUDED.body",
+        )
+        .bind(medley_id)
+        .bind(from_item_id)
+        .bind(to_item_id)
+        .bind(&body)
+        .execute(pool)
+        .await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO wishlist_medley_transitions (medley_id, from_item_id, to_item_id, body)
+             VALUES ($1, $2, NULL, $3)
+             ON CONFLICT (medley_id, from_item_id)
+             WHERE to_item_id IS NULL
+             DO UPDATE SET body = EXCLUDED.body",
+        )
+        .bind(medley_id)
+        .bind(from_item_id)
+        .bind(&body)
+        .execute(pool)
+        .await?;
+    }
+    Ok(body)
+}
+
+#[cfg(feature = "ssr")]
+pub async fn medley_list_snapshot(pool: &PgPool, medley_id: Uuid) -> Result<String, sqlx::Error> {
+    let description: String =
+        sqlx::query_scalar("SELECT description FROM wishlist_medleys WHERE id = $1")
+            .bind(medley_id)
+            .fetch_one(pool)
+            .await?;
+    let songs: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
+        "SELECT item.id, item.title, item.artist
+         FROM wishlist_medley_items AS membership
+         JOIN wishlist_items AS item ON item.id = membership.wishlist_item_id
+         WHERE membership.medley_id = $1
+         ORDER BY membership.position, item.title",
+    )
+    .bind(medley_id)
+    .fetch_all(pool)
+    .await?;
+    let notes = medley_transitions(pool, medley_id).await?;
+    let mut body = String::new();
+    if !description.trim().is_empty() {
+        body.push_str(description.trim());
+        body.push_str("\n\n");
+    }
+    for (index, (id, title, artist)) in songs.iter().enumerate() {
+        body.push_str(&format!("{}. {title}", index + 1));
+        if let Some(artist) = artist.as_deref().filter(|artist| !artist.is_empty()) {
+            body.push_str(" – ");
+            body.push_str(artist);
+        }
+        body.push('\n');
+        if let Some(note) = notes
+            .iter()
+            .find(|note| note.from_item_id == *id)
+            .map(|note| note.body.trim())
+            .filter(|note| !note.is_empty())
+        {
+            body.push_str(note);
+            body.push('\n');
+        }
+    }
+    Ok(body.trim().to_string())
+}
+
+#[cfg(feature = "ssr")]
+pub async fn record_medley_list_revision(
+    pool: &PgPool,
+    medley_id: Uuid,
+    previous: &str,
+    member_id: Uuid,
+    actor_name: &str,
+) -> Result<(), sqlx::Error> {
+    let current = medley_list_snapshot(pool, medley_id).await?;
+    if previous.is_empty() || previous == current {
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO wishlist_description_revisions
+            (id, wishlist_item_id, medley_id, actor_id, actor_name, body)
+         VALUES ($1, NULL, $2, $3, $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(medley_id)
+    .bind(member_id)
+    .bind(actor_name)
+    .bind(previous)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+#[cfg(feature = "ssr")]
+async fn prune_medley_transitions(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    medley_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM wishlist_medley_transitions AS transition
+         WHERE transition.medley_id = $1
+           AND transition.to_item_id IS NOT NULL
+           AND NOT EXISTS (
+                SELECT 1
+                FROM wishlist_medley_items AS current
+                JOIN wishlist_medley_items AS next
+                  ON next.medley_id = current.medley_id
+                 AND next.position = current.position + 1
+                WHERE current.medley_id = transition.medley_id
+                  AND current.wishlist_item_id = transition.from_item_id
+                  AND next.wishlist_item_id = transition.to_item_id
+           )",
+    )
+    .bind(medley_id)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO wishlist_medley_transitions (medley_id, from_item_id, to_item_id, body)
+         SELECT ending.medley_id, ending.from_item_id, next.wishlist_item_id, ending.body
+         FROM wishlist_medley_transitions AS ending
+         JOIN wishlist_medley_items AS current
+           ON current.medley_id = ending.medley_id
+          AND current.wishlist_item_id = ending.from_item_id
+         JOIN wishlist_medley_items AS next
+           ON next.medley_id = current.medley_id
+          AND next.position = current.position + 1
+         WHERE ending.medley_id = $1
+           AND ending.to_item_id IS NULL
+           AND NOT EXISTS (
+                SELECT 1
+                FROM wishlist_medley_transitions AS pair
+                WHERE pair.medley_id = ending.medley_id
+                  AND pair.from_item_id = ending.from_item_id
+                  AND pair.to_item_id = next.wishlist_item_id
+           )",
+    )
+    .bind(medley_id)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "DELETE FROM wishlist_medley_transitions AS ending
+         WHERE ending.medley_id = $1
+           AND ending.to_item_id IS NULL
+           AND NOT EXISTS (
+                SELECT 1
+                FROM wishlist_medley_items AS current
+                WHERE current.medley_id = ending.medley_id
+                  AND current.wishlist_item_id = ending.from_item_id
+                  AND NOT EXISTS (
+                        SELECT 1
+                        FROM wishlist_medley_items AS next
+                        WHERE next.medley_id = current.medley_id
+                          AND next.position = current.position + 1
+                  )
+           )",
+    )
+    .bind(medley_id)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
 }
 
 #[cfg(feature = "ssr")]
@@ -3645,6 +3917,194 @@ mod tests {
         assert_eq!(
             listed_song(&pool, song.id).await.status,
             WishlistStatus::Ready
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn medley_transitions_follow_neighboring_songs(pool: PgPool) {
+        let member = Member::create(
+            &pool,
+            &format!("Transition owner {}", Uuid::new_v4()),
+            MemberRole::Member,
+        )
+        .await
+        .unwrap();
+        let first = WishlistItem::create(
+            &pool,
+            &format!("Transition A {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            member.id,
+            &member.name,
+        )
+        .await
+        .unwrap();
+        let second = WishlistItem::create(
+            &pool,
+            &format!("Transition B {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            member.id,
+            &member.name,
+        )
+        .await
+        .unwrap();
+        let third = WishlistItem::create(
+            &pool,
+            &format!("Transition C {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            member.id,
+            &member.name,
+        )
+        .await
+        .unwrap();
+        let medley_name = format!("Transition medley {}", Uuid::new_v4());
+        let medley_id = WishlistItem::create_medley(
+            &pool,
+            &[first.id, second.id, third.id],
+            &medley_name,
+            member.id,
+        )
+        .await
+        .unwrap();
+        crate::models::wishlist::set_medley_transition(
+            &pool,
+            medley_id,
+            first.id,
+            Some(second.id),
+            "  Gitarrenriff  ",
+            member.id,
+            false,
+        )
+        .await
+        .unwrap();
+        WishlistItem::update_medley(
+            &pool,
+            medley_id,
+            &[first.id, second.id, third.id],
+            &medley_name,
+            member.id,
+            false,
+        )
+        .await
+        .unwrap();
+        let kept = crate::models::wishlist::medley_transitions(&pool, medley_id)
+            .await
+            .unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].body, "Gitarrenriff");
+        WishlistItem::update_medley(
+            &pool,
+            medley_id,
+            &[first.id, third.id, second.id],
+            &medley_name,
+            member.id,
+            false,
+        )
+        .await
+        .unwrap();
+        assert!(
+            crate::models::wishlist::medley_transitions(&pool, medley_id)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        crate::models::wishlist::set_medley_transition(
+            &pool,
+            medley_id,
+            first.id,
+            Some(third.id),
+            "Neuer Übergang",
+            member.id,
+            false,
+        )
+        .await
+        .unwrap();
+        let transitions = crate::models::wishlist::medley_transitions(&pool, medley_id)
+            .await
+            .unwrap();
+        assert_eq!(transitions.len(), 1);
+        assert_eq!(transitions[0].body, "Neuer Übergang");
+        crate::models::wishlist::set_medley_transition(
+            &pool, medley_id, second.id, None, "Ausklang", member.id, false,
+        )
+        .await
+        .unwrap();
+        let fourth = WishlistItem::create(
+            &pool,
+            &format!("Transition D {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            member.id,
+            &member.name,
+        )
+        .await
+        .unwrap();
+        WishlistItem::update_medley(
+            &pool,
+            medley_id,
+            &[first.id, third.id, second.id, fourth.id],
+            &medley_name,
+            member.id,
+            false,
+        )
+        .await
+        .unwrap();
+        let promoted = crate::models::wishlist::medley_transitions(&pool, medley_id)
+            .await
+            .unwrap();
+        assert!(promoted.iter().any(|transition| {
+            transition.from_item_id == second.id
+                && transition.to_item_id == Some(fourth.id)
+                && transition.body == "Ausklang"
+        }));
+        let previous = crate::models::wishlist::medley_list_snapshot(&pool, medley_id)
+            .await
+            .unwrap();
+        assert!(previous.contains("Ausklang"));
+        WishlistItem::set_medley_description(
+            &pool,
+            medley_id,
+            "Ablauf",
+            member.id,
+            &member.name,
+            false,
+        )
+        .await
+        .unwrap();
+        crate::models::wishlist::record_medley_list_revision(
+            &pool,
+            medley_id,
+            &previous,
+            member.id,
+            &member.name,
+        )
+        .await
+        .unwrap();
+        let revisions =
+            crate::models::wishlist::description_revisions(&pool, None, Some(medley_id))
+                .await
+                .unwrap();
+        assert_eq!(revisions.len(), 1);
+        assert_eq!(revisions[0].body, previous);
+        assert!(
+            crate::models::wishlist::medley_list_snapshot(&pool, medley_id)
+                .await
+                .unwrap()
+                .starts_with("Ablauf")
         );
     }
 

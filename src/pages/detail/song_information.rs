@@ -523,8 +523,6 @@ pub(super) fn SongTitleEditor(
 #[component]
 pub(super) fn MedleySongEditor(
     item: RwSignal<WishlistItem>,
-    can_edit: bool,
-    editing: RwSignal<bool>,
     pending: RwSignal<bool>,
     on_updated: Callback<WishlistItem>,
 ) -> impl IntoView {
@@ -558,10 +556,9 @@ pub(super) fn MedleySongEditor(
         error.set(None);
         lookup_pending.set(false);
         save_after_lookup.set(false);
-        editing.set(false);
     };
     let save = Callback::new(move |_: ()| {
-        if pending.get() || !editing.get() || title.get().trim().is_empty() {
+        if pending.get() || title.get().trim().is_empty() {
             return;
         }
         if lookup_pending.get()
@@ -581,7 +578,6 @@ pub(super) fn MedleySongEditor(
                     .unwrap_or_default()
             || musical_key.get() != current.musical_key.clone().unwrap_or_default();
         if !title_changed && !info_changed {
-            editing.set(false);
             return;
         }
         pending.set(true);
@@ -620,129 +616,86 @@ pub(super) fn MedleySongEditor(
                     }
                 }
             }
-            editing.set(false);
             pending.set(false);
         });
     });
     resume_after_lookup(lookup_pending, save_after_lookup, save);
-    Effect::new(move |_| {
-        if editing.get()
-            && let Some(form) = form_ref.get()
-        {
-            focus_first_field(&form);
-        }
-    });
-    listen_dismiss(
-        editing.into(),
-        form_ref,
-        save,
-        Callback::new(move |_| reset()),
-        None,
-        pending.into(),
-    );
 
     view! {
-        <Show
-            when=move || editing.get()
-            fallback=move || view! {
-                <div class="medley-song-title">
-                    <div class="medley-song-title-text">
-                        <h3>{move || item.get().title}</h3>
-                        <span class="medley-song-title-meta">
-                            <Show when=move || item.get().artist.is_some()>
-                                <span class="artist" data-testid="wishlist-medley-song-artist">
-                                    {move || item.get().artist}
-                                </span>
-                            </Show>
-                            <Show when=move || can_edit>
-                                <EditIconButton
-                                    label=Signal::derive(move || tr!("wishlist-edit-song-details"))
-                                    test_id="wishlist-medley-song-edit"
-                                    on_click=Callback::new(move |_| {
-                                        reset();
-                                        editing.set(true);
-                                    })
-                                />
-                            </Show>
-                        </span>
-                    </div>
-                </div>
+        <form
+            class="title-edit medley-song-title-edit"
+            data-testid="wishlist-medley-song-edit-form"
+            node_ref=form_ref
+            on:submit=move |event| {
+                event.prevent_default();
+                save.run(());
             }
-        >
-            <form
-                class="title-edit medley-song-title-edit"
-                data-testid="wishlist-medley-song-edit-form"
-                node_ref=form_ref
-                on:submit=move |event| {
+            on:focusout=move |event| {
+                if !pending.get() && focus_left_editor(&event) {
+                    set_timeout(
+                        move || {
+                            if !pending.get_untracked() {
+                                save.run(());
+                            }
+                        },
+                        std::time::Duration::ZERO,
+                    );
+                }
+            }
+            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                if event.key() == "Escape" && !pending.get() {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    reset();
+                } else if event.key() == "Enter" && !pending.get() {
                     event.prevent_default();
                     save.run(());
                 }
-                on:focusout=move |event| {
-                    if !pending.get() && focus_left_editor(&event) {
-                        set_timeout(
-                            move || {
-                                if !pending.get_untracked() {
-                                    save.run(());
-                                }
-                            },
-                            std::time::Duration::ZERO,
-                        );
-                    }
-                }
-                on:keydown=move |event: leptos::ev::KeyboardEvent| {
-                    if event.key() == "Escape" && !pending.get() {
-                        event.prevent_default();
-                        reset();
-                    } else if event.key() == "Enter" && !pending.get() {
-                        event.prevent_default();
-                        save.run(());
-                    }
-                }
-            >
-                <SuggestField
-                    kind=SuggestKind::Title
+            }
+        >
+            <SuggestField
+                kind=SuggestKind::Title
+                title
+                artist
+                tempo
+                musical_key
+                pending=lookup_pending
+                error
+                disabled=pending.into()
+                test_id="add-song-name".to_string()
+                with_label=true
+                required=true
+                keep_details=true
+            />
+            <SuggestField
+                kind=SuggestKind::Artist
+                title
+                artist
+                tempo
+                musical_key
+                pending=lookup_pending
+                error
+                disabled=pending.into()
+                test_id="wishlist-artist".to_string()
+                with_label=true
+                keep_details=true
+            />
+            <div class="song-information-add">
+                <SongDetailFields
                     title
                     artist
+                    link
                     tempo
                     musical_key
+                    disabled=pending.into()
                     pending=lookup_pending
                     error
-                    disabled=pending.into()
-                    test_id="add-song-name".to_string()
-                    with_label=true
-                    required=true
-                    keep_details=true
+                    lookup_test_id="wishlist-song-lookup-features"
                 />
-                <SuggestField
-                    kind=SuggestKind::Artist
-                    title
-                    artist
-                    tempo
-                    musical_key
-                    pending=lookup_pending
-                    error
-                    disabled=pending.into()
-                    test_id="wishlist-artist".to_string()
-                    with_label=true
-                    keep_details=true
-                />
-                <div class="song-information-add">
-                    <SongDetailFields
-                        title
-                        artist
-                        link
-                        tempo
-                        musical_key
-                        disabled=pending.into()
-                        pending=lookup_pending
-                        error
-                        lookup_test_id="wishlist-song-lookup-features"
-                    />
-                </div>
-                <Show when=move || error.get().is_some()>
-                    <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
-                </Show>
-            </form>
-        </Show>
+            </div>
+            <Show when=move || error.get().is_some()>
+                <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
+            </Show>
+        </form>
     }
 }

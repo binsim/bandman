@@ -29,12 +29,12 @@ pub(super) fn DescriptionPanel(
         move || reload.get(),
         move |_| async move { wishlist_description_revisions(item_id, medley_id).await },
     );
-    let start_edit = move |_| {
+    let start_edit = Callback::new(move |_: ()| {
         draft.set(description.get_untracked());
         error.set(None);
         history_open.set(false);
         editing.set(true);
-    };
+    });
     let save = move |_| {
         if pending.get() {
             return;
@@ -87,30 +87,23 @@ pub(super) fn DescriptionPanel(
                                         label=Signal::derive(move || tr!("wishlist-description-edit"))
                                         test_id="wishlist-description-edit"
                                         disabled=pending.into()
-                                        on_click=Callback::new(start_edit)
+                                        on_click=start_edit
                                     />
                                 </Show>
                             </header>
                             <Show when=move || history_open.get() && edited>
-                                <div
-                                    class="description-history"
-                                    data-testid="wishlist-description-history"
-                                >
-                                    {move || {
-                                        history
-                                            .get_value()
-                                            .into_iter()
-                                            .map(revision_view)
-                                            .collect_view()
-                                    }}
-                                </div>
+                                <RevisionHistory revisions=history.get_value() plain=false/>
                             </Show>
                             <Show when=show_body>
                                 <div class="detail-comment-body">
                                     <Show
                                         when=move || editing.get()
                                         fallback=move || view! {
-                                            <div class="comment-body" data-testid="wishlist-description" inner_html=move || html.get()></div>
+                                            <div
+                                                class="comment-body"
+                                                data-testid="wishlist-description"
+                                                inner_html=move || html.get()
+                                            ></div>
                                         }
                                     >
                                         <textarea
@@ -154,18 +147,114 @@ pub(super) fn DescriptionPanel(
     }
 }
 
-fn revision_view(revision: DescriptionRevision) -> impl IntoView {
-    let html = render_comment(&revision.body, &[]);
+#[component]
+pub(super) fn RevisionHistory(revisions: Vec<DescriptionRevision>, plain: bool) -> impl IntoView {
+    let open_id = RwSignal::new(revisions.first().map(|revision| revision.id));
     view! {
-        <article class="description-revision">
+        <div class="description-history" data-testid="wishlist-description-history">
+            {revisions
+                .into_iter()
+                .map(|revision| revision_view(revision, plain, open_id))
+                .collect_view()}
+        </div>
+    }
+}
+
+fn revision_view(
+    revision: DescriptionRevision,
+    plain: bool,
+    open_id: RwSignal<Option<uuid::Uuid>>,
+) -> impl IntoView {
+    let id = revision.id;
+    let html = render_comment(&revision.body, &[]);
+    let body = revision.body.clone();
+    let open = move || open_id.get() == Some(id);
+    view! {
+        <article class="description-revision" class:is-open=open>
             {member_avatar(revision.actor_name.clone())}
             <div>
-                <header>
+                <button
+                    class="description-revision-toggle"
+                    type="button"
+                    aria-expanded=move || open().to_string()
+                    on:click=move |_| open_id.set(Some(id))
+                >
                     <strong>{revision.actor_name}</strong>
                     <TimelineTime created_at=revision.created_at plain=true/>
-                </header>
-                <div class="comment-body" inner_html=html></div>
+                </button>
+                <Show when=open>
+                    {if plain {
+                        list_snapshot_view(body.clone()).into_any()
+                    } else {
+                        view! { <div class="comment-body" inner_html=html.clone()></div> }.into_any()
+                    }}
+                </Show>
             </div>
         </article>
+    }
+}
+
+fn list_snapshot_view(body: String) -> impl IntoView {
+    let mut seen_song = false;
+    body.lines()
+        .map(|line| {
+            if let Some((number, title, artist)) = parse_list_song_line(line) {
+                seen_song = true;
+                view! {
+                    <div class="description-revision-song">
+                        <span class="description-revision-number">{number}</span>
+                        <strong>{title}</strong>
+                        {artist.map(|artist| {
+                            view! { <span class="artist">{format!(" – {artist}")}</span> }
+                        })}
+                    </div>
+                }
+                .into_any()
+            } else if line.is_empty() {
+                view! { <div class="description-revision-gap"></div> }.into_any()
+            } else if seen_song {
+                view! { <div class="description-revision-note">{line.to_string()}</div> }.into_any()
+            } else {
+                view! { <div class="description-revision-description">{line.to_string()}</div> }
+                    .into_any()
+            }
+        })
+        .collect_view()
+}
+
+fn parse_list_song_line(line: &str) -> Option<(String, String, Option<String>)> {
+    let (number, rest) = line.split_once(". ")?;
+    if number.is_empty() || !number.chars().all(|ch| ch.is_ascii_digit()) {
+        return None;
+    }
+    match rest.rsplit_once(" – ") {
+        Some((title, artist)) if !title.is_empty() && !artist.is_empty() => Some((
+            format!("{number}."),
+            title.to_string(),
+            Some(artist.to_string()),
+        )),
+        _ => Some((format!("{number}."), rest.to_string(), None)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_list_song_line;
+
+    #[test]
+    fn reads_song_title_and_artist_from_list_history() {
+        assert_eq!(
+            parse_list_song_line("1. The Reason – Hoobastank"),
+            Some((
+                "1.".to_string(),
+                "The Reason".to_string(),
+                Some("Hoobastank".to_string())
+            ))
+        );
+        assert_eq!(
+            parse_list_song_line("2. Pour Some Sugar On Me"),
+            Some(("2.".to_string(), "Pour Some Sugar On Me".to_string(), None))
+        );
+        assert_eq!(parse_list_song_line("Direkt ins Riff."), None);
     }
 }

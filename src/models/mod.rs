@@ -96,6 +96,6 @@ pub use song_metadata::{
     SongMetadataSelection,
 };
 pub use wishlist::{
-    DescriptionRevision, WishlistCategory, WishlistData, WishlistFeedback, WishlistItem,
-    WishlistSongDetails, WishlistStatus, wishlist_musical_keys,
+    DescriptionRevision, MedleyTransition, WishlistCategory, WishlistData, WishlistFeedback,
+    WishlistItem, WishlistSongDetails, WishlistStatus, wishlist_musical_keys,
 };

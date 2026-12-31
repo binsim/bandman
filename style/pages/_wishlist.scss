@@ -564,11 +564,11 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
 
   .wishlist-item.is-pointer-dragging,
   .wishlist-medley.is-pointer-dragging,
-  .medley-edit-row.is-pointer-dragging {
+  .medley-edit-item.is-pointer-dragging {
     animation: none;
   }
 
-  .medley-edit-row {
+  .medley-edit-item {
     transition: none;
   }
 }

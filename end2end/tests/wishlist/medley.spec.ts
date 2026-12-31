@@ -59,7 +59,7 @@ testWishlistRoles("medley", { heavyCross: false }, (tools) => {
     await page.getByTestId("medley-new-song-artist").fill("New Artist");
     await page.getByTestId("medley-new-song-save").click();
     const createdRow = createMedleyForm
-      .locator(".medley-edit-row")
+      .locator(".medley-edit-item")
       .filter({ hasText: createdTitle });
     await expect(createdRow).toBeVisible();
     const createdId = await createdRow.getAttribute("data-medley-edit-song-id");

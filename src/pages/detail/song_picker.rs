@@ -1,3 +1,4 @@
+use super::song_information::MedleySongEditor;
 use crate::components::icons::PlusIcon;
 use crate::models::WishlistItem;
 use crate::pages::{
@@ -26,6 +27,9 @@ pub(super) fn MedleySongPicker(
     pending: RwSignal<bool>,
     #[prop(into)] category_id: Signal<Option<uuid::Uuid>>,
     #[prop(optional)] medley_id: Option<uuid::Uuid>,
+    #[prop(optional)] description: Option<RwSignal<String>>,
+    #[prop(optional)] transitions: Option<RwSignal<Vec<(uuid::Uuid, String)>>>,
+    #[prop(optional)] edit_details: bool,
 ) -> impl IntoView {
     let disabled = Signal::derive(move || pending.get());
     let query = RwSignal::new(String::new());
@@ -141,6 +145,21 @@ pub(super) fn MedleySongPicker(
                 />
             </header>
             <div class="detail-comment-body">
+                {description.map(|description| {
+                    view! {
+                        <label class="medley-create-description">
+                            <strong>{move || tr!("wishlist-description-title")}</strong>
+                            <textarea
+                                class="input"
+                                rows="3"
+                                prop:value=move || description.get()
+                                on:input=move |event| description.set(event_target_value(&event))
+                                disabled=move || pending.get()
+                                data-testid="wishlist-medley-create-description"
+                            />
+                        </label>
+                    }
+                })}
                 <Show when=move || !selected_songs.get().is_empty()>
                     <Show when=move || { selected_songs.get().len() >= 2 }>
                         <p class="muted medley-edit-hint-desktop">{move || tr!("wishlist-medley-edit-hint")}</p>
@@ -155,8 +174,64 @@ pub(super) fn MedleySongPicker(
                             each=move || selected_songs.get()
                             key=|item| item.id
                             children=move |item| {
+                                let song_id = item.id;
                                 view! {
-                                    <MedleyEditSongRow item drag selected_ids disabled />
+                                    <div
+                                        class="medley-edit-item"
+                                        class:is-pointer-dragging=move || {
+                                            drag.get().is_some_and(|drag| drag.payload == song_id)
+                                        }
+                                        data-medley-edit-song-id=song_id.to_string()
+                                        data-song-name=move || {
+                                            items
+                                                .get()
+                                                .into_iter()
+                                                .find(|song| song.id == song_id)
+                                                .map(|song| song.title)
+                                                .unwrap_or_default()
+                                        }
+                                    >
+                                        <MedleyEditSongRow
+                                            item
+                                            items
+                                            drag
+                                            selected_ids
+                                            disabled
+                                            edit_details
+                                        />
+                                        {move || {
+                                            transitions.map(|transitions| {
+                                                view! {
+                                                    <label class="medley-create-transition">
+                                                        <span>{move || tr!("wishlist-medley-transition")}</span>
+                                                        <textarea
+                                                            class="input"
+                                                            rows="2"
+                                                            placeholder=move || tr!("wishlist-medley-transition-placeholder")
+                                                            prop:value=move || {
+                                                                transitions
+                                                                    .get()
+                                                                    .into_iter()
+                                                                    .find(|(id, _)| *id == song_id)
+                                                                    .map(|(_, body)| body)
+                                                                    .unwrap_or_default()
+                                                            }
+                                                            on:input=move |event| {
+                                                                let value = event_target_value(&event);
+                                                                transitions.update(|rows| {
+                                                                    if let Some(row) = rows.iter_mut().find(|(id, _)| *id == song_id) {
+                                                                        row.1 = value;
+                                                                    }
+                                                                });
+                                                            }
+                                                            disabled=move || pending.get()
+                                                            data-testid="wishlist-medley-create-transition"
+                                                        />
+                                                    </label>
+                                                }
+                                            })
+                                        }}
+                                    </div>
                                 }
                             }
                         />
@@ -404,23 +479,29 @@ fn dragged_song_insert_index(y: i32, dragging: uuid::Uuid) -> Option<usize> {
 #[component]
 fn MedleyEditSongRow(
     item: WishlistItem,
+    items: RwSignal<Vec<WishlistItem>>,
     drag: RwSignal<Option<PointerDrag<uuid::Uuid>>>,
     selected_ids: RwSignal<Vec<uuid::Uuid>>,
     disabled: Signal<bool>,
+    edit_details: bool,
 ) -> impl IntoView {
     let song_id = item.id;
-    let title = item.title.clone();
-    let artist = item.artist.clone();
-    let show_artist = artist.clone();
-    view! {
-        <div
-            class="medley-edit-row"
-            class:is-pointer-dragging=move || {
-                drag.get().is_some_and(|drag| drag.payload == song_id)
+    let song = RwSignal::new(item);
+    let song_pending = RwSignal::new(false);
+    Effect::new(move |_| {
+        if let Some(updated) = items.get().into_iter().find(|entry| entry.id == song_id) {
+            song.set(updated);
+        }
+    });
+    let on_updated = Callback::new(move |updated: WishlistItem| {
+        items.update(|items| {
+            if let Some(item) = items.iter_mut().find(|item| item.id == updated.id) {
+                *item = updated;
             }
-            data-medley-edit-song-id=song_id.to_string()
-            data-song-name=title.clone()
-        >
+        });
+    });
+    view! {
+        <div class="medley-edit-row" class:is-editing-details=edit_details data-song-name=move || song.get().title>
             <button
                 class="medley-drag-handle"
                 type="button"
@@ -519,9 +600,16 @@ fn MedleyEditSongRow(
                 }}
             </span>
             <div class="medley-edit-song">
-                <h3>{title.clone()}</h3>
-                <Show when=move || show_artist.is_some()>
-                    <span class="artist">{artist.clone()}</span>
+                <Show
+                    when=move || edit_details
+                    fallback=move || view! {
+                        <h3>{move || song.get().title}</h3>
+                        <Show when=move || song.get().artist.is_some()>
+                            <span class="artist">{move || song.get().artist}</span>
+                        </Show>
+                    }
+                >
+                    <MedleySongEditor item=song pending=song_pending on_updated />
                 </Show>
             </div>
             <button

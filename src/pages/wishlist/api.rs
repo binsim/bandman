@@ -126,6 +126,15 @@ pub(crate) async fn wishlist_update_description(
     let is_admin = member.role == MemberRole::Admin;
     let target = discussion::target_from_ids(item_id, medley_id)
         .map_err(|_| ServerFnError::new("Choose a song or a medley"))?;
+    let previous_list = if let ProgramEntryRef::Medley(medley_id) = target {
+        Some(
+            crate::models::wishlist::medley_list_snapshot(&pool, medley_id)
+                .await
+                .map_err(server_error)?,
+        )
+    } else {
+        None
+    };
     let (saved, changed) = match target {
         ProgramEntryRef::Song(item_id) => {
             WishlistItem::set_song_description(
@@ -152,6 +161,17 @@ pub(crate) async fn wishlist_update_description(
     }
     .map_err(server_error)?;
     if changed {
+        if let (ProgramEntryRef::Medley(medley_id), Some(previous)) = (target, previous_list) {
+            crate::models::wishlist::record_medley_list_revision(
+                &pool,
+                medley_id,
+                &previous,
+                member.id,
+                &member.name,
+            )
+            .await
+            .map_err(server_error)?;
+        }
         discussion::mark_open_in_progress(&pool, target, member.id, &member.name).await;
     }
     Ok(saved)
@@ -189,10 +209,13 @@ pub(crate) async fn wishlist_create_medley(
     name: String,
     category_id: Option<uuid::Uuid>,
     label_ids: Option<Vec<uuid::Uuid>>,
+    #[server(default)] description: String,
+    #[server(default)] transitions: Vec<String>,
 ) -> Result<uuid::Uuid, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
-    WishlistItem::create_medley_with_category(
+    let is_admin = member.role == MemberRole::Admin;
+    let medley_id = WishlistItem::create_medley_with_category(
         &pool,
         &item_ids,
         &name,
@@ -201,7 +224,92 @@ pub(crate) async fn wishlist_create_medley(
         &label_ids.unwrap_or_default(),
     )
     .await
-    .map_err(server_error)
+    .map_err(server_error)?;
+    if !description.trim().is_empty() {
+        WishlistItem::set_medley_description(
+            &pool,
+            medley_id,
+            &description,
+            member.id,
+            &member.name,
+            is_admin,
+        )
+        .await
+        .map_err(server_error)?;
+    }
+    for (index, body) in transitions.iter().enumerate() {
+        let Some(from_item_id) = item_ids.get(index).copied() else {
+            break;
+        };
+        if body.trim().is_empty() {
+            continue;
+        }
+        crate::models::wishlist::set_medley_transition(
+            &pool,
+            medley_id,
+            from_item_id,
+            item_ids.get(index + 1).copied(),
+            body,
+            member.id,
+            is_admin,
+        )
+        .await
+        .map_err(server_error)?;
+    }
+    Ok(medley_id)
+}
+
+#[server(WishlistMedleyTransitions, "/api")]
+pub(crate) async fn wishlist_medley_transitions(
+    medley_id: uuid::Uuid,
+) -> Result<Vec<crate::models::MedleyTransition>, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    crate::models::wishlist::medley_transitions(&pool, medley_id)
+        .await
+        .map_err(server_error)
+}
+
+#[server(WishlistUpdateMedleyTransition, "/api")]
+pub(crate) async fn wishlist_update_medley_transition(
+    medley_id: uuid::Uuid,
+    from_item_id: uuid::Uuid,
+    #[server(default)] to_item_id: Option<uuid::Uuid>,
+    body: String,
+) -> Result<String, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    let member = crate::auth::session::require_member().await?;
+    let previous = crate::models::wishlist::medley_list_snapshot(&pool, medley_id)
+        .await
+        .map_err(server_error)?;
+    let saved = crate::models::wishlist::set_medley_transition(
+        &pool,
+        medley_id,
+        from_item_id,
+        to_item_id,
+        &body,
+        member.id,
+        member.role == MemberRole::Admin,
+    )
+    .await
+    .map_err(server_error)?;
+    crate::models::wishlist::record_medley_list_revision(
+        &pool,
+        medley_id,
+        &previous,
+        member.id,
+        &member.name,
+    )
+    .await
+    .map_err(server_error)?;
+    discussion::mark_open_in_progress(
+        &pool,
+        ProgramEntryRef::Medley(medley_id),
+        member.id,
+        &member.name,
+    )
+    .await;
+    Ok(saved)
 }
 
 #[server(WishlistMoveCategory, "/api")]
@@ -243,28 +351,100 @@ pub(crate) async fn wishlist_update_medley(
     item_ids: Vec<uuid::Uuid>,
     name: String,
     metadata: Option<SongMetadataSelection>,
+    #[server(default)] description: Option<String>,
+    #[server(default)] notes: Option<Vec<String>>,
 ) -> Result<SongMetadataAssignment, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
+    let is_admin = member.role == MemberRole::Admin;
+    let previous = crate::models::wishlist::medley_list_snapshot(&pool, medley_id)
+        .await
+        .map_err(server_error)?;
+    let previous_ids: Vec<uuid::Uuid> = sqlx::query_scalar(
+        "SELECT wishlist_item_id FROM wishlist_medley_items WHERE medley_id = $1 ORDER BY position",
+    )
+    .bind(medley_id)
+    .fetch_all(&pool)
+    .await
+    .map_err(server_error)?;
     let assignment = WishlistItem::update_medley_with_metadata(
         &pool,
         medley_id,
         &item_ids,
         &name,
         member.id,
-        member.role == MemberRole::Admin,
+        is_admin,
         metadata.unwrap_or_default(),
     )
     .await
     .map_err(server_error)?;
-    note_event(
+    let mut flow_changed = false;
+    if let Some(description) = description {
+        let (_, changed) = WishlistItem::set_medley_description(
+            &pool,
+            medley_id,
+            &description,
+            member.id,
+            &member.name,
+            is_admin,
+        )
+        .await
+        .map_err(server_error)?;
+        flow_changed |= changed;
+    }
+    if let Some(notes) = notes {
+        if notes.len() != item_ids.len() {
+            return Err(ServerFnError::new("Each song needs a note field"));
+        }
+        for (index, (song_id, body)) in item_ids.iter().zip(notes).enumerate() {
+            crate::models::wishlist::set_medley_transition(
+                &pool,
+                medley_id,
+                *song_id,
+                item_ids.get(index + 1).copied(),
+                &body,
+                member.id,
+                is_admin,
+            )
+            .await
+            .map_err(server_error)?;
+        }
+        flow_changed = true;
+    }
+    if flow_changed {
+        let current = crate::models::wishlist::medley_list_snapshot(&pool, medley_id)
+            .await
+            .map_err(server_error)?;
+        flow_changed = current != previous;
+    }
+    crate::models::wishlist::record_medley_list_revision(
         &pool,
-        &member,
-        ProgramEntryRef::Medley(medley_id),
-        "medley_songs",
-        "",
+        medley_id,
+        &previous,
+        member.id,
+        &member.name,
     )
-    .await;
+    .await
+    .map_err(server_error)?;
+    if previous_ids != item_ids {
+        note_event(
+            &pool,
+            &member,
+            ProgramEntryRef::Medley(medley_id),
+            "medley_songs",
+            "",
+        )
+        .await;
+    }
+    if flow_changed {
+        discussion::mark_open_in_progress(
+            &pool,
+            ProgramEntryRef::Medley(medley_id),
+            member.id,
+            &member.name,
+        )
+        .await;
+    }
     Ok(assignment)
 }
 
