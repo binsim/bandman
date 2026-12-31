@@ -763,6 +763,9 @@ test.describe("discussion", () => {
     await expect(panel.getByTestId("wishlist-discussion-event")).toContainText(
       renamed,
     );
+    await expect(
+      panel.getByTestId("wishlist-discussion-event").locator("time"),
+    ).toHaveAttribute("title", /\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}/);
 
     const songInformation = page.getByTestId("wishlist-song-information-panel");
     await songInformation.getByTestId("wishlist-song-information-add").click();

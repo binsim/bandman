@@ -735,9 +735,12 @@ async fn save_comment(
 }
 
 #[cfg(feature = "ssr")]
+type ValidatedUpload<'a> = (Uuid, (String, String), &'a IncomingFile);
+
+#[cfg(feature = "ssr")]
 pub(crate) fn validated_uploads(
     files: &[IncomingFile],
-) -> Result<Vec<(Uuid, (String, String), &IncomingFile)>, DiscussionError> {
+) -> Result<Vec<ValidatedUpload<'_>>, DiscussionError> {
     files
         .iter()
         .map(|file| {

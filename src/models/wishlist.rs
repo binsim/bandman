@@ -1050,13 +1050,11 @@ impl WishlistItem {
         if matches!(
             category,
             WishlistCategory::OtherOrdering | WishlistCategory::NotFitMedley
-        ) {
-            if crate::models::discussion::medley_id_for_song(pool, item_id)
-                .await?
-                .is_none()
-            {
-                return Err(WishlistError::MedleyFeedbackRequiresMedley);
-            }
+        ) && crate::models::discussion::medley_id_for_song(pool, item_id)
+            .await?
+            .is_none()
+        {
+            return Err(WishlistError::MedleyFeedbackRequiresMedley);
         }
 
         let member_name: String = sqlx::query_scalar(

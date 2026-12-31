@@ -3,7 +3,7 @@ use super::chrome::member_avatar;
 use super::heading::OpenThreadCount;
 use super::heading::{OpenThreadsJump, StatusBadge};
 use crate::components::icons::{
-    CheckIcon, ChevronDownIcon, DeleteIconButton, EditIconButton, LinkIcon,
+    CheckIcon, ChevronDownIcon, CommentsIcon, DeleteIconButton, EditIconButton, LinkIcon,
 };
 use crate::components::split_button::{SplitAction, SplitButton};
 use crate::models::{
@@ -11,8 +11,9 @@ use crate::models::{
     WishlistStatus, parse_label_changes,
 };
 use crate::pages::wishlist::api::wishlist_set_status;
+use chrono::{DateTime, Datelike, Utc};
 use leptos::prelude::*;
-use leptos_fluent::tr;
+use leptos_fluent::{I18n, tr};
 use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd, html};
 use std::collections::HashSet;
 
@@ -260,7 +261,13 @@ pub(super) fn CommentForm(
         error.set(None);
         leptos::task::spawn_local(async move {
             if let Err(message) = post_draft_and_mark(
-                item_id, medley_id, parent_id, body, status, in_program, plan_only, on_status,
+                item_id,
+                medley_id,
+                parent_id,
+                body,
+                status,
+                !in_program && !plan_only,
+                on_status,
             )
             .await
             {
@@ -289,7 +296,13 @@ pub(super) fn CommentForm(
         error.set(None);
         leptos::task::spawn_local(async move {
             if let Err(message) = post_draft_and_mark(
-                item_id, medley_id, parent_id, body, status, in_program, plan_only, on_status,
+                item_id,
+                medley_id,
+                parent_id,
+                body,
+                status,
+                !in_program && !plan_only,
+                on_status,
             )
             .await
             {
@@ -451,8 +464,7 @@ async fn post_draft_and_mark(
     parent_id: Option<uuid::Uuid>,
     body: RwSignal<String>,
     status: Signal<WishlistStatus>,
-    in_program: bool,
-    plan_only: bool,
+    can_start: bool,
     on_status: Callback<WishlistStatus>,
 ) -> Result<(), String> {
     let text = body.get();
@@ -460,7 +472,9 @@ async fn post_draft_and_mark(
         return Ok(());
     }
     post_comment(item_id, medley_id, parent_id, false, &text).await?;
-    mark_open_started(status, in_program, plan_only, on_status);
+    if can_start && status.get_untracked() == WishlistStatus::Open {
+        on_status.run(WishlistStatus::InProgress);
+    }
     Ok(())
 }
 
@@ -621,6 +635,10 @@ fn CommentThread(
                     can_resolve=is_thread && !resolved && !deleted
                     resolve_pending
                     on_resolve=Callback::new(set_resolved)
+                    show_reply=Signal::derive(move || {
+                        !is_thread && !deleted && !reply_open.get()
+                    })
+                    on_reply=Callback::new(move |_| reply_open.set(true))
                 />
                 <Show when=move || has_replies>
                     <button
@@ -666,18 +684,6 @@ fn CommentThread(
                                 </div>
                             }
                         }).collect_view()}
-                    </div>
-                </Show>
-                <Show when=move || !is_thread && !deleted && !reply_open.get()>
-                    <div class="discussion-comment-reply-action">
-                        <button
-                            class="btn btn-ghost btn-sm"
-                            type="button"
-                            data-testid="wishlist-comment-reply-open"
-                            on:click=move |_| reply_open.set(true)
-                        >
-                            {move || tr!("wishlist-comment-reply")}
-                        </button>
                     </div>
                 </Show>
                 <Show when=show_reply_form>
@@ -739,11 +745,13 @@ fn CommentBody(
     #[prop(optional)] can_resolve: bool,
     #[prop(optional)] resolve_pending: Option<RwSignal<bool>>,
     #[prop(optional)] on_resolve: Option<Callback<()>>,
+    #[prop(optional)] show_reply: Option<Signal<bool>>,
+    #[prop(optional)] on_reply: Option<Callback<()>>,
 ) -> impl IntoView {
     let comment_id = comment.id;
     let author = comment.author_name.clone();
     let avatar_name = author.clone();
-    let when = comment.created_at.format("%d.%m.%Y, %H:%M").to_string();
+    let created_at = comment.created_at;
     let html = comment.html.clone();
     let deleted = comment.deleted;
     let can_edit = comment.author_id == Some(member.id) && !deleted;
@@ -764,12 +772,29 @@ fn CommentBody(
                 <header class="detail-comment-header">
                     <strong>{author.clone()}</strong>
                     <span class="discussion-comment-meta">
-                        {move || format!("{} · {when}", tr!("wishlist-commented"))}
+                        {move || tr!("wishlist-commented")}
+                        <TimelineTime created_at/>
                     </span>
                     <Show when=move || resolved>
                         <span class="discussion-thread-resolved">{move || tr!("wishlist-thread-resolved")}</span>
                     </Show>
                     <div class="discussion-comment-actions">
+                        <Show when=move || show_reply.is_some_and(|show| show.get())>
+                            <button
+                                class="icon-button"
+                                type="button"
+                                aria-label=move || tr!("wishlist-comment-reply")
+                                title=move || tr!("wishlist-comment-reply")
+                                data-testid="wishlist-comment-reply-open"
+                                on:click=move |_| {
+                                    if let Some(on_reply) = on_reply {
+                                        on_reply.run(());
+                                    }
+                                }
+                            >
+                                <CommentsIcon/>
+                            </button>
+                        </Show>
                         <Show when=move || can_resolve>
                             <button
                                 class="icon-button"
@@ -888,8 +913,103 @@ fn EventRow(event: DiscussionEvent) -> impl IntoView {
                     "labels" => label_event_view(&event.detail),
                     _ => event_text(&event).into_any(),
                 }}
+                <TimelineTime created_at=event.created_at/>
             </p>
         </div>
+    }
+}
+
+#[component]
+fn TimelineTime(created_at: DateTime<Utc>) -> impl IntoView {
+    let full = created_at.format("%d.%m.%Y, %H:%M").to_string();
+    view! {
+        <time
+            class="discussion-time"
+            datetime=created_at.to_rfc3339()
+            title=full
+        >
+            {move || format!("· {}", timeline_time_label(created_at))}
+        </time>
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RelativeTime {
+    JustNow,
+    Minutes(i64),
+    Hours(i64),
+    Days(i64),
+    Date,
+}
+
+fn relative_time(created_at: DateTime<Utc>, now: DateTime<Utc>) -> RelativeTime {
+    let seconds = (now - created_at).num_seconds().max(0);
+    if seconds < 60 {
+        return RelativeTime::JustNow;
+    }
+    let minutes = seconds / 60;
+    if minutes < 60 {
+        return RelativeTime::Minutes(minutes);
+    }
+    let hours = minutes / 60;
+    if hours < 24 {
+        return RelativeTime::Hours(hours);
+    }
+    let days = hours / 24;
+    if days < 30 {
+        return RelativeTime::Days(days);
+    }
+    RelativeTime::Date
+}
+
+fn timeline_time_label(created_at: DateTime<Utc>) -> String {
+    match relative_time(created_at, Utc::now()) {
+        RelativeTime::JustNow => tr!("wishlist-time-just-now").to_string(),
+        RelativeTime::Minutes(1) => tr!("wishlist-time-minute").to_string(),
+        RelativeTime::Minutes(count) => {
+            tr!("wishlist-time-minutes", {"count" => count.to_string()}).to_string()
+        }
+        RelativeTime::Hours(1) => tr!("wishlist-time-hour").to_string(),
+        RelativeTime::Hours(count) => {
+            tr!("wishlist-time-hours", {"count" => count.to_string()}).to_string()
+        }
+        RelativeTime::Days(1) => tr!("wishlist-time-day").to_string(),
+        RelativeTime::Days(count) => {
+            tr!("wishlist-time-days", {"count" => count.to_string()}).to_string()
+        }
+        RelativeTime::Date => tr!(
+            "wishlist-time-on",
+            {"date" => short_date(created_at, Utc::now())}
+        )
+        .to_string(),
+    }
+}
+
+fn short_date(created_at: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let german = use_context::<I18n>()
+        .map(|i18n| i18n.language.get().id == "de")
+        .unwrap_or(true);
+    let months = if german {
+        [
+            "Jan.", "Feb.", "März", "Apr.", "Mai", "Juni", "Juli", "Aug.", "Sep.", "Okt.", "Nov.",
+            "Dez.",
+        ]
+    } else {
+        [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ]
+    };
+    let month = months[created_at.month0() as usize];
+    if created_at.year() == now.year() {
+        if german {
+            format!("{}. {month}", created_at.day())
+        } else {
+            format!("{} {month}", created_at.day())
+        }
+    } else if german {
+        format!("{}. {month} {}", created_at.day(), created_at.year())
+    } else {
+        format!("{} {month} {}", created_at.day(), created_at.year())
     }
 }
 
@@ -1215,7 +1335,33 @@ fn html_escape(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_category_change, render_comment};
+    use super::{RelativeTime, parse_category_change, relative_time, render_comment};
+    use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn formats_recent_times_relatively_and_old_times_as_dates() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 31, 15, 0, 0).unwrap();
+        assert_eq!(
+            relative_time(now - chrono::Duration::seconds(20), now),
+            RelativeTime::JustNow
+        );
+        assert_eq!(
+            relative_time(now - chrono::Duration::minutes(5), now),
+            RelativeTime::Minutes(5)
+        );
+        assert_eq!(
+            relative_time(now - chrono::Duration::hours(3), now),
+            RelativeTime::Hours(3)
+        );
+        assert_eq!(
+            relative_time(now - chrono::Duration::days(2), now),
+            RelativeTime::Days(2)
+        );
+        assert_eq!(
+            relative_time(now - chrono::Duration::days(30), now),
+            RelativeTime::Date
+        );
+    }
 
     #[test]
     fn reads_old_and_new_category_events() {
