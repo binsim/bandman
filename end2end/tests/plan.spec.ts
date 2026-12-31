@@ -62,9 +62,9 @@ test("songs and special wishes can be planned for rehearsal", async ({
       artist: "Guest Band",
       link: "https://example.com/special",
     });
-    await expect(
-      planEntry(page, specialTitle).locator(".artist"),
-    ).toHaveText("Guest Band");
+    await expect(planEntry(page, specialTitle).locator(".artist")).toHaveText(
+      "Guest Band",
+    );
 
     await planEntry(page, specialTitle)
       .getByTestId("wishlist-open-details")

@@ -148,17 +148,13 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await tools.fields.addSongButton.click();
     await expect(page).toHaveURL(/\/song\/[0-9a-f-]+$/);
     await expect(
-      page
-        .getByTestId("wishlist-song-labels-panel")
-        .locator(".label-badge"),
+      page.getByTestId("wishlist-song-labels-panel").locator(".label-badge"),
     ).toHaveText(labelNames);
     await page.getByTestId("wishlist-detail-back").click();
 
     const songline = getSongRow(page, title);
     await expect(songline.locator(".category-badge")).toHaveCount(0);
-    await expect(songline.locator(".label-badge")).toHaveText(
-      labelNames,
-    );
+    await expect(songline.locator(".label-badge")).toHaveText(labelNames);
     await moveItemToCategory(page, songline, categoryId, categoryName);
     await expectInCategory(page, songline, categoryId, categoryName);
 

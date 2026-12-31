@@ -41,9 +41,9 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
 
     const medley = page.getByTestId("wishlist-medley-detail");
     await expect(medley).toBeVisible();
-    await expect(
-      medley.locator(".medley-songs [data-song-name]"),
-    ).toHaveCount(2);
+    await expect(medley.locator(".medley-songs [data-song-name]")).toHaveCount(
+      2,
+    );
     await expect(medley.locator('a[href^="/song/"]')).toHaveCount(0);
     await expect(
       page.getByTestId("wishlist-song-information-panel"),
@@ -58,16 +58,12 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(boardMedley).toHaveCSS("user-select", "none");
     await expect(boardMedley).toHaveCSS("cursor", "pointer");
     await expect(
-      boardMedley.locator(
-        ".medley-songs [data-testid='wishlist-item']",
-      ),
+      boardMedley.locator(".medley-songs [data-testid='wishlist-item']"),
     ).toHaveCount(0);
     await expect(
       boardMedley.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(2);
-    await expect(boardMedley.locator(".medley-songs a")).toHaveCount(
-      0,
-    );
+    await expect(boardMedley.locator(".medley-songs a")).toHaveCount(0);
     await expect(boardMedley.getByTestId("wishlist-move-category")).toHaveCount(
       0,
     );
@@ -191,15 +187,11 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
       page.getByTestId("wishlist-song-labels-panel"),
     ).toHaveAttribute("aria-busy", "false");
     await expect(
-      page
-        .getByTestId("wishlist-song-labels-panel")
-        .locator(".label-badge"),
+      page.getByTestId("wishlist-song-labels-panel").locator(".label-badge"),
     ).toHaveText(labelNames[1]);
     await reloadHydrated(page);
     await expect(
-      page
-        .getByTestId("wishlist-song-labels-panel")
-        .locator(".label-badge"),
+      page.getByTestId("wishlist-song-labels-panel").locator(".label-badge"),
     ).toHaveText(labelNames[1]);
   });
 
@@ -432,11 +424,9 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await page.getByTestId("medley-new-song-title").fill(createdInMedley);
     await page.getByTestId("medley-new-song-artist").fill("New Artist");
     await page.getByTestId("medley-new-song-save").click();
-    const createdInMedleyRow = page
-      .locator(".medley-edit-row")
-      .filter({
-        hasText: createdInMedley,
-      });
+    const createdInMedleyRow = page.locator(".medley-edit-row").filter({
+      hasText: createdInMedley,
+    });
     await expect(createdInMedleyRow).toBeVisible();
     const createdInMedleyId = await createdInMedleyRow.getAttribute(
       "data-medley-edit-song-id",

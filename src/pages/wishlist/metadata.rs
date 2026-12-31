@@ -22,4 +22,3 @@ pub(crate) fn SongMetadataBadges(assignment: Signal<SongMetadataAssignment>) -> 
         </Show>
     }
 }
-
