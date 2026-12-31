@@ -159,3 +159,25 @@ pub fn EditIconButton(
         </button>
     }
 }
+
+#[component]
+pub fn DeleteIconButton(
+    label: Signal<String>,
+    test_id: &'static str,
+    on_click: Callback<()>,
+    #[prop(optional)] disabled: Signal<bool>,
+) -> impl IntoView {
+    view! {
+        <button
+            class="wishlist-icon-button is-danger"
+            type="button"
+            aria-label=move || label.get()
+            title=move || label.get()
+            data-testid=test_id
+            disabled=move || disabled.get()
+            on:click=move |_| on_click.run(())
+        >
+            <TrashIcon />
+        </button>
+    }
+}

@@ -4,6 +4,23 @@ type FormBody = web_sys::FormData;
 #[allow(dead_code)]
 type FormBody = ();
 
+#[cfg(feature = "hydrate")]
+pub fn append_target(
+    form: &web_sys::FormData,
+    item_id: Option<uuid::Uuid>,
+    medley_id: Option<uuid::Uuid>,
+) -> Result<(), String> {
+    if let Some(item_id) = item_id {
+        form.append_with_str("item_id", &item_id.to_string())
+            .map_err(|_| "Request failed".to_string())?;
+    }
+    if let Some(medley_id) = medley_id {
+        form.append_with_str("medley_id", &medley_id.to_string())
+            .map_err(|_| "Request failed".to_string())?;
+    }
+    Ok(())
+}
+
 /// Sends a same-origin request, optionally with multipart form data.
 #[cfg_attr(not(feature = "hydrate"), allow(dead_code))]
 pub async fn send_form_request(

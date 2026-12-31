@@ -213,7 +213,6 @@ wishlist-issue-reopen = Wieder öffnen
 wishlist-issue-commented = hat diesen Song vorgeschlagen
 wishlist-description-title = Beschreibung
 wishlist-description-edit = Beschreibung bearbeiten
-wishlist-description-empty = Keine Beschreibung.
 wishlist-song-information = Songinformationen
 wishlist-song-information-empty = Keine weiteren Songinformationen.
 wishlist-song-information-add = Infos ergänzen

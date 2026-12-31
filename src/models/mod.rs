@@ -67,8 +67,8 @@ pub(crate) mod credentials;
 #[cfg(feature = "ssr")]
 pub use credentials::{BootstrapError, BootstrapStatus};
 pub use discussion::{
-    DiscussionAttachment, DiscussionComment, DiscussionEvent, DiscussionThread,
-    MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_COMMENT,
+    DiscussionAttachment, DiscussionComment, DiscussionEvent, DiscussionThread, LabelChange,
+    MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_COMMENT, parse_label_changes,
 };
 #[cfg(feature = "ssr")]
 pub use finance_expense::FinanceExpense;

@@ -2,7 +2,7 @@ use crate::auth::session;
 use crate::models::ProgramEntryRef;
 use crate::models::discussion::{
     IncomingFile, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_COMMENT, attachment_path,
-    create_comment, load_attachment,
+    create_comment, load_attachment, target_from_ids,
 };
 use crate::state::AppState;
 use axum::Router;
@@ -31,18 +31,22 @@ async fn create(State(state): State<AppState>, jar: CookieJar, multipart: Multip
         Err(status) => return status.into_response(),
     };
     match read_comment_upload(multipart).await {
-        Ok(mut upload) => {
-            if let Some(parent_id) = upload.parent_id {
+        Ok(upload) => {
+            let target = if let Some(parent_id) = upload.parent_id {
                 match crate::models::discussion::target_for_comment(&state.pool, parent_id).await {
-                    Ok(target) => upload.target = target,
+                    Ok(target) => target,
                     Err(error) => {
                         return (StatusCode::BAD_REQUEST, error.to_string()).into_response();
                     }
                 }
-            }
+            } else if let Some(target) = upload.target {
+                target
+            } else {
+                return (StatusCode::BAD_REQUEST, "Choose a song or a medley").into_response();
+            };
             match create_comment(
                 &state.pool,
-                upload.target,
+                target,
                 upload.parent_id,
                 member.id,
                 &member.name,
@@ -64,13 +68,7 @@ async fn download(State(state): State<AppState>, jar: CookieJar, Path(id): Path<
     if require_member(&state, &jar).await.is_err() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Ok((target, file_name, content_type)) = load_attachment(&state.pool, id).await else {
-        return StatusCode::NOT_FOUND.into_response();
-    };
-    match tokio::fs::read(attachment_path(target, id)).await {
-        Ok(bytes) => attachment_response(file_name, content_type, bytes),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
-    }
+    download_stored_file(id, load_attachment(&state.pool, id).await).await
 }
 
 async fn upload_page_files(
@@ -112,9 +110,18 @@ async fn download_page_file(
     if require_member(&state, &jar).await.is_err() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let Ok((target, file_name, content_type)) =
-        crate::models::page_files::load_file(&state.pool, id).await
-    else {
+    download_stored_file(
+        id,
+        crate::models::page_files::load_file(&state.pool, id).await,
+    )
+    .await
+}
+
+async fn download_stored_file(
+    id: Uuid,
+    loaded: Result<(ProgramEntryRef, String, String), crate::models::discussion::DiscussionError>,
+) -> Response {
+    let Ok((target, file_name, content_type)) = loaded else {
         return StatusCode::NOT_FOUND.into_response();
     };
     match tokio::fs::read(attachment_path(target, id)).await {
@@ -137,26 +144,27 @@ async fn read_page_upload(
         match field.name() {
             Some("item_id") => item_id = parse_uuid(field.text().await.ok()),
             Some("medley_id") => medley_id = parse_uuid(field.text().await.ok()),
-            Some("file") => {
-                let file_name = field.file_name().unwrap_or("file").to_string();
-                let bytes = field
-                    .bytes()
-                    .await
-                    .map_err(|_| "Each file must be 10 MB or smaller".to_string())?;
-                files.push(IncomingFile {
-                    file_name,
-                    bytes: bytes.to_vec(),
-                });
-            }
+            Some("file") => files.push(read_file_field(field).await?),
             _ => {}
         }
     }
-    let target = match (item_id, medley_id) {
-        (Some(id), None) => ProgramEntryRef::Song(id),
-        (None, Some(id)) => ProgramEntryRef::Medley(id),
-        _ => return Err("Choose a song or a medley".into()),
-    };
+    let target =
+        target_from_ids(item_id, medley_id).map_err(|_| "Choose a song or a medley".to_string())?;
     Ok((target, files))
+}
+
+async fn read_file_field(
+    field: axum::extract::multipart::Field<'_>,
+) -> Result<IncomingFile, String> {
+    let file_name = field.file_name().unwrap_or("file").to_string();
+    let bytes = field
+        .bytes()
+        .await
+        .map_err(|_| "Each file must be 10 MB or smaller".to_string())?;
+    Ok(IncomingFile {
+        file_name,
+        bytes: bytes.to_vec(),
+    })
 }
 
 async fn require_member(
@@ -171,7 +179,7 @@ async fn require_member(
 }
 
 struct CommentUpload {
-    target: ProgramEntryRef,
+    target: Option<ProgramEntryRef>,
     parent_id: Option<Uuid>,
     thread: bool,
     body: String,
@@ -196,24 +204,14 @@ async fn read_comment_upload(mut multipart: Multipart) -> Result<CommentUpload, 
             Some("parent_id") => parent_id = parse_uuid(field.text().await.ok()),
             Some("thread") => thread = field.text().await.ok().as_deref() == Some("true"),
             Some("body") => body = field.text().await.unwrap_or_default(),
-            Some("file") => {
-                let file_name = field.file_name().unwrap_or("file").to_string();
-                let bytes = field
-                    .bytes()
-                    .await
-                    .map_err(|_| "Each file must be 10 MB or smaller".to_string())?;
-                files.push(IncomingFile {
-                    file_name,
-                    bytes: bytes.to_vec(),
-                });
-            }
+            Some("file") => files.push(read_file_field(field).await?),
             _ => {}
         }
     }
-    let target = match (item_id, medley_id, parent_id) {
-        (Some(id), None, _) => ProgramEntryRef::Song(id),
-        (None, Some(id), _) => ProgramEntryRef::Medley(id),
-        (None, None, Some(_)) => ProgramEntryRef::Song(Uuid::nil()),
+    let target = match (item_id, medley_id) {
+        (Some(id), None) => Some(ProgramEntryRef::Song(id)),
+        (None, Some(id)) => Some(ProgramEntryRef::Medley(id)),
+        (None, None) if parent_id.is_some() => None,
         _ => return Err("Choose a song or a medley".into()),
     };
     Ok(CommentUpload {

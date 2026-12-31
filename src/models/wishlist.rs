@@ -1028,18 +1028,15 @@ impl WishlistItem {
             category,
             WishlistCategory::OtherOrdering | WishlistCategory::NotFitMedley
         ) {
-            let is_medley_member: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = $1)",
-            )
-            .bind(item_id)
-            .fetch_one(pool)
-            .await?;
-            if !is_medley_member {
+            if crate::models::discussion::medley_id_for_song(pool, item_id)
+                .await?
+                .is_none()
+            {
                 return Err(WishlistError::MedleyFeedbackRequiresMedley);
             }
         }
 
-        let row: Option<(String,)> = sqlx::query_as(
+        let member_name: String = sqlx::query_scalar(
             r#"
             INSERT INTO wishlist_feedback (wishlist_item_id, member_id, category)
             VALUES ($1, $2, $3)
@@ -1051,11 +1048,8 @@ impl WishlistItem {
         .bind(item_id)
         .bind(member_id)
         .bind(category.to_string())
-        .fetch_optional(pool)
+        .fetch_one(pool)
         .await?;
-        let member_name = row
-            .map(|(name,)| name)
-            .ok_or_else(|| sqlx::Error::RowNotFound)?;
         Ok(Some(WishlistFeedback {
             member_id,
             member_name,
@@ -1533,9 +1527,17 @@ impl WishlistItem {
         status: WishlistStatus,
         member_id: Uuid,
         is_admin: bool,
-    ) -> Result<WishlistStatus, WishlistError> {
+    ) -> Result<(String, WishlistStatus), WishlistError> {
         ensure_items_in_wishlist(pool, &[item_id]).await?;
-        let updated = sqlx::query_scalar::<_, String>(
+        let previous: Option<String> =
+            sqlx::query_scalar("SELECT status FROM wishlist_items WHERE id = $1")
+                .bind(item_id)
+                .fetch_optional(pool)
+                .await?;
+        let Some(previous) = previous else {
+            return Err(WishlistError::NotFound);
+        };
+        let updated = sqlx::query(
             r#"
             UPDATE wishlist_items
             SET status = $1
@@ -1546,21 +1548,28 @@ impl WishlistItem {
               AND NOT EXISTS (
                   SELECT 1 FROM wishlist_medley_items WHERE wishlist_item_id = $2
               )
-            RETURNING status
             "#,
         )
         .bind(status.to_string())
         .bind(item_id)
         .bind(member_id)
         .bind(is_admin)
-        .fetch_optional(pool)
-        .await?;
-        if let Some(updated) = updated {
-            return updated
-                .parse::<WishlistStatus>()
-                .map_err(|error| sqlx::Error::Decode(Box::new(error)).into());
+        .execute(pool)
+        .await?
+        .rows_affected();
+        if updated > 0 {
+            return Ok((previous, status));
         }
-        song_status_error(pool, item_id).await
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_items WHERE id = $1)")
+                .bind(item_id)
+                .fetch_one(pool)
+                .await?;
+        Err(if exists {
+            WishlistError::StatusForbidden
+        } else {
+            WishlistError::NotFound
+        })
     }
 
     /// Changes the stored status of a wishlist medley.
@@ -1570,28 +1579,34 @@ impl WishlistItem {
         status: WishlistStatus,
         member_id: Uuid,
         is_admin: bool,
-    ) -> Result<WishlistStatus, WishlistError> {
+    ) -> Result<(String, WishlistStatus), WishlistError> {
         ensure_medley_in_wishlist(pool, medley_id).await?;
-        let updated = sqlx::query_scalar::<_, String>(
+        let previous: Option<String> =
+            sqlx::query_scalar("SELECT status FROM wishlist_medleys WHERE id = $1")
+                .bind(medley_id)
+                .fetch_optional(pool)
+                .await?;
+        let Some(previous) = previous else {
+            return Err(WishlistError::NotFound);
+        };
+        let updated = sqlx::query(
             r#"
             UPDATE wishlist_medleys
             SET status = $1
             WHERE id = $2
               AND program_position IS NULL
               AND (created_by = $3 OR $4)
-            RETURNING status
             "#,
         )
         .bind(status.to_string())
         .bind(medley_id)
         .bind(member_id)
         .bind(is_admin)
-        .fetch_optional(pool)
-        .await?;
-        if let Some(updated) = updated {
-            return updated
-                .parse::<WishlistStatus>()
-                .map_err(|error| sqlx::Error::Decode(Box::new(error)).into());
+        .execute(pool)
+        .await?
+        .rows_affected();
+        if updated > 0 {
+            return Ok((previous, status));
         }
         let exists: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_medleys WHERE id = $1)")
@@ -1607,13 +1622,9 @@ impl WishlistItem {
 
     /// Moves an open song or its medley to in progress. Later statuses stay unchanged.
     pub async fn advance_open_song(pool: &PgPool, item_id: Uuid) -> Result<bool, WishlistError> {
-        let medley_id: Option<Uuid> = sqlx::query_scalar(
-            "SELECT medley_id FROM wishlist_medley_items WHERE wishlist_item_id = $1",
-        )
-        .bind(item_id)
-        .fetch_optional(pool)
-        .await?;
-        if let Some(medley_id) = medley_id {
+        if let Some(medley_id) =
+            crate::models::discussion::medley_id_for_song(pool, item_id).await?
+        {
             return Self::advance_open_medley(pool, medley_id).await;
         }
         let updated = sqlx::query(
@@ -1724,25 +1735,6 @@ fn validate_description(description: &str) -> Result<String, WishlistError> {
         Err(WishlistError::InvalidDescription(MAX_DESCRIPTION_CHARS))
     } else {
         Ok(description)
-    }
-}
-
-#[cfg(feature = "ssr")]
-async fn song_status_error(pool: &PgPool, item_id: Uuid) -> Result<WishlistStatus, WishlistError> {
-    let row: Option<(bool, Option<Uuid>)> = sqlx::query_as(
-        r#"
-        SELECT item.plan_only, membership.medley_id
-        FROM wishlist_items AS item
-        LEFT JOIN wishlist_medley_items AS membership ON membership.wishlist_item_id = item.id
-        WHERE item.id = $1
-        "#,
-    )
-    .bind(item_id)
-    .fetch_optional(pool)
-    .await?;
-    match row {
-        None => Err(WishlistError::NotFound),
-        Some(_) => Err(WishlistError::StatusForbidden),
     }
 }
 
@@ -3378,7 +3370,8 @@ mod tests {
                 false
             )
             .await
-            .unwrap(),
+            .unwrap()
+            .1,
             WishlistStatus::InProgress
         );
         assert_eq!(
@@ -3390,13 +3383,15 @@ mod tests {
                 false
             )
             .await
-            .unwrap(),
+            .unwrap()
+            .1,
             WishlistStatus::Ready
         );
         assert_eq!(
             WishlistItem::set_song_status(&pool, song.id, WishlistStatus::Rejected, admin.id, true)
                 .await
-                .unwrap(),
+                .unwrap()
+                .1,
             WishlistStatus::Rejected
         );
         assert_eq!(

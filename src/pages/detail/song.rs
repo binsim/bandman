@@ -28,6 +28,7 @@ pub(super) fn SongDetail(
 ) -> impl IntoView {
     let id = item.id;
     let in_program = item.program_position.is_some();
+    let plan_only = item.plan_only;
     let item = RwSignal::new(item);
     let current_label_ids = move || {
         item.get_untracked()
@@ -39,7 +40,7 @@ pub(super) fn SongDetail(
     let label_ids = RwSignal::new(current_label_ids());
     let can_edit = member.role == MemberRole::Admin
         || item.get_untracked().proposed_by_id == Some(member.id)
-        || item.get_untracked().plan_only;
+        || plan_only;
     let editing = RwSignal::new(false);
     let edit_pending = RwSignal::new(false);
     let label_save_pending = RwSignal::new(false);
@@ -141,6 +142,11 @@ pub(super) fn SongDetail(
     let reviews_member = member.clone();
     let files_member_id = member.id;
     let files_admin = member.role == MemberRole::Admin;
+    let status = Signal::derive(move || item.get().status);
+    let on_status = Callback::new(move |status| {
+        item.update(|item| item.status = status);
+        on_updated.run(item.get_untracked());
+    });
     let move_pending = RwSignal::new(false);
     let move_error = RwSignal::new(Option::<String>::None);
     let move_to_program = Callback::new({
@@ -180,17 +186,14 @@ pub(super) fn SongDetail(
     view! {
         <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
         <IssueHeading
-            status=Signal::derive(move || item.get().status)
+            status
             in_program
-            plan_only=item.get_untracked().plan_only
+            plan_only=plan_only
             on_plan=Signal::derive(move || item.get().on_plan || item.get().plan_only)
             can_change=can_edit && item.get_untracked().medley_id.is_none() && !in_program
             item_id=Some(id)
             medley_id=None
-            on_status=Some(Callback::new(move |status| {
-                item.update(|item| item.status = status);
-                on_updated.run(item.get_untracked());
-            }))
+            on_status=Some(on_status)
             byline=Signal::derive(move || {
                 Some(tr!("wishlist-proposed-by", {"name" => item.get().proposed_by}).to_string())
             })
@@ -205,16 +208,12 @@ pub(super) fn SongDetail(
                     can_edit=can_edit && !in_program
                     item_id=Some(id)
                     medley_id=None
+                    status
+                    in_program
+                    plan_only=plan_only
+                    on_status
                     on_saved=Callback::new(move |description| {
-                        item.update(|item| {
-                            item.description = description;
-                            if item.status == WishlistStatus::Open
-                                && !in_program
-                                && !item.plan_only
-                            {
-                                item.status = WishlistStatus::InProgress;
-                            }
-                        });
+                        item.update(|item| item.description = description);
                         on_updated.run(item.get_untracked());
                     })
                 />
@@ -223,16 +222,13 @@ pub(super) fn SongDetail(
                     medley_id=None
                     member=discussion_member.clone()
                     items
-                    status=Signal::derive(move || item.get().status)
+                    status
                     in_program
-                    plan_only=item.get_untracked().plan_only
+                    plan_only=plan_only
                     can_change=Signal::derive(move || {
                         can_edit && item.get().medley_id.is_none() && !item.get().plan_only
                     })
-                    on_status=Callback::new(move |status| {
-                        item.update(|item| item.status = status);
-                        on_updated.run(item.get_untracked());
-                    })
+                    on_status
                 />
                 <Show when=move || {
                     item.get().medley_id.is_none()
@@ -328,13 +324,10 @@ pub(super) fn SongDetail(
                     medley_id=None
                     member_id=files_member_id
                     is_admin=files_admin
-                    status=Signal::derive(move || item.get().status)
+                    status
                     in_program
-                    plan_only=item.get_untracked().plan_only
-                    on_status=Callback::new(move |status| {
-                        item.update(|item| item.status = status);
-                        on_updated.run(item.get_untracked());
-                    })
+                    plan_only=plan_only
+                    on_status
                 />
                 <Show when=move || {
                     item.get().medley_id.is_none() && !in_program && !item.get().plan_only

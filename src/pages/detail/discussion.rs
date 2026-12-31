@@ -1,4 +1,4 @@
-use super::chrome::{member_avatar_style, member_initial};
+use super::chrome::member_avatar;
 use super::discussion_api::wishlist_discussion;
 use super::discussion_event::EventRow;
 use super::discussion_thread::CommentThread;
@@ -84,6 +84,8 @@ pub(super) fn DiscussionPanel(
                                 <DiscussionTimeline
                                     thread
                                     member=member_store.get_value()
+                                    item_id
+                                    medley_id
                                     reload
                                     expanded_threads
                                     collapsed_threads
@@ -104,8 +106,7 @@ pub(super) fn DiscussionPanel(
                     item_id
                     medley_id
                     parent_id=None
-                    initial=member_initial(&member_store.get_value().name)
-                    avatar_style=member_avatar_style(&member_store.get_value().name)
+                    author_name=member_store.get_value().name
                     reload
                     status
                     in_program
@@ -122,6 +123,8 @@ pub(super) fn DiscussionPanel(
 fn DiscussionTimeline(
     thread: DiscussionThread,
     member: Member,
+    item_id: Option<uuid::Uuid>,
+    medley_id: Option<uuid::Uuid>,
     reload: RwSignal<u32>,
     expanded_threads: RwSignal<std::collections::HashSet<uuid::Uuid>>,
     collapsed_threads: RwSignal<std::collections::HashSet<uuid::Uuid>>,
@@ -151,7 +154,10 @@ fn DiscussionTimeline(
             replies: thread_replies,
         });
     }
-    entries.sort_by_key(TimelineEntry::created_at);
+    entries.sort_by_key(|entry| match entry {
+        TimelineEntry::Comment { comment, .. } => comment.created_at,
+        TimelineEntry::Event(event) => event.created_at,
+    });
 
     view! {
         <div class="wishlist-discussion-timeline">
@@ -162,6 +168,8 @@ fn DiscussionTimeline(
                         comment
                         replies
                         member=member.get_value()
+                        item_id
+                        medley_id
                         reload
                         expanded_threads
                         collapsed_threads
@@ -185,15 +193,6 @@ enum TimelineEntry {
     Event(DiscussionEvent),
 }
 
-impl TimelineEntry {
-    fn created_at(&self) -> chrono::DateTime<chrono::Utc> {
-        match self {
-            Self::Comment { comment, .. } => comment.created_at,
-            Self::Event(event) => event.created_at,
-        }
-    }
-}
-
 #[cfg(feature = "hydrate")]
 fn open_thread_count(thread: &DiscussionThread) -> usize {
     thread
@@ -208,14 +207,13 @@ pub(super) fn CommentForm(
     item_id: Option<uuid::Uuid>,
     medley_id: Option<uuid::Uuid>,
     parent_id: Option<uuid::Uuid>,
-    initial: String,
-    avatar_style: String,
+    author_name: String,
     reload: RwSignal<u32>,
-    #[prop(optional)] status: Option<Signal<WishlistStatus>>,
-    #[prop(optional)] in_program: bool,
-    #[prop(optional)] plan_only: bool,
+    status: Signal<WishlistStatus>,
+    in_program: bool,
+    plan_only: bool,
     #[prop(optional)] can_change: Option<Signal<bool>>,
-    #[prop(optional)] on_status: Option<Callback<WishlistStatus>>,
+    on_status: Callback<WishlistStatus>,
     #[prop(optional)] on_success: Option<Callback<()>>,
     #[prop(optional)] show_resolve: bool,
     #[prop(optional)] resolved: bool,
@@ -223,7 +221,8 @@ pub(super) fn CommentForm(
     let body = RwSignal::new(String::new());
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
-    let show_issue_actions = parent_id.is_none() && status.is_some() && can_change.is_some();
+    let nested = parent_id.is_some();
+    let rejected = move || status.get() == WishlistStatus::Rejected;
     let clear_form = move || {
         body.set(String::new());
         if let Some(on_success) = on_success {
@@ -231,25 +230,16 @@ pub(super) fn CommentForm(
         }
         reload.update(|value| *value += 1);
     };
-    let mark_started = move || {
-        if !in_program
-            && !plan_only
-            && status.is_some_and(|value| value.get_untracked() == WishlistStatus::Open)
-            && let Some(on_status) = on_status
-        {
-            on_status.run(WishlistStatus::InProgress);
-        }
-    };
-    let submit = move |_| {
+    let post = move |thread: bool| {
         if pending.get() {
             return;
         }
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            match post_comment(item_id, medley_id, parent_id, false, &body.get()).await {
+            match post_comment(item_id, medley_id, parent_id, thread, &body.get()).await {
                 Ok(()) => {
-                    mark_started();
+                    mark_open_started(status, in_program, plan_only, on_status);
                     clear_form();
                 }
                 Err(message) => error.set(Some(message)),
@@ -257,17 +247,17 @@ pub(super) fn CommentForm(
             pending.set(false);
         });
     };
-    let set_issue_status = move |next: WishlistStatus, with_comment: bool| {
+    let set_issue_status = move |next: WishlistStatus| {
         if pending.get() {
             return;
         }
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            if with_comment
-                && !body.get().trim().is_empty()
-                && let Err(message) =
-                    post_comment(item_id, medley_id, parent_id, false, &body.get()).await
+            if let Err(message) = post_draft_and_mark(
+                item_id, medley_id, parent_id, body, status, in_program, plan_only, on_status,
+            )
+            .await
             {
                 error.set(Some(message));
                 pending.set(false);
@@ -275,9 +265,7 @@ pub(super) fn CommentForm(
             }
             match wishlist_set_status(item_id, medley_id, next).await {
                 Ok(saved) => {
-                    if let Some(on_status) = on_status {
-                        on_status.run(saved);
-                    }
+                    on_status.run(saved);
                     clear_form();
                 }
                 Err(message) => error.set(Some(message.to_string())),
@@ -285,25 +273,6 @@ pub(super) fn CommentForm(
             pending.set(false);
         });
     };
-    let start_thread = move |_| {
-        if pending.get() {
-            return;
-        }
-        pending.set(true);
-        error.set(None);
-        leptos::task::spawn_local(async move {
-            match post_comment(item_id, medley_id, parent_id, true, &body.get()).await {
-                Ok(()) => {
-                    mark_started();
-                    clear_form();
-                }
-                Err(message) => error.set(Some(message)),
-            }
-            pending.set(false);
-        });
-    };
-
-    let nested = parent_id.is_some();
     let close_thread = move |_| {
         let Some(comment_id) = parent_id else {
             return;
@@ -314,16 +283,14 @@ pub(super) fn CommentForm(
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            if !body.get().trim().is_empty()
-                && let Err(message) =
-                    post_comment(item_id, medley_id, parent_id, false, &body.get()).await
+            if let Err(message) = post_draft_and_mark(
+                item_id, medley_id, parent_id, body, status, in_program, plan_only, on_status,
+            )
+            .await
             {
                 error.set(Some(message));
                 pending.set(false);
                 return;
-            }
-            if !body.get().trim().is_empty() {
-                mark_started();
             }
             match super::discussion_api::wishlist_set_thread_resolved(comment_id, true).await {
                 Ok(()) => {
@@ -337,13 +304,16 @@ pub(super) fn CommentForm(
     };
     view! {
         <div class=if nested { "wishlist-discussion-reply-form" } else { "wishlist-issue-timeline-row wishlist-discussion-composer" }>
-            <span class="wishlist-issue-avatar" style=avatar_style.clone() aria-hidden="true">{initial.clone()}</span>
-            <div class=if nested { "wishlist-discussion-form-fields" } else { "wishlist-issue-comment wishlist-discussion-composer-card" }>
+            {member_avatar(author_name.clone())}
             <form
-                class="wishlist-discussion-form"
+                class=if nested {
+                    "wishlist-discussion-form"
+                } else {
+                    "wishlist-discussion-form wishlist-issue-comment wishlist-discussion-composer-card"
+                }
                 on:submit=move |event| {
                     event.prevent_default();
-                    submit(());
+                    post(false);
                 }
             >
                 <textarea
@@ -359,108 +329,134 @@ pub(super) fn CommentForm(
                     data-testid="wishlist-discussion-input"
                 />
                 <div class="wishlist-discussion-actions">
-                    <div class="wishlist-discussion-actions-end">
-                        <Show when=move || {
-                            show_issue_actions
-                                && can_change.is_some_and(|allowed| allowed.get())
-                                && !in_program
-                                && !plan_only
-                        }>
-                            <Show when=move || status.is_some_and(|value| value.get() != WishlistStatus::Rejected)>
-                                <button
-                                    class="btn btn-ghost btn-danger btn-sm"
-                                    type="button"
-                                    data-testid="wishlist-issue-close"
-                                    disabled=move || pending.get()
-                                    on:click=move |_| set_issue_status(WishlistStatus::Rejected, true)
-                                >
-                                    {move || tr!("wishlist-issue-close")}
-                                </button>
-                            </Show>
-                            <Show when=move || status.is_some_and(|value| value.get() == WishlistStatus::Rejected)>
-                                <button
-                                    class="btn btn-ghost btn-sm"
-                                    type="button"
-                                    data-testid="wishlist-issue-reopen"
-                                    disabled=move || pending.get()
-                                    on:click=move |_| set_issue_status(WishlistStatus::Open, true)
-                                >
-                                    {move || tr!("wishlist-issue-reopen")}
-                                </button>
-                            </Show>
-                        </Show>
-                        <Show when=move || show_resolve>
-                            <button
-                                class="btn btn-ghost btn-sm"
-                                type="button"
-                                data-testid="wishlist-thread-resolve"
-                                disabled=move || pending.get()
-                                on:click=close_thread
-                            >
-                                {move || tr!("wishlist-thread-resolve")}
-                            </button>
-                        </Show>
-                        <Show
-                            when=move || parent_id.is_none()
-                            fallback=move || view! {
-                                <button class="btn btn-primary btn-sm" type="submit" data-testid="wishlist-discussion-submit"
-                                    disabled=move || pending.get()>
-                                    {move || {
-                                        if resolved {
-                                            tr!("wishlist-thread-reopen")
-                                        } else {
-                                            tr!("wishlist-comment-reply")
-                                        }
-                                    }}
-                                </button>
+                    <Show when=move || {
+                        can_change.is_some_and(|allowed| allowed.get())
+                            && !in_program
+                            && !plan_only
+                    }>
+                        <button
+                            class="btn btn-ghost btn-sm"
+                            class:btn-danger=move || !rejected()
+                            type="button"
+                            data-testid=move || {
+                                if rejected() {
+                                    "wishlist-issue-reopen"
+                                } else {
+                                    "wishlist-issue-close"
+                                }
+                            }
+                            disabled=move || pending.get()
+                            on:click=move |_| {
+                                set_issue_status(if rejected() {
+                                    WishlistStatus::Open
+                                } else {
+                                    WishlistStatus::Rejected
+                                });
                             }
                         >
-                            <SplitButton
-                                label=Signal::derive(move || tr!("wishlist-discussion-submit").to_string())
-                                disabled=Signal::derive(move || pending.get())
-                                submit=true
-                                actions=Signal::derive(move || {
-                                    vec![
-                                        SplitAction {
-                                            id: "comment".to_string(),
-                                            label: tr!("wishlist-discussion-submit").to_string(),
-                                            description: Some(
-                                                tr!("wishlist-discussion-submit-help").to_string(),
-                                            ),
-                                            test_id: "wishlist-discussion-comment-action".to_string(),
-                                        },
-                                        SplitAction {
-                                            id: "thread".to_string(),
-                                            label: tr!("wishlist-discussion-start-thread").to_string(),
-                                            description: Some(
-                                                tr!("wishlist-discussion-start-thread-help")
-                                                    .to_string(),
-                                            ),
-                                            test_id: "wishlist-discussion-start-thread".to_string(),
-                                        },
-                                    ]
-                                })
-                                on_action=Callback::new(move |id| {
-                                    if id == "thread" {
-                                        start_thread(());
+                            {move || {
+                                if rejected() {
+                                    tr!("wishlist-issue-reopen")
+                                } else {
+                                    tr!("wishlist-issue-close")
+                                }
+                            }}
+                        </button>
+                    </Show>
+                    <Show when=move || show_resolve>
+                        <button
+                            class="btn btn-ghost btn-sm"
+                            type="button"
+                            data-testid="wishlist-thread-resolve"
+                            disabled=move || pending.get()
+                            on:click=close_thread
+                        >
+                            {move || tr!("wishlist-thread-resolve")}
+                        </button>
+                    </Show>
+                    <Show
+                        when=move || parent_id.is_none()
+                        fallback=move || view! {
+                            <button class="btn btn-primary btn-sm" type="submit" data-testid="wishlist-discussion-submit"
+                                disabled=move || pending.get()>
+                                {move || {
+                                    if resolved {
+                                        tr!("wishlist-thread-reopen")
                                     } else {
-                                        submit(());
+                                        tr!("wishlist-comment-reply")
                                     }
-                                })
-                                primary_test_id="wishlist-discussion-submit"
-                                menu_test_id="wishlist-discussion-more"
-                                menu_label=Signal::derive(move || tr!("split-button-more").to_string())
-                            />
-                        </Show>
-                    </div>
+                                }}
+                            </button>
+                        }
+                    >
+                        <SplitButton
+                            label=Signal::derive(move || tr!("wishlist-discussion-submit").to_string())
+                            disabled=Signal::derive(move || pending.get())
+                            submit=true
+                            actions=Signal::derive(move || {
+                                vec![
+                                    SplitAction {
+                                        id: "comment".to_string(),
+                                        label: tr!("wishlist-discussion-submit").to_string(),
+                                        description: Some(
+                                            tr!("wishlist-discussion-submit-help").to_string(),
+                                        ),
+                                        test_id: "wishlist-discussion-comment-action".to_string(),
+                                    },
+                                    SplitAction {
+                                        id: "thread".to_string(),
+                                        label: tr!("wishlist-discussion-start-thread").to_string(),
+                                        description: Some(
+                                            tr!("wishlist-discussion-start-thread-help")
+                                                .to_string(),
+                                        ),
+                                        test_id: "wishlist-discussion-start-thread".to_string(),
+                                    },
+                                ]
+                            })
+                            on_action=Callback::new(move |id| post(id == "thread"))
+                            primary_test_id="wishlist-discussion-submit"
+                            menu_test_id="wishlist-discussion-more"
+                            menu_label=Signal::derive(move || tr!("split-button-more").to_string())
+                        />
+                    </Show>
                 </div>
                 <Show when=move || error.get().is_some()>
                     <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
                 </Show>
             </form>
-            </div>
         </div>
     }
+}
+
+pub(super) fn mark_open_started(
+    status: Signal<WishlistStatus>,
+    in_program: bool,
+    plan_only: bool,
+    on_status: Callback<WishlistStatus>,
+) {
+    if !in_program && !plan_only && status.get_untracked() == WishlistStatus::Open {
+        on_status.run(WishlistStatus::InProgress);
+    }
+}
+
+async fn post_draft_and_mark(
+    item_id: Option<uuid::Uuid>,
+    medley_id: Option<uuid::Uuid>,
+    parent_id: Option<uuid::Uuid>,
+    body: RwSignal<String>,
+    status: Signal<WishlistStatus>,
+    in_program: bool,
+    plan_only: bool,
+    on_status: Callback<WishlistStatus>,
+) -> Result<(), String> {
+    let text = body.get();
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    post_comment(item_id, medley_id, parent_id, false, &text).await?;
+    mark_open_started(status, in_program, plan_only, on_status);
+    Ok(())
 }
 
 async fn post_comment(
@@ -472,20 +468,14 @@ async fn post_comment(
 ) -> Result<(), String> {
     #[cfg(feature = "hydrate")]
     {
+        if parent_id.is_none() && item_id.is_none() && medley_id.is_none() {
+            return Err("Request failed".into());
+        }
         let form = web_sys::FormData::new().map_err(|_| "Request failed".to_string())?;
-        if let Some(item_id) = item_id {
-            form.append_with_str("item_id", &item_id.to_string())
-                .map_err(|_| "Request failed".to_string())?;
-        }
-        if let Some(medley_id) = medley_id {
-            form.append_with_str("medley_id", &medley_id.to_string())
-                .map_err(|_| "Request failed".to_string())?;
-        }
+        crate::pages::form_post::append_target(&form, item_id, medley_id)?;
         if let Some(parent_id) = parent_id {
             form.append_with_str("parent_id", &parent_id.to_string())
                 .map_err(|_| "Request failed".to_string())?;
-        } else if item_id.is_none() && medley_id.is_none() {
-            return Err("Request failed".into());
         }
         form.append_with_str("body", body)
             .map_err(|_| "Request failed".to_string())?;

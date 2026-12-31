@@ -1,23 +1,9 @@
 use crate::models::DiscussionThread;
-#[cfg(feature = "ssr")]
-use crate::models::ProgramEntryRef;
 use leptos::prelude::*;
 
 #[cfg(feature = "ssr")]
 fn server_error(error: impl ToString) -> ServerFnError {
     ServerFnError::new(error.to_string())
-}
-
-#[cfg(feature = "ssr")]
-fn parse_target(
-    item_id: Option<uuid::Uuid>,
-    medley_id: Option<uuid::Uuid>,
-) -> Result<ProgramEntryRef, ServerFnError> {
-    match (item_id, medley_id) {
-        (Some(id), None) => Ok(ProgramEntryRef::Song(id)),
-        (None, Some(id)) => Ok(ProgramEntryRef::Medley(id)),
-        _ => Err(ServerFnError::new("Choose a song or a medley")),
-    }
 }
 
 #[server(WishlistDiscussion, "/api")]
@@ -27,7 +13,8 @@ pub(crate) async fn wishlist_discussion(
 ) -> Result<DiscussionThread, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
-    let target = parse_target(item_id, medley_id)?;
+    let target = crate::models::discussion::target_from_ids(item_id, medley_id)
+        .map_err(|_| ServerFnError::new("Choose a song or a medley"))?;
     let mut thread = crate::models::discussion::load_thread(&pool, target)
         .await
         .map_err(server_error)?;
@@ -85,7 +72,8 @@ pub(crate) async fn wishlist_page_files(
 ) -> Result<Vec<crate::models::PageFile>, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     crate::auth::session::require_member().await?;
-    let target = parse_target(item_id, medley_id)?;
+    let target = crate::models::discussion::target_from_ids(item_id, medley_id)
+        .map_err(|_| ServerFnError::new("Choose a song or a medley"))?;
     crate::models::page_files::list_files(&pool, target)
         .await
         .map_err(server_error)

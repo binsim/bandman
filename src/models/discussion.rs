@@ -43,6 +43,50 @@ pub struct DiscussionEvent {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Clone)]
+pub struct LabelChange {
+    pub added: bool,
+    pub name: String,
+    pub color: String,
+}
+
+pub fn parse_label_changes(detail: &str) -> Vec<LabelChange> {
+    let parts = detail.split('\n').collect::<Vec<_>>();
+    if parts.len() < 3 || !parts.len().is_multiple_of(3) {
+        return Vec::new();
+    }
+    let mut changes = Vec::new();
+    for chunk in parts.chunks(3) {
+        let added = match chunk[0] {
+            "added" => true,
+            "removed" => false,
+            _ => return Vec::new(),
+        };
+        changes.push(LabelChange {
+            added,
+            name: chunk[1].to_string(),
+            color: chunk[2].to_string(),
+        });
+    }
+    changes
+}
+
+#[cfg(feature = "ssr")]
+fn label_changes_detail(changes: &[LabelChange]) -> String {
+    changes
+        .iter()
+        .map(|change| {
+            format!(
+                "{}\n{}\n{}",
+                if change.added { "added" } else { "removed" },
+                change.name,
+                change.color
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscussionThread {
     pub comments: Vec<DiscussionComment>,
@@ -81,19 +125,15 @@ pub struct IncomingFile {
 
 #[cfg(feature = "ssr")]
 pub fn discussion_dir(target: ProgramEntryRef) -> std::path::PathBuf {
-    std::path::PathBuf::from("uploads/discussion").join(target_id(target).to_string())
+    let id = match target {
+        ProgramEntryRef::Song(id) | ProgramEntryRef::Medley(id) => id,
+    };
+    std::path::PathBuf::from("uploads/discussion").join(id.to_string())
 }
 
 #[cfg(feature = "ssr")]
 pub fn attachment_path(target: ProgramEntryRef, attachment_id: Uuid) -> std::path::PathBuf {
     discussion_dir(target).join(attachment_id.to_string())
-}
-
-#[cfg(feature = "ssr")]
-fn target_id(target: ProgramEntryRef) -> Uuid {
-    match target {
-        ProgramEntryRef::Song(id) | ProgramEntryRef::Medley(id) => id,
-    }
 }
 
 #[cfg(feature = "ssr")]
@@ -178,17 +218,11 @@ pub async fn create_comment(
     if let Some(parent_id) = parent_id {
         ensure_parent(pool, target, parent_id).await?;
     }
-    let mut stored = Vec::new();
-    for file in files {
-        stored.push(validate_attachment(&file.file_name, &file.bytes)?);
-    }
+    let stored = validated_uploads(files)?;
+    let attachment_ids: Vec<Uuid> = stored.iter().map(|(id, _, _)| *id).collect();
 
     let comment_id = Uuid::new_v4();
-    let attachment_ids: Vec<Uuid> = files.iter().map(|_| Uuid::new_v4()).collect();
-    if let Err(error) = write_files(target, &attachment_ids, files).await {
-        remove_files(target, &attachment_ids).await;
-        return Err(error);
-    }
+    write_files(target, &attachment_ids, files).await?;
 
     let saved = save_comment(
         pool,
@@ -201,9 +235,7 @@ pub async fn create_comment(
             author_name,
             body: &body,
         },
-        &attachment_ids,
         &stored,
-        files,
     )
     .await;
     if saved.is_err() {
@@ -214,6 +246,23 @@ pub async fn create_comment(
     Ok(comment_id)
 }
 
+/// Songs inside a medley record history on the medley.
+#[cfg(feature = "ssr")]
+async fn history_target(pool: &PgPool, target: ProgramEntryRef) -> Option<ProgramEntryRef> {
+    let resolved = match target {
+        ProgramEntryRef::Song(item_id) => match medley_id_for_song(pool, item_id).await {
+            Ok(Some(medley_id)) => ProgramEntryRef::Medley(medley_id),
+            Ok(None) => target,
+            Err(error) => {
+                tracing::warn!(%error, "Could not resolve discussion target");
+                return None;
+            }
+        },
+        ProgramEntryRef::Medley(_) => target,
+    };
+    Some(resolved)
+}
+
 /// Moves an open song or medley to in progress after work has started.
 #[cfg(feature = "ssr")]
 pub async fn mark_open_in_progress(
@@ -222,6 +271,9 @@ pub async fn mark_open_in_progress(
     actor_id: Uuid,
     actor_name: &str,
 ) {
+    let Some(target) = history_target(pool, target).await else {
+        return;
+    };
     let advanced = match target {
         ProgramEntryRef::Song(item_id) => {
             crate::models::WishlistItem::advance_open_song(pool, item_id).await
@@ -229,10 +281,13 @@ pub async fn mark_open_in_progress(
         ProgramEntryRef::Medley(medley_id) => {
             crate::models::WishlistItem::advance_open_medley(pool, medley_id).await
         }
-    }
-    .unwrap_or(false);
-    if advanced {
-        record_status_event(pool, target, actor_id, actor_name, "open", "in_progress").await;
+    };
+    match advanced {
+        Ok(true) => {
+            record_status_event(pool, target, actor_id, actor_name, "open", "in_progress").await;
+        }
+        Ok(false) => {}
+        Err(error) => tracing::warn!(%error, "Could not move open work to in progress"),
     }
 }
 
@@ -255,7 +310,16 @@ pub async fn edit_comment(
     .execute(pool)
     .await?;
     if updated.rows_affected() == 0 {
-        return comment_write_error(pool, comment_id).await;
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_comments WHERE id = $1)")
+                .bind(comment_id)
+                .fetch_one(pool)
+                .await?;
+        return Err(if exists {
+            DiscussionError::Forbidden
+        } else {
+            DiscussionError::NotFound
+        });
     }
     Ok(())
 }
@@ -338,44 +402,6 @@ pub async fn set_thread_resolved(
 }
 
 #[cfg(feature = "ssr")]
-pub async fn has_open_threads(
-    pool: &PgPool,
-    target: ProgramEntryRef,
-) -> Result<bool, DiscussionError> {
-    let (item_id, medley_id) = split_target(target);
-    sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1
-            FROM wishlist_comments AS comment
-            WHERE comment.wishlist_item_id IS NOT DISTINCT FROM $1
-              AND comment.medley_id IS NOT DISTINCT FROM $2
-              AND comment.parent_id IS NULL
-              AND comment.resolved = FALSE
-              AND (
-                    comment.thread = TRUE
-                    OR EXISTS (
-                        SELECT 1 FROM wishlist_comments AS reply
-                        WHERE reply.parent_id = comment.id
-                    )
-              )
-              AND (
-                    comment.deleted_at IS NULL
-                    OR EXISTS (
-                        SELECT 1 FROM wishlist_comments AS reply
-                        WHERE reply.parent_id = comment.id
-                          AND reply.deleted_at IS NULL
-                    )
-              )
-         )",
-    )
-    .bind(item_id)
-    .bind(medley_id)
-    .fetch_one(pool)
-    .await
-    .map_err(Into::into)
-}
-
-#[cfg(feature = "ssr")]
 pub async fn record_event(
     pool: &PgPool,
     target: ProgramEntryRef,
@@ -384,7 +410,25 @@ pub async fn record_event(
     kind: &str,
     detail: &str,
 ) {
-    if let Err(error) = insert_event(pool, target, actor_id, actor_name, kind, detail).await {
+    let Some(target) = history_target(pool, target).await else {
+        return;
+    };
+    let (item_id, medley_id) = split_target(target);
+    if let Err(error) = sqlx::query(
+        "INSERT INTO wishlist_events
+            (id, wishlist_item_id, medley_id, actor_id, actor_name, kind, detail)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(item_id)
+    .bind(medley_id)
+    .bind(actor_id)
+    .bind(actor_name)
+    .bind(kind)
+    .bind(detail)
+    .execute(pool)
+    .await
+    {
         tracing::warn!(%error, "Could not store discussion event");
     }
 }
@@ -402,10 +446,18 @@ pub async fn record_status_event(
     if previous == next {
         return;
     }
-    match replace_recent_status_event(pool, target, actor_id, next).await {
-        Ok(true) => return,
-        Ok(false) => {}
-        Err(error) => tracing::warn!(%error, "Could not check recent status events"),
+    let Some(target) = history_target(pool, target).await else {
+        return;
+    };
+    let merged = match replace_recent_status_event(pool, target, actor_id, next).await {
+        Ok(merged) => merged,
+        Err(error) => {
+            tracing::warn!(%error, "Could not check recent status events");
+            false
+        }
+    };
+    if merged {
+        return;
     }
     record_event(
         pool,
@@ -425,14 +477,30 @@ pub async fn record_label_event(
     target: ProgramEntryRef,
     actor_id: Uuid,
     actor_name: &str,
-    detail: &str,
+    change: &LabelChange,
 ) {
-    match update_recent_label_event(pool, target, actor_id, detail).await {
-        Ok(true) => return,
-        Ok(false) => {}
-        Err(error) => tracing::warn!(%error, "Could not check recent label events"),
+    let Some(target) = history_target(pool, target).await else {
+        return;
+    };
+    let merged = match update_recent_label_event(pool, target, actor_id, change).await {
+        Ok(merged) => merged,
+        Err(error) => {
+            tracing::warn!(%error, "Could not check recent label events");
+            false
+        }
+    };
+    if merged {
+        return;
     }
-    record_event(pool, target, actor_id, actor_name, "labels", detail).await;
+    record_event(
+        pool,
+        target,
+        actor_id,
+        actor_name,
+        "labels",
+        &label_changes_detail(std::slice::from_ref(change)),
+    )
+    .await;
 }
 
 #[cfg(feature = "ssr")]
@@ -452,20 +520,11 @@ pub async fn target_for_comment(
 }
 
 #[cfg(feature = "ssr")]
-pub async fn target_for_song(
-    pool: &PgPool,
-    item_id: Uuid,
-) -> Result<ProgramEntryRef, DiscussionError> {
-    let medley_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT medley_id FROM wishlist_medley_items WHERE wishlist_item_id = $1",
-    )
-    .bind(item_id)
-    .fetch_optional(pool)
-    .await?;
-    Ok(match medley_id {
-        Some(medley_id) => ProgramEntryRef::Medley(medley_id),
-        None => ProgramEntryRef::Song(item_id),
-    })
+pub async fn medley_id_for_song(pool: &PgPool, item_id: Uuid) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT medley_id FROM wishlist_medley_items WHERE wishlist_item_id = $1")
+        .bind(item_id)
+        .fetch_optional(pool)
+        .await
 }
 
 #[cfg(feature = "ssr")]
@@ -517,54 +576,37 @@ async fn update_recent_label_event(
     pool: &PgPool,
     target: ProgramEntryRef,
     actor_id: Uuid,
-    detail: &str,
+    change: &LabelChange,
 ) -> Result<bool, sqlx::Error> {
-    let Some(change) = parse_label_change(detail) else {
+    let Some(last) = latest_event(pool, target).await? else {
         return Ok(false);
     };
-    let change_name = change.1.clone();
-    let (item_id, medley_id) = split_target(target);
-    let last: Option<(Uuid, Option<Uuid>, String, String, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, actor_id, kind, detail, created_at
-         FROM wishlist_events
-         WHERE wishlist_item_id IS NOT DISTINCT FROM $1
-           AND medley_id IS NOT DISTINCT FROM $2
-         ORDER BY created_at DESC, id DESC
-         LIMIT 1",
-    )
-    .bind(item_id)
-    .bind(medley_id)
-    .fetch_optional(pool)
-    .await?;
-    let Some((id, last_actor, kind, last_detail, created_at)) = last else {
-        return Ok(false);
-    };
-    let mut changes = parse_label_changes(&last_detail);
-    if kind != "labels"
-        || last_actor != Some(actor_id)
-        || changes.is_empty()
-        || Utc::now() - created_at > chrono::Duration::minutes(5)
+    let mut recent = parse_label_changes(&last.detail);
+    if last.kind != "labels"
+        || last.actor_id != Some(actor_id)
+        || recent.is_empty()
+        || Utc::now() - last.created_at > chrono::Duration::minutes(5)
     {
         return Ok(false);
     }
-    if let Some(index) = changes
+    if let Some(index) = recent
         .iter()
-        .rposition(|existing| existing.1 == change_name && existing.0 != change.0)
+        .rposition(|existing| existing.name == change.name && existing.added != change.added)
     {
-        changes.remove(index);
+        recent.remove(index);
     } else {
-        changes.push(change);
+        recent.push(change.clone());
     }
-    if changes.is_empty() {
+    if recent.is_empty() {
         sqlx::query("DELETE FROM wishlist_events WHERE id = $1")
-            .bind(id)
+            .bind(last.id)
             .execute(pool)
             .await?;
         return Ok(true);
     }
     sqlx::query("UPDATE wishlist_events SET detail = $1, created_at = NOW() WHERE id = $2")
-        .bind(label_changes_detail(&changes))
-        .bind(id)
+        .bind(label_changes_detail(&recent))
+        .bind(last.id)
         .execute(pool)
         .await?;
     Ok(true)
@@ -577,8 +619,51 @@ async fn replace_recent_status_event(
     actor_id: Uuid,
     next: &str,
 ) -> Result<bool, sqlx::Error> {
+    let Some(last) = latest_event(pool, target).await? else {
+        return Ok(false);
+    };
+    if last.kind != "status"
+        || last.actor_id != Some(actor_id)
+        || Utc::now() - last.created_at > chrono::Duration::minutes(5)
+    {
+        return Ok(false);
+    }
+    let next_detail = match last.detail.split_once('\n') {
+        Some((burst_from, _)) if burst_from == next => {
+            sqlx::query("DELETE FROM wishlist_events WHERE id = $1")
+                .bind(last.id)
+                .execute(pool)
+                .await?;
+            return Ok(true);
+        }
+        Some((burst_from, _)) => format!("{burst_from}\n{next}"),
+        None => next.to_string(),
+    };
+    sqlx::query("UPDATE wishlist_events SET detail = $1, created_at = NOW() WHERE id = $2")
+        .bind(next_detail)
+        .bind(last.id)
+        .execute(pool)
+        .await?;
+    Ok(true)
+}
+
+#[cfg(feature = "ssr")]
+#[derive(sqlx::FromRow)]
+struct LatestEvent {
+    id: Uuid,
+    actor_id: Option<Uuid>,
+    kind: String,
+    detail: String,
+    created_at: DateTime<Utc>,
+}
+
+#[cfg(feature = "ssr")]
+async fn latest_event(
+    pool: &PgPool,
+    target: ProgramEntryRef,
+) -> Result<Option<LatestEvent>, sqlx::Error> {
     let (item_id, medley_id) = split_target(target);
-    let last: Option<(Uuid, Option<Uuid>, String, String, DateTime<Utc>)> = sqlx::query_as(
+    sqlx::query_as(
         "SELECT id, actor_id, kind, detail, created_at
          FROM wishlist_events
          WHERE wishlist_item_id IS NOT DISTINCT FROM $1
@@ -589,102 +674,7 @@ async fn replace_recent_status_event(
     .bind(item_id)
     .bind(medley_id)
     .fetch_optional(pool)
-    .await?;
-    let Some((id, last_actor, kind, last_detail, created_at)) = last else {
-        return Ok(false);
-    };
-    if kind != "status"
-        || last_actor != Some(actor_id)
-        || Utc::now() - created_at > chrono::Duration::minutes(5)
-    {
-        return Ok(false);
-    }
-    let Some((burst_from, _)) = last_detail.split_once('\n') else {
-        sqlx::query("UPDATE wishlist_events SET detail = $1, created_at = NOW() WHERE id = $2")
-            .bind(next)
-            .bind(id)
-            .execute(pool)
-            .await?;
-        return Ok(true);
-    };
-    if burst_from == next {
-        sqlx::query("DELETE FROM wishlist_events WHERE id = $1")
-            .bind(id)
-            .execute(pool)
-            .await?;
-        return Ok(true);
-    }
-    sqlx::query("UPDATE wishlist_events SET detail = $1, created_at = NOW() WHERE id = $2")
-        .bind(format!("{burst_from}\n{next}"))
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(true)
-}
-
-#[cfg(feature = "ssr")]
-#[cfg(feature = "ssr")]
-fn parse_label_change(detail: &str) -> Option<(bool, String, String)> {
-    let mut changes = parse_label_changes(detail);
-    (changes.len() == 1).then(|| changes.remove(0))
-}
-
-#[cfg(feature = "ssr")]
-fn parse_label_changes(detail: &str) -> Vec<(bool, String, String)> {
-    let parts = detail.split('\n').collect::<Vec<_>>();
-    if parts.len() < 3 || !parts.len().is_multiple_of(3) {
-        return Vec::new();
-    }
-    parts
-        .chunks(3)
-        .map(|chunk| match chunk[0] {
-            "added" => Some((true, chunk[1].to_string(), chunk[2].to_string())),
-            "removed" => Some((false, chunk[1].to_string(), chunk[2].to_string())),
-            _ => None,
-        })
-        .collect::<Option<Vec<_>>>()
-        .unwrap_or_default()
-}
-
-#[cfg(feature = "ssr")]
-fn label_changes_detail(changes: &[(bool, String, String)]) -> String {
-    changes
-        .iter()
-        .map(|(added, name, color)| {
-            format!(
-                "{}\n{name}\n{color}",
-                if *added { "added" } else { "removed" }
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-#[cfg(feature = "ssr")]
-async fn insert_event(
-    pool: &PgPool,
-    target: ProgramEntryRef,
-    actor_id: Uuid,
-    actor_name: &str,
-    kind: &str,
-    detail: &str,
-) -> Result<(), sqlx::Error> {
-    let (item_id, medley_id) = split_target(target);
-    sqlx::query(
-        "INSERT INTO wishlist_events
-            (id, wishlist_item_id, medley_id, actor_id, actor_name, kind, detail)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    )
-    .bind(Uuid::new_v4())
-    .bind(item_id)
-    .bind(medley_id)
-    .bind(actor_id)
-    .bind(actor_name)
-    .bind(kind)
-    .bind(detail)
-    .execute(pool)
-    .await?;
-    Ok(())
+    .await
 }
 
 #[cfg(feature = "ssr")]
@@ -702,9 +692,7 @@ struct NewComment<'a> {
 async fn save_comment(
     pool: &PgPool,
     comment: NewComment<'_>,
-    attachment_ids: &[Uuid],
-    stored: &[(String, String)],
-    files: &[IncomingFile],
+    stored: &[(Uuid, (String, String), &IncomingFile)],
 ) -> Result<(), DiscussionError> {
     let (item_id, medley_id) = split_target(comment.target);
     let mut transaction = pool.begin().await?;
@@ -729,14 +717,12 @@ async fn save_comment(
             .execute(&mut *transaction)
             .await?;
     }
-    for ((attachment_id, (file_name, content_type)), file) in
-        attachment_ids.iter().zip(stored).zip(files)
-    {
+    for (id, (file_name, content_type), file) in stored {
         sqlx::query(
             "INSERT INTO wishlist_attachments (id, comment_id, file_name, content_type, size)
              VALUES ($1, $2, $3, $4, $5)",
         )
-        .bind(attachment_id)
+        .bind(id)
         .bind(comment.id)
         .bind(file_name)
         .bind(content_type)
@@ -749,7 +735,23 @@ async fn save_comment(
 }
 
 #[cfg(feature = "ssr")]
-async fn write_files(
+pub(crate) fn validated_uploads(
+    files: &[IncomingFile],
+) -> Result<Vec<(Uuid, (String, String), &IncomingFile)>, DiscussionError> {
+    files
+        .iter()
+        .map(|file| {
+            Ok((
+                Uuid::new_v4(),
+                validate_attachment(&file.file_name, &file.bytes)?,
+                file,
+            ))
+        })
+        .collect()
+}
+
+#[cfg(feature = "ssr")]
+pub(crate) async fn write_files(
     target: ProgramEntryRef,
     attachment_ids: &[Uuid],
     files: &[IncomingFile],
@@ -757,19 +759,26 @@ async fn write_files(
     if files.is_empty() {
         return Ok(());
     }
-    tokio::fs::create_dir_all(discussion_dir(target))
-        .await
-        .map_err(|error| DiscussionError::Database(sqlx::Error::Io(error)))?;
-    for (attachment_id, file) in attachment_ids.iter().zip(files) {
-        tokio::fs::write(attachment_path(target, *attachment_id), &file.bytes)
+    let written = async {
+        tokio::fs::create_dir_all(discussion_dir(target))
             .await
             .map_err(|error| DiscussionError::Database(sqlx::Error::Io(error)))?;
+        for (attachment_id, file) in attachment_ids.iter().zip(files) {
+            tokio::fs::write(attachment_path(target, *attachment_id), &file.bytes)
+                .await
+                .map_err(|error| DiscussionError::Database(sqlx::Error::Io(error)))?;
+        }
+        Ok::<(), DiscussionError>(())
     }
-    Ok(())
+    .await;
+    if written.is_err() {
+        remove_files(target, attachment_ids).await;
+    }
+    written
 }
 
 #[cfg(feature = "ssr")]
-async fn remove_files(target: ProgramEntryRef, attachment_ids: &[Uuid]) {
+pub(crate) async fn remove_files(target: ProgramEntryRef, attachment_ids: &[Uuid]) {
     for attachment_id in attachment_ids {
         if let Err(error) = tokio::fs::remove_file(attachment_path(target, *attachment_id)).await
             && error.kind() != std::io::ErrorKind::NotFound
@@ -780,26 +789,27 @@ async fn remove_files(target: ProgramEntryRef, attachment_ids: &[Uuid]) {
 }
 
 #[cfg(feature = "ssr")]
+#[derive(sqlx::FromRow)]
+struct CommentRow {
+    id: Uuid,
+    parent_id: Option<Uuid>,
+    author_id: Option<Uuid>,
+    author_name: String,
+    body: String,
+    created_at: DateTime<Utc>,
+    edited_at: Option<DateTime<Utc>>,
+    deleted_at: Option<DateTime<Utc>>,
+    thread: bool,
+    resolved: bool,
+}
+
+#[cfg(feature = "ssr")]
 async fn load_comments(
     pool: &PgPool,
     target: ProgramEntryRef,
 ) -> Result<Vec<DiscussionComment>, DiscussionError> {
     let (item_id, medley_id) = split_target(target);
-    let rows = sqlx::query_as::<
-        _,
-        (
-            Uuid,
-            Option<Uuid>,
-            Option<Uuid>,
-            String,
-            String,
-            DateTime<Utc>,
-            Option<DateTime<Utc>>,
-            Option<DateTime<Utc>>,
-            bool,
-            bool,
-        ),
-    >(
+    let rows = sqlx::query_as::<_, CommentRow>(
         "SELECT id, parent_id, author_id, author_name, body, created_at, edited_at, deleted_at, thread, resolved
          FROM wishlist_comments
          WHERE wishlist_item_id IS NOT DISTINCT FROM $1
@@ -825,42 +835,30 @@ async fn load_comments(
 
     let parents_with_replies: std::collections::HashSet<Uuid> = rows
         .iter()
-        .filter(|row| row.7.is_none())
-        .filter_map(|row| row.1)
+        .filter(|row| row.deleted_at.is_none())
+        .filter_map(|row| row.parent_id)
         .collect();
     let mut comments = Vec::new();
-    for (
-        id,
-        parent_id,
-        author_id,
-        author_name,
-        body,
-        created_at,
-        edited_at,
-        deleted_at,
-        thread,
-        resolved,
-    ) in rows
-    {
-        let deleted = deleted_at.is_some();
-        if deleted && (parent_id.is_some() || !parents_with_replies.contains(&id)) {
+    for row in rows {
+        let deleted = row.deleted_at.is_some();
+        if deleted && (row.parent_id.is_some() || !parents_with_replies.contains(&row.id)) {
             continue;
         }
         comments.push(DiscussionComment {
-            id,
-            parent_id,
-            thread: thread || parents_with_replies.contains(&id),
-            resolved,
-            author_id,
-            author_name,
+            id: row.id,
+            parent_id: row.parent_id,
+            thread: row.thread || parents_with_replies.contains(&row.id),
+            resolved: row.resolved,
+            author_id: row.author_id,
+            author_name: row.author_name,
             html: String::new(),
-            body,
-            created_at,
-            edited_at,
+            body: row.body,
+            created_at: row.created_at,
+            edited_at: row.edited_at,
             deleted,
             attachments: attachments
                 .iter()
-                .filter(|(comment_id, ..)| *comment_id == id)
+                .filter(|(comment_id, ..)| *comment_id == row.id)
                 .map(
                     |(_, attachment_id, file_name, content_type, size)| DiscussionAttachment {
                         id: *attachment_id,
@@ -961,20 +959,6 @@ async fn ensure_parent(
 }
 
 #[cfg(feature = "ssr")]
-async fn comment_write_error(pool: &PgPool, comment_id: Uuid) -> Result<(), DiscussionError> {
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_comments WHERE id = $1)")
-            .bind(comment_id)
-            .fetch_one(pool)
-            .await?;
-    Err(if exists {
-        DiscussionError::Forbidden
-    } else {
-        DiscussionError::NotFound
-    })
-}
-
-#[cfg(feature = "ssr")]
 pub(crate) fn split_target(target: ProgramEntryRef) -> (Option<Uuid>, Option<Uuid>) {
     match target {
         ProgramEntryRef::Song(id) => (Some(id), None),
@@ -991,6 +975,19 @@ pub(crate) fn target_from_ids(
         (Some(id), None) => Ok(ProgramEntryRef::Song(id)),
         (None, Some(id)) => Ok(ProgramEntryRef::Medley(id)),
         _ => Err(DiscussionError::NotFound),
+    }
+}
+
+#[cfg(test)]
+mod parse_tests {
+    use super::parse_label_changes;
+
+    #[test]
+    fn reads_one_or_more_label_changes() {
+        let changes = parse_label_changes("added\nParty\n#111111\nremoved\nBallad\n#222222");
+        assert_eq!(changes.len(), 2);
+        assert!(changes[0].added);
+        assert_eq!(changes[1].name, "Ballad");
     }
 }
 

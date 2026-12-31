@@ -1,5 +1,5 @@
 use super::discussion_api::{wishlist_delete_page_file, wishlist_page_files};
-use crate::components::icons::TrashIcon;
+use crate::components::icons::DeleteIconButton;
 use crate::models::WishlistStatus;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -10,10 +10,10 @@ pub(super) fn FilesPanel(
     medley_id: Option<uuid::Uuid>,
     member_id: uuid::Uuid,
     is_admin: bool,
-    #[prop(optional)] status: Option<Signal<WishlistStatus>>,
-    #[prop(optional)] in_program: bool,
-    #[prop(optional)] plan_only: bool,
-    #[prop(optional)] on_status: Option<Callback<WishlistStatus>>,
+    status: Signal<WishlistStatus>,
+    in_program: bool,
+    plan_only: bool,
+    on_status: Callback<WishlistStatus>,
 ) -> impl IntoView {
     let reload = RwSignal::new(0u32);
     let files = Resource::new(
@@ -23,6 +23,24 @@ pub(super) fn FilesPanel(
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     let file_input = NodeRef::<leptos::html::Input>::new();
+    let attach = move |_| {
+        pending.set(true);
+        error.set(None);
+        leptos::task::spawn_local(async move {
+            match upload_files(item_id, medley_id, file_input).await {
+                Ok(()) => {
+                    super::discussion::mark_open_started(status, in_program, plan_only, on_status);
+                    reload.update(|value| *value += 1);
+                }
+                Err(message) => error.set(Some(message)),
+            }
+            #[cfg(feature = "hydrate")]
+            if let Some(input) = file_input.get() {
+                input.set_value("");
+            }
+            pending.set(false);
+        });
+    };
 
     view! {
         <section class="wishlist-issue-sidebar-section wishlist-files-panel" data-testid="wishlist-files-panel">
@@ -38,29 +56,7 @@ pub(super) fn FilesPanel(
                         node_ref=file_input
                         data-testid="wishlist-files-input"
                         disabled=move || pending.get()
-                        on:change=move |_| {
-                            pending.set(true);
-                            error.set(None);
-                            leptos::task::spawn_local(async move {
-                                match upload_files(item_id, medley_id, file_input).await {
-                                    Ok(()) => {
-                                        if !in_program
-                                            && !plan_only
-                                            && status.is_some_and(|value| {
-                                                value.get_untracked() == WishlistStatus::Open
-                                            })
-                                            && let Some(on_status) = on_status
-                                        {
-                                            on_status.run(WishlistStatus::InProgress);
-                                        }
-                                        reload.update(|value| *value += 1);
-                                    }
-                                    Err(message) => error.set(Some(message)),
-                                }
-                                clear_file_input(file_input);
-                                pending.set(false);
-                            });
-                        }
+                        on:change=attach
                     />
                 </label>
             </header>
@@ -79,14 +75,11 @@ pub(super) fn FilesPanel(
                                     <li>
                                         <a href=href data-testid="wishlist-files-item">{file.file_name}</a>
                                         <Show when=move || can_delete>
-                                            <button
-                                                class="wishlist-icon-button is-danger"
-                                                type="button"
-                                                aria-label=move || tr!("wishlist-delete")
-                                                title=move || tr!("wishlist-delete")
-                                                data-testid="wishlist-files-delete"
-                                                disabled=move || pending.get()
-                                                on:click=move |_| {
+                                            <DeleteIconButton
+                                                label=Signal::derive(move || tr!("wishlist-delete"))
+                                                test_id="wishlist-files-delete"
+                                                disabled=pending.into()
+                                                on_click=Callback::new(move |_| {
                                                     pending.set(true);
                                                     error.set(None);
                                                     leptos::task::spawn_local(async move {
@@ -96,10 +89,8 @@ pub(super) fn FilesPanel(
                                                         }
                                                         pending.set(false);
                                                     });
-                                                }
-                                            >
-                                                <TrashIcon/>
-                                            </button>
+                                                })
+                                            />
                                         </Show>
                                     </li>
                                 }
@@ -133,14 +124,7 @@ async fn upload_files(
             return Ok(());
         }
         let form = web_sys::FormData::new().map_err(|_| "Request failed".to_string())?;
-        if let Some(item_id) = item_id {
-            form.append_with_str("item_id", &item_id.to_string())
-                .map_err(|_| "Request failed".to_string())?;
-        }
-        if let Some(medley_id) = medley_id {
-            form.append_with_str("medley_id", &medley_id.to_string())
-                .map_err(|_| "Request failed".to_string())?;
-        }
+        crate::pages::form_post::append_target(&form, item_id, medley_id)?;
         for index in 0..files.length() {
             if let Some(file) = files.get(index) {
                 if file.size() as usize > crate::models::MAX_ATTACHMENT_BYTES {
@@ -159,13 +143,4 @@ async fn upload_files(
         let _ = (item_id, medley_id, file_input);
         Ok(())
     }
-}
-
-fn clear_file_input(file_input: NodeRef<leptos::html::Input>) {
-    #[cfg(feature = "hydrate")]
-    if let Some(input) = file_input.get() {
-        input.set_value("");
-    }
-    #[cfg(not(feature = "hydrate"))]
-    let _ = file_input;
 }

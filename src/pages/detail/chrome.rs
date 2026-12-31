@@ -17,6 +17,14 @@ pub(super) fn member_initial(name: &str) -> String {
         .to_string()
 }
 
+pub(super) fn member_avatar(name: String) -> impl IntoView {
+    let initial = member_initial(&name);
+    let style = member_avatar_style(&name);
+    view! {
+        <span class="wishlist-issue-avatar" style=style aria-hidden="true">{initial}</span>
+    }
+}
+
 pub(super) fn member_avatar_style(name: &str) -> String {
     const COLORS: &[&str] = &[
         "#2563EB", "#15803D", "#C2410C", "#BE123C", "#7E22CE", "#0F766E", "#A16207", "#0369A1",

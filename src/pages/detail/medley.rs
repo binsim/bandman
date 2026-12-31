@@ -131,6 +131,20 @@ pub(super) fn MedleyDetail(
             });
         }
     });
+    let status = Signal::derive(move || {
+        songs
+            .get()
+            .first()
+            .map(|item| item.status)
+            .unwrap_or_default()
+    });
+    let on_status = Callback::new(move |status| {
+        items.update(|items| {
+            for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
+                item.status = status;
+            }
+        });
+    });
     let disband = Callback::new({
         let navigate = navigate.clone();
         move |_: ()| {
@@ -155,26 +169,14 @@ pub(super) fn MedleyDetail(
             <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>
         <IssueHeading
-            status=Signal::derive(move || {
-                songs
-                    .get()
-                    .first()
-                    .map(|item| item.status)
-                    .unwrap_or_default()
-            })
+            status
             in_program
             plan_only=false
             on_plan=Signal::derive(move || songs.get().first().is_some_and(|item| item.on_plan))
             can_change=can_edit && !in_program
             item_id=None
             medley_id=Some(id)
-            on_status=Some(Callback::new(move |status| {
-                items.update(|items| {
-                    for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
-                        item.status = status;
-                    }
-                });
-            }))
+            on_status=Some(on_status)
             byline=Signal::derive(move || {
                 created_by
                     .get()
@@ -203,13 +205,14 @@ pub(super) fn MedleyDetail(
                     can_edit=can_edit && !in_program
                     item_id=None
                     medley_id=Some(id)
+                    status
+                    in_program
+                    plan_only=false
+                    on_status
                     on_saved=Callback::new(move |description: String| {
                         items.update(|items| {
                             for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
                                 item.medley_description = description.clone();
-                                if item.status == crate::models::WishlistStatus::Open && !in_program {
-                                    item.status = crate::models::WishlistStatus::InProgress;
-                                }
                             }
                         });
                     })
@@ -263,23 +266,11 @@ pub(super) fn MedleyDetail(
                     medley_id=Some(id)
                     member=discussion_member.clone()
                     items
-                    status=Signal::derive(move || {
-                        songs
-                            .get()
-                            .first()
-                            .map(|item| item.status)
-                            .unwrap_or_default()
-                    })
+                    status
                     in_program
                     plan_only=false
                     can_change=Signal::derive(move || can_edit)
-                    on_status=Callback::new(move |status| {
-                        items.update(|items| {
-                            for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
-                                item.status = status;
-                            }
-                        });
-                    })
+                    on_status
                 />
             </div>
             <aside class="wishlist-issue-sidebar">
@@ -298,22 +289,10 @@ pub(super) fn MedleyDetail(
                     medley_id=Some(id)
                     member_id=member_store.get_value().id
                     is_admin=member_store.get_value().role == MemberRole::Admin
-                    status=Signal::derive(move || {
-                        songs
-                            .get()
-                            .first()
-                            .map(|item| item.status)
-                            .unwrap_or_default()
-                    })
+                    status
                     in_program
                     plan_only=false
-                    on_status=Callback::new(move |status| {
-                        items.update(|items| {
-                            for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
-                                item.status = status;
-                            }
-                        });
-                    })
+                    on_status
                 />
                 <Show when=move || !in_program>
                     <MoveToProgramButton

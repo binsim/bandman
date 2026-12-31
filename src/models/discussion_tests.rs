@@ -39,6 +39,15 @@ fn pdf_file(name: &str) -> IncomingFile {
     }
 }
 
+async fn open_threads(pool: &PgPool, target: ProgramEntryRef) -> bool {
+    load_thread(pool, target)
+        .await
+        .unwrap()
+        .comments
+        .iter()
+        .any(|comment| comment.parent_id.is_none() && comment.thread && !comment.resolved)
+}
+
 async fn comment_with_file(
     pool: &PgPool,
     target: ProgramEntryRef,
@@ -227,7 +236,7 @@ async fn threads_can_be_resolved_and_reopened_by_reply(pool: PgPool) {
         set_thread_resolved(&pool, comment, true).await,
         Err(DiscussionError::NotAThread)
     ));
-    assert!(!has_open_threads(&pool, target).await.unwrap());
+    assert!(!open_threads(&pool, target).await);
 
     let thread_id = create_comment(
         &pool,
@@ -241,9 +250,9 @@ async fn threads_can_be_resolved_and_reopened_by_reply(pool: PgPool) {
     )
     .await
     .unwrap();
-    assert!(has_open_threads(&pool, target).await.unwrap());
+    assert!(open_threads(&pool, target).await);
     set_thread_resolved(&pool, thread_id, true).await.unwrap();
-    assert!(!has_open_threads(&pool, target).await.unwrap());
+    assert!(!open_threads(&pool, target).await);
     assert!(
         load_thread(&pool, target)
             .await
@@ -266,7 +275,7 @@ async fn threads_can_be_resolved_and_reopened_by_reply(pool: PgPool) {
     )
     .await
     .unwrap();
-    assert!(has_open_threads(&pool, target).await.unwrap());
+    assert!(open_threads(&pool, target).await);
     assert!(
         !load_thread(&pool, target)
             .await
@@ -393,50 +402,36 @@ async fn quick_label_toggle_does_not_stay_in_history(pool: PgPool) {
     let author = member(&pool, "Labeler").await;
     let item = song(&pool, "Label song", &author).await;
     let target = ProgramEntryRef::Song(item.id);
-    record_label_event(
-        &pool,
-        target,
-        author.id,
-        &author.name,
-        "added\nParty\n#0e7c66",
-    )
-    .await;
+    let party_added = LabelChange {
+        added: true,
+        name: "Party".into(),
+        color: "#0e7c66".into(),
+    };
+    let party_removed = LabelChange {
+        added: false,
+        name: "Party".into(),
+        color: "#0e7c66".into(),
+    };
+    record_label_event(&pool, target, author.id, &author.name, &party_added).await;
     assert_eq!(load_thread(&pool, target).await.unwrap().events.len(), 1);
 
-    record_label_event(
-        &pool,
-        target,
-        author.id,
-        &author.name,
-        "removed\nParty\n#0e7c66",
-    )
-    .await;
+    record_label_event(&pool, target, author.id, &author.name, &party_removed).await;
     assert!(load_thread(&pool, target).await.unwrap().events.is_empty());
 
+    record_label_event(&pool, target, author.id, &author.name, &party_added).await;
     record_label_event(
         &pool,
         target,
         author.id,
         &author.name,
-        "added\nParty\n#0e7c66",
+        &LabelChange {
+            added: true,
+            name: "Ballad".into(),
+            color: "#0969da".into(),
+        },
     )
     .await;
-    record_label_event(
-        &pool,
-        target,
-        author.id,
-        &author.name,
-        "added\nBallad\n#0969da",
-    )
-    .await;
-    record_label_event(
-        &pool,
-        target,
-        author.id,
-        &author.name,
-        "removed\nParty\n#0e7c66",
-    )
-    .await;
+    record_label_event(&pool, target, author.id, &author.name, &party_removed).await;
     let events = load_thread(&pool, target).await.unwrap().events;
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].detail, "added\nBallad\n#0969da");

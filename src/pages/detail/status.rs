@@ -19,6 +19,30 @@ fn status_label(status: WishlistStatus, in_program: bool, on_plan: bool) -> Stri
     }
 }
 
+#[component]
+pub(super) fn StatusBadge(
+    #[prop(into)] status: Signal<WishlistStatus>,
+    #[prop(optional)] in_program: bool,
+    #[prop(optional, into)] on_plan: Signal<bool>,
+    #[prop(optional)] test_id: Option<&'static str>,
+) -> impl IntoView {
+    let stored = move || !in_program && !on_plan.get();
+    view! {
+        <span
+            class="wishlist-issue-state"
+            class:is-in-progress=move || stored() && status.get() == WishlistStatus::InProgress
+            class:is-ready=move || stored() && status.get() == WishlistStatus::Ready
+            class:is-rejected=move || stored() && status.get() == WishlistStatus::Rejected
+            class:is-in-program=in_program
+            class:is-on-plan=move || !in_program && on_plan.get()
+            data-testid=test_id.unwrap_or("")
+        >
+            <span aria-hidden="true"></span>
+            {move || status_label(status.get(), in_program, on_plan.get())}
+        </span>
+    }
+}
+
 /// Status badge. Creators and admins can change the review status on the wishlist.
 #[component]
 pub(super) fn StatusControl(
@@ -64,18 +88,12 @@ pub(super) fn StatusControl(
             <Show
                 when=move || editable && !on_plan_now()
                 fallback=move || view! {
-                    <span
-                        class="wishlist-issue-state"
-                        class:is-in-progress=move || !in_program && !on_plan_now() && status.get() == WishlistStatus::InProgress
-                        class:is-ready=move || !in_program && !on_plan_now() && status.get() == WishlistStatus::Ready
-                        class:is-rejected=move || !in_program && !on_plan_now() && status.get() == WishlistStatus::Rejected
-                        class:is-in-program=in_program
-                        class:is-on-plan=move || !in_program && on_plan_now()
-                        data-testid="wishlist-issue-status"
-                    >
-                        <span aria-hidden="true"></span>
-                        {move || status_label(status.get(), in_program, on_plan_now())}
-                    </span>
+                    <StatusBadge
+                        status
+                        in_program
+                        on_plan=Signal::derive(on_plan_now)
+                        test_id="wishlist-issue-status"
+                    />
                 }
             >
                 <button
@@ -110,30 +128,25 @@ pub(super) fn StatusControl(
                         data-testid="wishlist-issue-status-menu"
                         node_ref=panel_ref
                     >
-                        <button
-                            type="button"
-                            data-testid="wishlist-issue-status-open"
-                            aria-pressed=move || (status.get() == WishlistStatus::Open).to_string()
-                            on:click=move |_| choose_status(WishlistStatus::Open)
-                        >
-                            {move || tr!("wishlist-issue-open")}
-                        </button>
-                        <button
-                            type="button"
-                            data-testid="wishlist-issue-status-in-progress"
-                            aria-pressed=move || (status.get() == WishlistStatus::InProgress).to_string()
-                            on:click=move |_| choose_status(WishlistStatus::InProgress)
-                        >
-                            {move || tr!("wishlist-issue-in-progress")}
-                        </button>
-                        <button
-                            type="button"
-                            data-testid="wishlist-issue-status-ready"
-                            aria-pressed=move || (status.get() == WishlistStatus::Ready).to_string()
-                            on:click=move |_| choose_status(WishlistStatus::Ready)
-                        >
-                            {move || tr!("wishlist-issue-ready")}
-                        </button>
+                        {[
+                            (WishlistStatus::Open, "wishlist-issue-status-open"),
+                            (WishlistStatus::InProgress, "wishlist-issue-status-in-progress"),
+                            (WishlistStatus::Ready, "wishlist-issue-status-ready"),
+                        ]
+                        .into_iter()
+                        .map(|(value, test_id)| {
+                            view! {
+                                <button
+                                    type="button"
+                                    data-testid=test_id
+                                    aria-pressed=move || (status.get() == value).to_string()
+                                    on:click=move |_| choose_status(value)
+                                >
+                                    {move || status_label(value, false, false)}
+                                </button>
+                            }
+                        })
+                        .collect_view()}
                     </section>
                 </DismissibleLayer>
             </Show>

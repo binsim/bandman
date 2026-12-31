@@ -1,67 +1,48 @@
-use super::chrome::{member_avatar_style, member_initial};
+use super::chrome::member_avatar;
+use super::status::StatusBadge;
 use crate::components::icons::LinkIcon;
-use crate::models::DiscussionEvent;
+use crate::models::{DiscussionEvent, LabelChange, WishlistStatus, parse_label_changes};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
 #[component]
 pub(super) fn EventRow(event: DiscussionEvent) -> impl IntoView {
-    let initial = member_initial(&event.actor_name);
-    let avatar_style = member_avatar_style(&event.actor_name);
+    let name = event.actor_name.clone();
     view! {
         <div class="wishlist-issue-timeline-row wishlist-discussion-event" data-testid="wishlist-discussion-event">
-            <span class="wishlist-issue-avatar" style=avatar_style aria-hidden="true">{initial}</span>
-            <EventBody event/>
+            {member_avatar(event.actor_name.clone())}
+            <p>
+                <strong>{name}</strong>
+                {match event.kind.as_str() {
+                    "status" => status_event_view(&event.detail),
+                    "song_info" => song_info_event_view(&event.detail),
+                    "category" => category_event_view(&event.detail),
+                    "labels" => label_event_view(&event.detail),
+                    _ => event_text(&event).into_any(),
+                }}
+            </p>
         </div>
     }
 }
 
-#[component]
-fn EventBody(event: DiscussionEvent) -> impl IntoView {
-    let name = event.actor_name.clone();
-    match event.kind.as_str() {
-        "status" => {
-            let status = status_event_value(&event.detail).to_string();
-            view! {
-                <p>
-                    <strong>{name}</strong>
-                    {tr!("wishlist-event-status")}
-                    <span
-                        class="wishlist-issue-state"
-                        class:is-in-progress=status == "in_progress"
-                        class:is-ready=status == "ready"
-                        class:is-rejected=status == "rejected"
-                    >
-                        <span aria-hidden="true"></span>
-                        {status_event_label(&status)}
-                    </span>
-                </p>
-            }
-            .into_any()
-        }
-        "song_info" => song_info_event_view(&name, &event.detail),
-        "category" => category_event_view(&name, &event.detail),
-        "labels" => label_event_view(&name, &event.detail),
-        _ => view! {
-            <p>
-                <strong>{name.clone()}</strong>
-                {event_text(&event)}
-            </p>
-        }
-        .into_any(),
+fn status_event_view(detail: &str) -> AnyView {
+    let status = detail
+        .lines()
+        .last()
+        .unwrap_or(detail)
+        .parse::<WishlistStatus>()
+        .unwrap_or(WishlistStatus::Open);
+    view! {
+        {tr!("wishlist-event-status")}
+        <StatusBadge status/>
     }
+    .into_any()
 }
 
-fn label_event_view(name: &str, detail: &str) -> AnyView {
+fn label_event_view(detail: &str) -> AnyView {
     let changes = parse_label_changes(detail);
     if changes.is_empty() {
-        return view! {
-            <p>
-                <strong>{name.to_string()}</strong>
-                {tr!("wishlist-event-labels")}
-            </p>
-        }
-        .into_any();
+        return tr!("wishlist-event-labels").into_any();
     }
     let added = changes
         .iter()
@@ -73,28 +54,23 @@ fn label_event_view(name: &str, detail: &str) -> AnyView {
         .filter(|change| !change.added)
         .cloned()
         .collect::<Vec<_>>();
-    let added_count = added.len();
-    let removed_count = removed.len();
-    let added_text = if added_count == 1 {
-        tr!("wishlist-event-label-added").to_string()
-    } else {
-        tr!("wishlist-event-labels-added").to_string()
+    let added_text = match added.len() {
+        0 => None,
+        1 => Some(tr!("wishlist-event-label-added").to_string()),
+        _ => Some(tr!("wishlist-event-labels-added").to_string()),
     };
-    let removed_text = if removed_count == 1 {
-        tr!("wishlist-event-label-removed").to_string()
-    } else {
-        tr!("wishlist-event-labels-removed").to_string()
+    let removed_text = match removed.len() {
+        0 => None,
+        1 => Some(tr!("wishlist-event-label-removed").to_string()),
+        _ => Some(tr!("wishlist-event-labels-removed").to_string()),
     };
+    let mixed = !added.is_empty() && !removed.is_empty();
     view! {
-        <p>
-            <strong>{name.to_string()}</strong>
-            {(added_count > 0).then_some(added_text)}
-            {added.into_iter().map(label_badge).collect_view()}
-            {(added_count > 0 && removed_count > 0)
-                .then(|| tr!("wishlist-event-labels-and").to_string())}
-            {(removed_count > 0).then_some(removed_text)}
-            {removed.into_iter().map(label_badge).collect_view()}
-        </p>
+        {added_text}
+        {added.into_iter().map(label_badge).collect_view()}
+        {mixed.then(|| tr!("wishlist-event-labels-and"))}
+        {removed_text}
+        {removed.into_iter().map(label_badge).collect_view()}
     }
     .into_any()
 }
@@ -107,83 +83,34 @@ fn label_badge(change: LabelChange) -> impl IntoView {
     }
 }
 
-#[derive(Clone)]
-struct LabelChange {
-    added: bool,
-    name: String,
-    color: String,
-}
-
-fn parse_label_changes(detail: &str) -> Vec<LabelChange> {
-    let parts = detail.split('\n').collect::<Vec<_>>();
-    if parts.len() < 3 || !parts.len().is_multiple_of(3) {
-        return Vec::new();
-    }
-    parts
-        .chunks(3)
-        .map(|chunk| {
-            let added = match chunk[0] {
-                "added" => true,
-                "removed" => false,
-                _ => return None,
-            };
-            Some(LabelChange {
-                added,
-                name: chunk[1].to_string(),
-                color: chunk[2].to_string(),
-            })
-        })
-        .collect::<Option<Vec<_>>>()
-        .unwrap_or_default()
-}
-
 fn event_text(event: &DiscussionEvent) -> String {
-    let detail = event.detail.clone();
     match event.kind.as_str() {
-        "title" => tr!("wishlist-event-title", {"detail" => detail}).to_string(),
+        "title" => tr!("wishlist-event-title", {"detail" => event.detail.clone()}).to_string(),
         "description" => tr!("wishlist-event-description").to_string(),
-        "song_info" => song_info_event_text(&detail),
-        "category" => tr!("wishlist-event-category").to_string(),
         "medley_songs" => tr!("wishlist-event-medley-songs").to_string(),
         "program" => tr!("wishlist-event-program").to_string(),
-        _ => detail,
+        _ => event.detail.clone(),
     }
 }
 
-fn category_event_view(name: &str, detail: &str) -> AnyView {
+fn category_event_view(detail: &str) -> AnyView {
     let Some((from, to)) = parse_category_change(detail) else {
-        return view! {
-            <p>
-                <strong>{name.to_string()}</strong>
-                {tr!("wishlist-event-category")}
-            </p>
-        }
-        .into_any();
+        return tr!("wishlist-event-category").into_any();
     };
+    let from = from.map(|name| category_label(&name));
     let to = category_label(&to);
-    match from {
-        Some(from) => {
-            let from = category_label(&from);
-            view! {
-                <p>
-                    <strong>{name.to_string()}</strong>
-                    {tr!("wishlist-event-category-from")}
-                    <span class="wishlist-category-badge">{from}</span>
-                    {tr!("wishlist-event-category-to")}
-                    <span class="wishlist-category-badge">{to}</span>
-                </p>
-            }
-            .into_any()
-        }
-        None => view! {
-            <p>
-                <strong>{name.to_string()}</strong>
-                {tr!("wishlist-event-category")}
-                <span class="wishlist-category-badge">{to}</span>
-            </p>
-        }
-        .into_any(),
+    let changed_from = from.is_some();
+    view! {
+        {if changed_from {
+            tr!("wishlist-event-category-from")
+        } else {
+            tr!("wishlist-event-category")
+        }}
+        {from.map(|from| view! { <span class="wishlist-category-badge">{from}</span> })}
+        {changed_from.then(|| tr!("wishlist-event-category-to"))}
+        <span class="wishlist-category-badge">{to}</span>
     }
+    .into_any()
 }
 
 fn parse_category_change(detail: &str) -> Option<(Option<String>, String)> {
@@ -202,86 +129,45 @@ fn category_label(name: &str) -> String {
     }
 }
 
-fn song_info_event_view(name: &str, detail: &str) -> AnyView {
-    let mut parts = detail.splitn(2, '\n');
-    let field = parts.next().unwrap_or_default();
-    let value = parts.next().unwrap_or_default().to_string();
+fn song_info_event_view(detail: &str) -> AnyView {
+    let (field, value) = detail.split_once('\n').unwrap_or((detail, ""));
+    let value = value.to_string();
     match (field, value.is_empty()) {
         ("link", false) => view! {
-            <p>
-                <strong>{name.to_string()}</strong>
-                {tr!("wishlist-event-song-info-link")}
-                <a
-                    class="wishlist-badge wishlist-music-detail wishlist-song-link"
-                    href=value
-                    target="_blank"
-                    rel="noopener noreferrer"
-                >
-                    <LinkIcon />
-                    {tr!("wishlist-open-link")}
-                </a>
-            </p>
+            {tr!("wishlist-event-song-info-link")}
+            <a
+                class="wishlist-badge wishlist-music-detail wishlist-song-link"
+                href=value
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                <LinkIcon />
+                {tr!("wishlist-open-link")}
+            </a>
         }
         .into_any(),
+        ("link", true) => tr!("wishlist-event-song-info-link-cleared").into_any(),
         ("tempo", false) => view! {
-            <p>
-                <strong>{name.to_string()}</strong>
-                {tr!("wishlist-event-song-info-tempo")}
-                <span class="wishlist-badge wishlist-music-detail">
-                    {tr!("wishlist-tempo-badge", {"tempo" => value})}
-                </span>
-            </p>
+            {tr!("wishlist-event-song-info-tempo")}
+            <span class="wishlist-badge wishlist-music-detail">
+                {tr!("wishlist-tempo-badge", {"tempo" => value})}
+            </span>
         }
         .into_any(),
+        ("tempo", true) => tr!("wishlist-event-song-info-tempo-cleared").into_any(),
         ("key", false) => view! {
-            <p>
-                <strong>{name.to_string()}</strong>
-                {tr!("wishlist-event-song-info-key")}
-                <span class="wishlist-badge wishlist-music-detail">{value}</span>
-            </p>
+            {tr!("wishlist-event-song-info-key")}
+            <span class="wishlist-badge wishlist-music-detail">{value}</span>
         }
         .into_any(),
-        _ => view! {
-            <p>
-                <strong>{name.to_string()}</strong>
-                {song_info_event_text(detail)}
-            </p>
-        }
-        .into_any(),
-    }
-}
-
-fn song_info_event_text(detail: &str) -> String {
-    let mut parts = detail.splitn(2, '\n');
-    let field = parts.next().unwrap_or_default();
-    let value = parts.next().unwrap_or_default();
-    match (field, value.is_empty()) {
-        ("link", true) => tr!("wishlist-event-song-info-link-cleared").to_string(),
-        ("tempo", true) => tr!("wishlist-event-song-info-tempo-cleared").to_string(),
-        ("key", true) => tr!("wishlist-event-song-info-key-cleared").to_string(),
-        _ => tr!("wishlist-event-song-info").to_string(),
-    }
-}
-
-fn status_event_value(detail: &str) -> &str {
-    detail
-        .rsplit_once('\n')
-        .map(|(_, status)| status)
-        .unwrap_or(detail)
-}
-
-fn status_event_label(detail: &str) -> String {
-    match detail {
-        "in_progress" => tr!("wishlist-issue-in-progress").to_string(),
-        "ready" => tr!("wishlist-issue-ready").to_string(),
-        "rejected" => tr!("wishlist-issue-rejected").to_string(),
-        _ => tr!("wishlist-issue-open").to_string(),
+        ("key", true) => tr!("wishlist-event-song-info-key-cleared").into_any(),
+        _ => tr!("wishlist-event-song-info").into_any(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_category_change, parse_label_changes};
+    use super::parse_category_change;
 
     #[test]
     fn reads_old_and_new_category_events() {
@@ -293,13 +179,5 @@ mod tests {
             parse_category_change("\nParty\n"),
             Some((Some(String::new()), "Party".to_string()))
         );
-    }
-
-    #[test]
-    fn reads_one_or_more_label_changes() {
-        let changes = parse_label_changes("added\nParty\n#111111\nremoved\nBallad\n#222222");
-        assert_eq!(changes.len(), 2);
-        assert!(changes[0].added);
-        assert_eq!(changes[1].name, "Ballad");
     }
 }
