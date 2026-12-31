@@ -126,6 +126,26 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
       /In progress|In Bearbeitung/,
     );
+    await expect(page.getByTestId("wishlist-description-edited")).toHaveCount(
+      0,
+    );
+    await page.getByTestId("wishlist-description-edit").click();
+    await page
+      .getByTestId("wishlist-description-input")
+      .fill("Chorus, then outro");
+    await page.getByTestId("wishlist-description-save").click();
+    await expect(page.getByTestId("wishlist-description")).toContainText(
+      "Chorus, then outro",
+    );
+    await expect(
+      page.getByTestId("wishlist-discussion-panel"),
+    ).not.toContainText(
+      /changed the description|hat die Beschreibung geändert/,
+    );
+    await page.getByTestId("wishlist-description-edited").click();
+    await expect(
+      page.getByTestId("wishlist-description-history"),
+    ).toContainText("Intro, then chorus");
     await page.getByTestId("wishlist-delete").click();
     await page.getByTestId("wishlist-confirm-delete").click();
   });

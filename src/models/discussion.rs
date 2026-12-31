@@ -887,6 +887,7 @@ async fn load_events(
          FROM wishlist_events
          WHERE wishlist_item_id IS NOT DISTINCT FROM $1
            AND medley_id IS NOT DISTINCT FROM $2
+           AND kind <> 'description'
          ORDER BY created_at, id",
     )
     .bind(item_id)

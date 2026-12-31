@@ -123,6 +123,14 @@ impl std::fmt::Display for WishlistStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DescriptionRevision {
+    pub id: Uuid,
+    pub actor_name: String,
+    pub body: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WishlistItem {
     pub id: Uuid,
     pub proposed_by_id: Option<Uuid>,
@@ -1688,6 +1696,7 @@ impl WishlistItem {
         item_id: Uuid,
         description: &str,
         member_id: Uuid,
+        actor_name: &str,
         is_admin: bool,
     ) -> Result<(String, bool), WishlistError> {
         let description = validate_description(description)?;
@@ -1706,11 +1715,16 @@ impl WishlistItem {
         if previous == description {
             return Ok((description, false));
         }
-        sqlx::query("UPDATE wishlist_items SET description = $1 WHERE id = $2")
-            .bind(&description)
-            .bind(item_id)
-            .execute(pool)
-            .await?;
+        replace_description(
+            pool,
+            Some(item_id),
+            None,
+            &previous,
+            &description,
+            member_id,
+            actor_name,
+        )
+        .await?;
         Ok((description, true))
     }
 
@@ -1720,6 +1734,7 @@ impl WishlistItem {
         medley_id: Uuid,
         description: &str,
         member_id: Uuid,
+        actor_name: &str,
         is_admin: bool,
     ) -> Result<(String, bool), WishlistError> {
         let description = validate_description(description)?;
@@ -1737,13 +1752,90 @@ impl WishlistItem {
         if previous == description {
             return Ok((description, false));
         }
-        sqlx::query("UPDATE wishlist_medleys SET description = $1 WHERE id = $2")
-            .bind(&description)
-            .bind(medley_id)
-            .execute(pool)
-            .await?;
+        replace_description(
+            pool,
+            None,
+            Some(medley_id),
+            &previous,
+            &description,
+            member_id,
+            actor_name,
+        )
+        .await?;
         Ok((description, true))
     }
+}
+
+#[cfg(feature = "ssr")]
+async fn replace_description(
+    pool: &PgPool,
+    item_id: Option<Uuid>,
+    medley_id: Option<Uuid>,
+    previous: &str,
+    description: &str,
+    member_id: Uuid,
+    actor_name: &str,
+) -> Result<(), WishlistError> {
+    let mut tx = pool.begin().await?;
+    if let Some(item_id) = item_id {
+        sqlx::query("UPDATE wishlist_items SET description = $1 WHERE id = $2")
+            .bind(description)
+            .bind(item_id)
+            .execute(&mut *tx)
+            .await?;
+    } else if let Some(medley_id) = medley_id {
+        sqlx::query("UPDATE wishlist_medleys SET description = $1 WHERE id = $2")
+            .bind(description)
+            .bind(medley_id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if !previous.is_empty() {
+        sqlx::query(
+            "INSERT INTO wishlist_description_revisions
+                (id, wishlist_item_id, medley_id, actor_id, actor_name, body)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::new_v4())
+        .bind(item_id)
+        .bind(medley_id)
+        .bind(member_id)
+        .bind(actor_name)
+        .bind(previous)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+#[cfg(feature = "ssr")]
+pub async fn description_revisions(
+    pool: &PgPool,
+    item_id: Option<Uuid>,
+    medley_id: Option<Uuid>,
+) -> Result<Vec<DescriptionRevision>, sqlx::Error> {
+    sqlx::query_as::<_, (Uuid, String, String, DateTime<Utc>)>(
+        "SELECT id, actor_name, body, created_at
+         FROM wishlist_description_revisions
+         WHERE wishlist_item_id IS NOT DISTINCT FROM $1
+           AND medley_id IS NOT DISTINCT FROM $2
+         ORDER BY created_at DESC, id DESC",
+    )
+    .bind(item_id)
+    .bind(medley_id)
+    .fetch_all(pool)
+    .await
+    .map(|rows| {
+        rows.into_iter()
+            .map(|(id, actor_name, body, created_at)| DescriptionRevision {
+                id,
+                actor_name,
+                body,
+                created_at,
+            })
+            .collect()
+    })
 }
 
 #[cfg(feature = "ssr")]
@@ -3470,7 +3562,15 @@ mod tests {
         .unwrap();
         assert_eq!(listed_song(&pool, song.id).await.description, "");
         assert!(matches!(
-            WishlistItem::set_song_description(&pool, song.id, "Nope", other.id, false).await,
+            WishlistItem::set_song_description(
+                &pool,
+                song.id,
+                "Nope",
+                other.id,
+                &other.name,
+                false
+            )
+            .await,
             Err(WishlistError::EditForbidden)
         ));
         assert_eq!(
@@ -3479,6 +3579,7 @@ mod tests {
                 song.id,
                 "  Intro, then chorus  ",
                 proposer.id,
+                &proposer.name,
                 false
             )
             .await
@@ -3495,12 +3596,35 @@ mod tests {
                 song.id,
                 "Intro, then chorus",
                 proposer.id,
+                &proposer.name,
                 false
             )
             .await
             .unwrap(),
             ("Intro, then chorus".to_string(), false)
         );
+        assert!(
+            crate::models::wishlist::description_revisions(&pool, Some(song.id), None)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        WishlistItem::set_song_description(
+            &pool,
+            song.id,
+            "Chorus, then outro",
+            proposer.id,
+            &proposer.name,
+            false,
+        )
+        .await
+        .unwrap();
+        let revisions = crate::models::wishlist::description_revisions(&pool, Some(song.id), None)
+            .await
+            .unwrap();
+        assert_eq!(revisions.len(), 1);
+        assert_eq!(revisions[0].body, "Intro, then chorus");
+        assert_eq!(revisions[0].actor_name, proposer.name);
         assert!(
             WishlistItem::advance_open_song(&pool, song.id)
                 .await

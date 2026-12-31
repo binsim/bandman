@@ -920,7 +920,10 @@ fn EventRow(event: DiscussionEvent) -> impl IntoView {
 }
 
 #[component]
-fn TimelineTime(created_at: DateTime<Utc>) -> impl IntoView {
+pub(super) fn TimelineTime(
+    created_at: DateTime<Utc>,
+    #[prop(optional)] plain: bool,
+) -> impl IntoView {
     let full = created_at.format("%d.%m.%Y, %H:%M").to_string();
     view! {
         <time
@@ -928,7 +931,14 @@ fn TimelineTime(created_at: DateTime<Utc>) -> impl IntoView {
             datetime=created_at.to_rfc3339()
             title=full
         >
-            {move || format!("· {}", timeline_time_label(created_at))}
+            {move || {
+                let label = timeline_time_label(created_at);
+                if plain {
+                    label
+                } else {
+                    format!("· {label}")
+                }
+            }}
         </time>
     }
 }
@@ -1074,7 +1084,6 @@ fn label_badge(change: LabelChange) -> impl IntoView {
 fn event_text(event: &DiscussionEvent) -> String {
     match event.kind.as_str() {
         "title" => tr!("wishlist-event-title", {"detail" => event.detail.clone()}).to_string(),
-        "description" => tr!("wishlist-event-description").to_string(),
         "medley_songs" => tr!("wishlist-event-medley-songs").to_string(),
         "program" => tr!("wishlist-event-program").to_string(),
         _ => event.detail.clone(),

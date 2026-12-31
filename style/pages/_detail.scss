@@ -266,7 +266,86 @@ button.detail-state {
 
 .description-panel {
   .detail-comment-header {
-    justify-content: space-between;
+    justify-content: flex-start;
+  }
+
+  .description-edited {
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: color-mix(in srgb, var(--color-text-muted) 58%, var(--color-bg));
+    font: inherit;
+    font-size: 0.75rem;
+    cursor: pointer;
+
+    &:hover,
+    &[aria-expanded="true"] {
+      color: var(--color-text-muted);
+    }
+  }
+
+  .icon-button {
+    margin-left: auto;
+  }
+
+  .description-edited + .icon-button {
+    margin-left: var(--space-2);
+  }
+
+  .description-history {
+    display: grid;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-raised);
+  }
+
+  .description-revision {
+    display: grid;
+    grid-template-columns: 1.5rem minmax(0, 1fr);
+    gap: var(--space-2);
+    align-items: start;
+    padding: var(--space-2) var(--space-3);
+
+    + .description-revision {
+      border-top: 1px solid var(--color-border);
+    }
+
+    .detail-avatar {
+      width: 1.5rem;
+      height: 1.5rem;
+      flex-basis: 1.5rem;
+      font-size: 0.7rem;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: flex-start;
+      gap: var(--space-2);
+      min-height: 0;
+      margin: 0 0 var(--space-1);
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: var(--color-text-muted);
+      font-size: 0.75rem;
+    }
+
+    strong {
+      color: var(--color-text);
+      font-weight: 700;
+    }
+
+    .discussion-time {
+      color: color-mix(in srgb, var(--color-text-muted) 58%, var(--color-bg));
+      font-size: 0.75rem;
+      font-weight: 400;
+    }
+
+    .comment-body {
+      color: var(--color-text-muted);
+    }
   }
 
   .detail-comment-body {

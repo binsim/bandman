@@ -128,8 +128,15 @@ pub(crate) async fn wishlist_update_description(
         .map_err(|_| ServerFnError::new("Choose a song or a medley"))?;
     let (saved, changed) = match target {
         ProgramEntryRef::Song(item_id) => {
-            WishlistItem::set_song_description(&pool, item_id, &description, member.id, is_admin)
-                .await
+            WishlistItem::set_song_description(
+                &pool,
+                item_id,
+                &description,
+                member.id,
+                &member.name,
+                is_admin,
+            )
+            .await
         }
         ProgramEntryRef::Medley(medley_id) => {
             WishlistItem::set_medley_description(
@@ -137,6 +144,7 @@ pub(crate) async fn wishlist_update_description(
                 medley_id,
                 &description,
                 member.id,
+                &member.name,
                 is_admin,
             )
             .await
@@ -144,10 +152,23 @@ pub(crate) async fn wishlist_update_description(
     }
     .map_err(server_error)?;
     if changed {
-        note_event(&pool, &member, target, "description", "").await;
         discussion::mark_open_in_progress(&pool, target, member.id, &member.name).await;
     }
     Ok(saved)
+}
+
+#[server(WishlistDescriptionRevisions, "/api")]
+pub(crate) async fn wishlist_description_revisions(
+    #[server(default)] item_id: Option<uuid::Uuid>,
+    #[server(default)] medley_id: Option<uuid::Uuid>,
+) -> Result<Vec<crate::models::DescriptionRevision>, ServerFnError> {
+    let pool = expect_context::<crate::state::AppState>().pool;
+    crate::auth::session::require_member().await?;
+    discussion::target_from_ids(item_id, medley_id)
+        .map_err(|_| ServerFnError::new("Choose a song or a medley"))?;
+    crate::models::wishlist::description_revisions(&pool, item_id, medley_id)
+        .await
+        .map_err(server_error)
 }
 
 #[server(WishlistSetFeedback, "/api")]
