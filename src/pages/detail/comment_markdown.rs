@@ -52,7 +52,7 @@ fn mention_events<'a>(text: &str, mention_names: &[String]) -> Vec<Event<'a>> {
         let after = &rest[at + 1..];
         if let Some(name) = matching_name(after, mention_names) {
             events.push(Event::Html(CowStr::from(format!(
-                "<span class=\"wishlist-mention\">@{}</span>",
+                "<span class=\"mention\">@{}</span>",
                 html_escape(name)
             ))));
             rest = &after[name.len()..];
@@ -107,14 +107,14 @@ mod tests {
             "Hi @Anna Maria and @Anna",
             &["Anna Maria".into(), "Anna".into()],
         );
-        assert!(html.contains("<span class=\"wishlist-mention\">@Anna Maria</span>"));
-        assert!(html.contains("<span class=\"wishlist-mention\">@Anna</span>"));
+        assert!(html.contains("<span class=\"mention\">@Anna Maria</span>"));
+        assert!(html.contains("<span class=\"mention\">@Anna</span>"));
     }
 
     #[test]
     fn leaves_mentions_inside_code_alone() {
         let html = render_comment("`@Anna` and @Anna", &["Anna".into()]);
         assert!(html.contains("<code>@Anna</code>"));
-        assert!(html.contains("<span class=\"wishlist-mention\">@Anna</span>"));
+        assert!(html.contains("<span class=\"mention\">@Anna</span>"));
     }
 }

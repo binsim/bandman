@@ -61,8 +61,8 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     const songline = getSongRow(page, title);
     await expect(songline).toBeVisible();
     await expectInCategory(page, songline, "", "Uncategorized");
-    await expect(songline.locator(".wishlist-category-badge")).toHaveCount(0);
-    await expect(songline.locator(".wishlist-label-badge")).toHaveCount(0);
+    await expect(songline.locator(".category-badge")).toHaveCount(0);
+    await expect(songline.locator(".label-badge")).toHaveCount(0);
 
     await openSongDetails(page, songline);
     await page.getByTestId("wishlist-delete").click();
@@ -95,8 +95,8 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await tools.fields.addSongButton.click();
 
     const songline = getSongRow(page, title);
-    await expect(songline.locator(".wishlist-category-badge")).toHaveCount(0);
-    await expect(songline.locator(".wishlist-label-badge")).toHaveText(
+    await expect(songline.locator(".category-badge")).toHaveCount(0);
+    await expect(songline.locator(".label-badge")).toHaveText(
       labelNames,
     );
     await moveItemToCategory(page, songline, categoryId, categoryName);

@@ -52,11 +52,11 @@ pub(super) fn DescriptionPanel(
     view! {
         <Show when=show_panel>
             <section
-                class="wishlist-issue-comment wishlist-description-panel"
+                class="detail-comment description-panel"
                 class:is-empty=move || !show_body()
                 data-testid="wishlist-description-panel"
             >
-                <header class="wishlist-issue-comment-header">
+                <header class="detail-comment-header">
                     <strong>{move || tr!("wishlist-description-title")}</strong>
                     <Show when=move || can_edit && !editing.get()>
                         <EditIconButton
@@ -68,11 +68,11 @@ pub(super) fn DescriptionPanel(
                     </Show>
                 </header>
                 <Show when=show_body>
-                    <div class="wishlist-issue-comment-body">
+                    <div class="detail-comment-body">
                         <Show
                             when=move || editing.get()
                             fallback=move || view! {
-                                <div class="wishlist-comment-body" data-testid="wishlist-description" inner_html=move || html.get()></div>
+                                <div class="comment-body" data-testid="wishlist-description" inner_html=move || html.get()></div>
                             }
                         >
                             <textarea

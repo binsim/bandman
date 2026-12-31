@@ -15,7 +15,7 @@ pub(crate) fn SongMetadataBadges(assignment: Signal<SongMetadataAssignment>) -> 
                 key=|label| label.id
                 children=move |label| view! {
                     <span
-                        class="wishlist-badge wishlist-label-badge"
+                        class="badge label-badge"
                         style=move || format!("--label-color: {}", label.color)
                     >
                         {label.name}
@@ -75,7 +75,7 @@ pub(super) fn SongLabelPicker(
                         let update_selection = update_selection;
                         view! {
                             <span
-                                class="wishlist-badge wishlist-label-badge wishlist-selected-label"
+                                class="badge label-badge wishlist-selected-label"
                                 style=format!("--label-color: {label_color}")
                             >
                                 {label_name.clone()}
@@ -176,7 +176,7 @@ pub(super) fn SongLabelPicker(
                                             disabled=move || disabled.get()
                                         />
                                         <span
-                                            class="wishlist-badge wishlist-label-badge"
+                                            class="badge label-badge"
                                             style=format!("--label-color: {}", label.color)
                                         >
                                             {label.name}

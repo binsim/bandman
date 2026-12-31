@@ -69,7 +69,7 @@ pub fn ExpenseReceiptPanel(
     });
 
     view! {
-        <section class="wishlist-issue-sidebar-section finance-receipt-panel" data-testid="finance-expense-receipt-panel">
+        <section class="detail-sidebar-section finance-receipt-panel" data-testid="finance-expense-receipt-panel">
             <header>
                 <h2>{move || tr!("finance-receipt")}</h2>
                 <label class="btn btn-ghost btn-sm" data-testid="finance-expense-receipt-add">

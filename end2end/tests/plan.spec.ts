@@ -63,7 +63,7 @@ test("songs and special wishes can be planned for rehearsal", async ({
       link: "https://example.com/special",
     });
     await expect(
-      planEntry(page, specialTitle).locator(".wishlist-artist"),
+      planEntry(page, specialTitle).locator(".artist"),
     ).toHaveText("Guest Band");
 
     await planEntry(page, specialTitle)
@@ -824,7 +824,7 @@ test(
       await moveSongToProgram(request, song.id);
       await addPlanEntry(request, { song: song.id }, "next");
       await gotoHydrated(page, `/song/${song.id}?from=plan`);
-      const heading = page.locator(".wishlist-issue-heading");
+      const heading = page.locator(".detail-heading");
       const labels = page.getByTestId("wishlist-song-labels-panel");
       await expect(heading).toBeVisible();
       await expect(labels).toBeVisible();
@@ -845,7 +845,7 @@ test(
       ).toBe("1px");
       expect(
         await page
-          .locator(".wishlist-issue-timeline-row")
+          .locator(".discussion-event")
           .evaluate((element) => getComputedStyle(element).borderTopWidth),
       ).toBe("1px");
     } finally {

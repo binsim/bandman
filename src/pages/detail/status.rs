@@ -29,7 +29,7 @@ pub(super) fn StatusBadge(
     let stored = move || !in_program && !on_plan.get();
     view! {
         <span
-            class="wishlist-issue-state"
+            class="detail-state"
             class:is-in-progress=move || stored() && status.get() == WishlistStatus::InProgress
             class:is-ready=move || stored() && status.get() == WishlistStatus::Ready
             class:is-rejected=move || stored() && status.get() == WishlistStatus::Rejected
@@ -84,7 +84,7 @@ pub(super) fn StatusControl(
     };
 
     view! {
-        <div class="wishlist-issue-status-picker">
+        <div class="detail-status-picker">
             <Show
                 when=move || editable && !on_plan_now()
                 fallback=move || view! {
@@ -97,7 +97,7 @@ pub(super) fn StatusControl(
                 }
             >
                 <button
-                    class="wishlist-issue-state"
+                    class="detail-state"
                     class:is-in-progress=move || status.get() == WishlistStatus::InProgress
                     class:is-ready=move || status.get() == WishlistStatus::Ready
                     class:is-rejected=move || status.get() == WishlistStatus::Rejected
@@ -120,10 +120,10 @@ pub(super) fn StatusControl(
                     open=open.into()
                     on_close=close
                     panel_ref
-                    trigger_selector=".wishlist-issue-status-picker > .wishlist-issue-state"
+                    trigger_selector=".detail-status-picker > .detail-state"
                 >
                     <section
-                        class="wishlist-issue-status-menu"
+                        class="detail-status-menu"
                         role="dialog"
                         data-testid="wishlist-issue-status-menu"
                         node_ref=panel_ref

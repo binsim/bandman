@@ -21,7 +21,7 @@ pub(super) fn member_avatar(name: String) -> impl IntoView {
     let initial = member_initial(&name);
     let style = member_avatar_style(&name);
     view! {
-        <span class="wishlist-issue-avatar" style=style aria-hidden="true">{initial}</span>
+        <span class="detail-avatar" style=style aria-hidden="true">{initial}</span>
     }
 }
 
@@ -79,9 +79,9 @@ pub(super) fn MoveToProgramButton(
 ) -> impl IntoView {
     let confirming = RwSignal::new(false);
     view! {
-        <section class="wishlist-issue-sidebar-section wishlist-program-panel">
+        <section class="detail-sidebar-section program-panel">
             <button
-                class="btn btn-primary btn-sm wishlist-program-button"
+                class="btn btn-primary btn-sm program-button"
                 type="button"
                 data-testid="wishlist-move-to-program"
                 disabled=move || pending.get()
@@ -141,14 +141,14 @@ pub(super) fn LabelsPanel(
 
     view! {
         <section
-            class="wishlist-issue-sidebar-section wishlist-song-labels-panel"
+            class="detail-sidebar-section song-labels-panel"
             data-testid="wishlist-song-labels-panel"
             aria-busy=move || save_pending.get().to_string()
         >
             <header>
                 <h2>{move || tr!("wishlist-labels")}</h2>
                 <button
-                    class="wishlist-icon-button label-picker-trigger"
+                    class="icon-button label-picker-trigger"
                     type="button"
                     aria-haspopup="dialog"
                     aria-expanded=move || open.get().to_string()
@@ -229,7 +229,7 @@ fn CategoryPanel(
     });
 
     view! {
-        <section class="wishlist-issue-sidebar-section wishlist-song-category-panel" data-testid="wishlist-song-category-panel">
+        <section class="detail-sidebar-section song-category-panel" data-testid="wishlist-song-category-panel">
             <header>
                 <h2>{move || tr!("wishlist-song-category")}</h2>
             </header>

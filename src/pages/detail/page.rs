@@ -55,7 +55,7 @@ pub fn DetailPage() -> impl IntoView {
     let wishlist = Resource::new(|| (), |_| async move { wishlist_detail_list().await });
 
     view! {
-        <div class="wishlist-detail-page">
+        <div class="detail-page">
             <Transition fallback=|| view! {
                 <p class="muted">{move || tr!("wishlist-loading")}</p>
             }>
@@ -106,7 +106,7 @@ fn DetailLoaded(
     };
 
     view! {
-        <div class="wishlist-detail-content">
+        <div class="detail-content">
             {content}
         </div>
     }

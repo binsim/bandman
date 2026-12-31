@@ -160,7 +160,7 @@ pub(super) fn MedleySongsEditor(
 
     view! {
         <section
-            class="wishlist-medley-editor"
+            class="medley-editor"
             aria-label=move || tr!("wishlist-medley-edit")
             on:keydown=move |event: leptos::ev::KeyboardEvent| {
                 if event.key() == "Escape" && !pending.get() {
@@ -168,16 +168,16 @@ pub(super) fn MedleySongsEditor(
                 }
             }
         >
-            <header class="wishlist-medley-editor-header">
+            <header class="medley-editor-header">
                 <h2>{move || tr!("wishlist-medley-edit")}</h2>
             </header>
             <Show when=move || rename_error.get().is_some()>
                 <p class="form-error" role="alert">{move || rename_error.get().unwrap_or_default()}</p>
             </Show>
-            <p class="muted wishlist-medley-edit-hint-desktop">{move || tr!("wishlist-medley-edit-hint")}</p>
-            <p class="muted wishlist-medley-edit-hint-mobile">{move || tr!("wishlist-medley-edit-hint-mobile")}</p>
+            <p class="muted medley-edit-hint-desktop">{move || tr!("wishlist-medley-edit-hint")}</p>
+            <p class="muted medley-edit-hint-mobile">{move || tr!("wishlist-medley-edit-hint-mobile")}</p>
             <div
-                class="wishlist-medley-edit-list"
+                class="medley-edit-list"
                 class:is-pointer-dragging=move || drag.get().is_some()
             >
                 <For
@@ -231,7 +231,7 @@ pub(super) fn MedleySongsEditor(
                     }
                 })
             }}
-            <div class="wishlist-medley-editor-actions">
+            <div class="medley-editor-actions">
                 <button
                     class="btn btn-primary btn-sm"
                     type="button"
@@ -255,7 +255,7 @@ pub(super) fn MedleySongsEditor(
     }
 }
 
-const LIST_SELECTOR: &str = ".wishlist-medley-edit-list";
+const LIST_SELECTOR: &str = ".medley-edit-list";
 const ITEM_ATTR: &str = "data-medley-edit-song-id";
 
 fn move_song(ids: &mut [uuid::Uuid], song_id: uuid::Uuid, delta: isize) {
@@ -301,7 +301,7 @@ fn MedleyEditSongRow(
     let show_artist = artist.clone();
     view! {
         <div
-            class="wishlist-medley-edit-row"
+            class="medley-edit-row"
             class:is-pointer-dragging=move || {
                 drag.get().is_some_and(|drag| drag.payload == song_id)
             }
@@ -309,7 +309,7 @@ fn MedleyEditSongRow(
             data-song-name=title.clone()
         >
             <button
-                class="wishlist-medley-drag-handle"
+                class="medley-drag-handle"
                 type="button"
                 aria-label=move || tr!("wishlist-medley-drag-song")
                 title=move || tr!("wishlist-medley-drag-song")
@@ -340,7 +340,7 @@ fn MedleyEditSongRow(
             >
                 "⋮⋮"
             </button>
-            <div class="wishlist-medley-order-controls">
+            <div class="medley-order-controls">
                 <button
                     class="btn btn-ghost btn-sm"
                     type="button"
@@ -383,7 +383,7 @@ fn MedleyEditSongRow(
                     "↓"
                 </button>
             </div>
-            <span class="wishlist-medley-song-number">
+            <span class="medley-song-number">
                 {move || {
                     edit_song_ids
                         .get()
@@ -393,10 +393,10 @@ fn MedleyEditSongRow(
                         .unwrap_or_default()
                 }}
             </span>
-            <div class="wishlist-medley-edit-song">
+            <div class="medley-edit-song">
                 <h3>{title.clone()}</h3>
                 <Show when=move || show_artist.is_some()>
-                    <span class="wishlist-artist">{artist.clone()}</span>
+                    <span class="artist">{artist.clone()}</span>
                 </Show>
             </div>
             <button

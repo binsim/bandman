@@ -9,7 +9,7 @@ use leptos_fluent::tr;
 pub(super) fn EventRow(event: DiscussionEvent) -> impl IntoView {
     let name = event.actor_name.clone();
     view! {
-        <div class="wishlist-issue-timeline-row wishlist-discussion-event" data-testid="wishlist-discussion-event">
+        <div class="detail-timeline-row discussion-event" data-testid="wishlist-discussion-event">
             {member_avatar(event.actor_name.clone())}
             <p>
                 <strong>{name}</strong>
@@ -77,7 +77,7 @@ fn label_event_view(detail: &str) -> AnyView {
 
 fn label_badge(change: LabelChange) -> impl IntoView {
     view! {
-        <span class="wishlist-badge wishlist-label-badge" style=format!("--label-color: {}", change.color)>
+        <span class="badge label-badge" style=format!("--label-color: {}", change.color)>
             {change.name}
         </span>
     }
@@ -106,9 +106,9 @@ fn category_event_view(detail: &str) -> AnyView {
         } else {
             tr!("wishlist-event-category")
         }}
-        {from.map(|from| view! { <span class="wishlist-category-badge">{from}</span> })}
+        {from.map(|from| view! { <span class="category-badge">{from}</span> })}
         {changed_from.then(|| tr!("wishlist-event-category-to"))}
-        <span class="wishlist-category-badge">{to}</span>
+        <span class="category-badge">{to}</span>
     }
     .into_any()
 }
@@ -136,7 +136,7 @@ fn song_info_event_view(detail: &str) -> AnyView {
         ("link", false) => view! {
             {tr!("wishlist-event-song-info-link")}
             <a
-                class="wishlist-badge wishlist-music-detail wishlist-song-link"
+                class="badge music-detail song-link"
                 href=value
                 target="_blank"
                 rel="noopener noreferrer"
@@ -149,7 +149,7 @@ fn song_info_event_view(detail: &str) -> AnyView {
         ("link", true) => tr!("wishlist-event-song-info-link-cleared").into_any(),
         ("tempo", false) => view! {
             {tr!("wishlist-event-song-info-tempo")}
-            <span class="wishlist-badge wishlist-music-detail">
+            <span class="badge music-detail">
                 {tr!("wishlist-tempo-badge", {"tempo" => value})}
             </span>
         }
@@ -157,7 +157,7 @@ fn song_info_event_view(detail: &str) -> AnyView {
         ("tempo", true) => tr!("wishlist-event-song-info-tempo-cleared").into_any(),
         ("key", false) => view! {
             {tr!("wishlist-event-song-info-key")}
-            <span class="wishlist-badge wishlist-music-detail">{value}</span>
+            <span class="badge music-detail">{value}</span>
         }
         .into_any(),
         ("key", true) => tr!("wishlist-event-song-info-key-cleared").into_any(),

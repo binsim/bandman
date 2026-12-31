@@ -120,9 +120,9 @@ pub(super) fn SongInformationPanel(
     view! {
         <section
             class=if compact {
-                "wishlist-medley-song-info"
+                "medley-song-info"
             } else {
-                "wishlist-issue-sidebar-section wishlist-song-information-panel"
+                "detail-sidebar-section song-information-panel"
             }
             data-testid=if compact {
                 "wishlist-medley-song-info"
@@ -148,7 +148,7 @@ pub(super) fn SongInformationPanel(
             </Show>
             <Show when=move || adding.get()>
                 <div
-                    class="wishlist-song-information-add"
+                    class="song-information-add"
                     data-testid="wishlist-song-information-editor"
                     node_ref=add_editor_ref
                     on:focusout=move |event| {
@@ -183,7 +183,7 @@ pub(super) fn SongInformationPanel(
                 </div>
             </Show>
             <Show when=move || !adding.get()>
-                <div class="wishlist-song-information-details">
+                <div class="song-information-details">
                     <Show when=move || item.get().link.is_some()>
                         <EditableField
                             editing=editing_link
@@ -196,7 +196,7 @@ pub(super) fn SongInformationPanel(
                                 let href = item.get().link;
                                 view! {
                                     <a
-                                        class="wishlist-badge wishlist-music-detail wishlist-song-link"
+                                        class="badge music-detail song-link"
                                         data-testid="wishlist-song-link"
                                         href=href
                                         target="_blank"
@@ -229,7 +229,7 @@ pub(super) fn SongInformationPanel(
                             on_cancel=cancel
                             on_start=start_edit
                             view=ViewFn::from(move || view! {
-                                <span class="wishlist-badge wishlist-music-detail" data-testid="wishlist-song-tempo">
+                                <span class="badge music-detail" data-testid="wishlist-song-tempo">
                                     {move || tr!("wishlist-tempo-badge", {"tempo" => item.get().tempo.unwrap_or_default().to_string()})}
                                 </span>
                             }.into_any())
@@ -255,7 +255,7 @@ pub(super) fn SongInformationPanel(
                             on_cancel=cancel
                             on_start=start_edit
                             view=ViewFn::from(move || view! {
-                                <span class="wishlist-badge wishlist-music-detail" data-testid="wishlist-song-key">{move || item.get().musical_key}</span>
+                                <span class="badge music-detail" data-testid="wishlist-song-key">{move || item.get().musical_key}</span>
                             }.into_any())
                         >
                             <select
@@ -368,19 +368,19 @@ pub(super) fn SongTitleEditor(
             when=move || editing.get()
             fallback=move || view! {
                 <div class=if compact {
-                    "wishlist-medley-song-title"
+                    "medley-song-title"
                 } else {
-                    "wishlist-issue-title-row"
+                    "detail-title-row"
                 }>
-                    <div class=if compact { "wishlist-medley-song-title-text" } else { "wishlist-issue-title" }>
+                    <div class=if compact { "medley-song-title-text" } else { "detail-title" }>
                         {if compact {
                             view! { <h3>{move || item.get().title}</h3> }.into_any()
                         } else {
                             view! { <h1>{move || item.get().title}</h1> }.into_any()
                         }}
-                        <span class:wishlist-medley-song-title-meta=compact>
+                        <span class:medley-song-title-meta=compact>
                             <Show when=move || item.get().artist.is_some()>
-                                <span class:wishlist-artist=compact data-testid=artist_test_id>
+                                <span class:artist=compact data-testid=artist_test_id>
                                     {move || item.get().artist}
                                 </span>
                             </Show>
@@ -410,8 +410,8 @@ pub(super) fn SongTitleEditor(
             }
         >
             <form
-                class="wishlist-title-edit"
-                class:wishlist-medley-song-title-edit=compact
+                class="title-edit"
+                class:medley-song-title-edit=compact
                 data-testid=form_test_id
                 node_ref=form_ref
                 on:submit=move |event| {

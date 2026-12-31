@@ -39,8 +39,8 @@ pub(crate) fn WishlistSongPicker(
     });
 
     view! {
-        <section class="wishlist-song-picker" data-testid="wishlist-song-picker">
-            <label class="field wishlist-song-picker-search">
+        <section class="song-picker" data-testid="wishlist-song-picker">
+            <label class="field song-picker-search">
                 <span class="field-label">{move || tr!("wishlist-song-search")}</span>
                 <input
                     class="input"
@@ -52,7 +52,7 @@ pub(crate) fn WishlistSongPicker(
                     data-testid="wishlist-song-search"
                 />
             </label>
-            <div class="wishlist-song-picker-options" role="group" aria-label=move || tr!("wishlist-medley-select-song")>
+            <div class="song-picker-options" role="group" aria-label=move || tr!("wishlist-medley-select-song")>
                 <For
                     each=move || filtered_candidates.get()
                     key=|item| item.id
@@ -63,7 +63,7 @@ pub(crate) fn WishlistSongPicker(
                         let show_artist = artist.clone();
                         let selected = Memo::new(move |_| selected_ids.get().contains(&item_id));
                         view! {
-                            <label class="wishlist-song-picker-option">
+                            <label class="song-picker-option">
                                 <input
                                     type="checkbox"
                                     aria-label=move || tr!("wishlist-medley-select-song")
@@ -275,7 +275,7 @@ pub(super) fn WishlistMedley(
                     .first()
                     .is_some_and(|song| song.status == crate::models::WishlistStatus::InProgress)
             }>
-                <span class="wishlist-badge wishlist-status-badge" data-testid="wishlist-status-in-progress">
+                <span class="badge wishlist-status-badge" data-testid="wishlist-status-in-progress">
                     {move || tr!("wishlist-issue-in-progress")}
                 </span>
             </Show>
@@ -285,7 +285,7 @@ pub(super) fn WishlistMedley(
                     .first()
                     .is_some_and(|song| song.status == crate::models::WishlistStatus::Ready)
             }>
-                <span class="wishlist-badge wishlist-status-badge is-ready" data-testid="wishlist-status-ready">
+                <span class="badge wishlist-status-badge is-ready" data-testid="wishlist-status-ready">
                     {move || tr!("wishlist-issue-ready")}
                 </span>
             </Show>
@@ -344,7 +344,7 @@ pub(crate) fn MedleyNewSongForm(
 
     view! {
         <form
-            class="wishlist-medley-new-song"
+            class="medley-new-song"
             data-testid="medley-new-song-form"
             on:submit=create
         >

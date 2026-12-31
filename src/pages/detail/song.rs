@@ -184,7 +184,7 @@ pub(super) fn SongDetail(
         });
     });
     view! {
-        <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
+        <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
         <IssueHeading
             status
             in_program
@@ -201,8 +201,8 @@ pub(super) fn SongDetail(
         >
             <SongTitleEditor item can_edit editing pending=edit_pending on_updated/>
         </IssueHeading>
-        <div class="wishlist-issue-layout" data-testid="wishlist-song-detail">
-            <div class="wishlist-issue-main">
+        <div class="detail-layout" data-testid="wishlist-song-detail">
+            <div class="detail-main">
                 <DescriptionPanel
                     description=Signal::derive(move || item.get().description)
                     can_edit=can_edit && !in_program
@@ -236,7 +236,7 @@ pub(super) fn SongDetail(
                         && !item.get().plan_only
                         && item.get().status != WishlistStatus::Rejected
                 }>
-                    <section class="wishlist-create-medley-from-song">
+                    <section class="create-medley-from-song">
                         <Show
                             when=move || !start_medley.get()
                             fallback=move || view! {
@@ -299,13 +299,13 @@ pub(super) fn SongDetail(
                     </section>
                 </Show>
             </div>
-            <aside class="wishlist-issue-sidebar">
+            <aside class="detail-sidebar">
                 <Show when=move || !in_program>
                     <SongCategoryField item pending=edit_pending on_updated/>
                 </Show>
                 <SongInformationPanel item can_edit pending=edit_pending on_updated/>
                 <Show when=move || !in_program>
-                    <section class="wishlist-issue-sidebar-section" data-testid="wishlist-reviews-panel">
+                    <section class="detail-sidebar-section" data-testid="wishlist-reviews-panel">
                         <header>
                             <h2>{move || tr!("wishlist-reviews-title")}</h2>
                         </header>
@@ -341,9 +341,9 @@ pub(super) fn SongDetail(
                     />
                 </Show>
                 <Show when=move || can_edit>
-                    <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
+                    <section class="detail-sidebar-section delete-panel">
                         <button
-                            class="btn btn-ghost btn-danger btn-sm wishlist-delete-button"
+                            class="btn btn-ghost btn-danger btn-sm delete-button"
                             type="button"
                             data-testid="wishlist-delete"
                             on:click=move |_| confirm_delete.set(true)

@@ -276,8 +276,8 @@ fn SharedExpenseForm(
                 </FinanceField>
             </div>
             </fieldset>
-            <div class="wishlist-issue-layout finance-expense-layout">
-            <div class="wishlist-issue-main finance-expense-main">
+            <div class="detail-layout finance-expense-layout">
+            <div class="detail-main finance-expense-main">
             <fieldset class="finance-form-fields" disabled=move || pending.get()>
             <section class="card finance-statement">
                 <FinanceField error=field_error_signal(status, ExpenseErrorAt::Amount)>
@@ -325,7 +325,7 @@ fn SharedExpenseForm(
                 error=field_error_signal(status, ExpenseErrorAt::Form)
             />
             </div>
-            <aside class="wishlist-issue-sidebar finance-expense-sidebar">
+            <aside class="detail-sidebar finance-expense-sidebar">
                 <ExpenseReceiptPanel
                     expense_id
                     initial_name=receipt_name

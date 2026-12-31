@@ -43,7 +43,7 @@ test("members can discuss a song and attach files", async ({
     /sr-only/,
   );
 
-  const composer = panel.locator("form.wishlist-discussion-form").last();
+  const composer = panel.locator("form.discussion-form").last();
   await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
     /Open|Offen/,
   );
@@ -51,9 +51,9 @@ test("members can discuss a song and attach files", async ({
   await composer.getByTestId("wishlist-discussion-submit").click();
   const comment = panel.getByTestId("wishlist-discussion-comment").first();
   await expect(comment).toContainText("Hello band");
-  await expect(comment.locator(":scope > .wishlist-issue-avatar")).toBeVisible();
+  await expect(comment.locator(":scope > .detail-avatar")).toBeVisible();
   await expect(
-    comment.locator(".wishlist-issue-comment-header .wishlist-issue-avatar"),
+    comment.locator(".detail-comment-header .detail-avatar"),
   ).toHaveCount(0);
   await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
     /In progress|In Bearbeitung/,
@@ -73,7 +73,7 @@ test("members can discuss a song and attach files", async ({
   await expect(thread.getByTestId("wishlist-discussion-comment")).toHaveCount(
     1,
   );
-  await expect(thread.locator(":scope > .wishlist-issue-avatar")).toBeVisible();
+  await expect(thread.locator(":scope > .detail-avatar")).toBeVisible();
   await expect(panel).toContainText("A reply");
   await page.reload();
   await waitForHydration(page);
@@ -203,9 +203,9 @@ test("scrolling keeps the compact title and sidebar readable", async ({
   await gotoHydrated(page, `/song/${song.id}`);
   const heading = page.getByTestId("wishlist-issue-heading");
   const panel = page.getByTestId("wishlist-discussion-panel");
-  const composer = panel.locator("form.wishlist-discussion-form").last();
+  const composer = panel.locator("form.discussion-form").last();
   await expect(heading).not.toHaveClass(/is-stuck/);
-  await expect(heading.locator(".wishlist-issue-byline")).toBeVisible();
+  await expect(heading.locator(".detail-byline")).toBeVisible();
 
   for (let index = 1; index <= 8; index += 1) {
     await composer
@@ -249,7 +249,7 @@ test("scrolling keeps the compact title and sidebar readable", async ({
   await expect(heading).toHaveClass(/is-stuck/);
   await expect(page.getByTestId("wishlist-issue-status")).toBeVisible();
   await expect(heading.locator("h1")).toHaveText(title);
-  await expect(heading.locator(".wishlist-issue-byline")).toBeHidden();
+  await expect(heading.locator(".detail-byline")).toBeHidden();
   await expect(heading.getByTestId("wishlist-issue-open-threads")).toHaveText(
     "1",
   );
@@ -283,7 +283,7 @@ test("metadata changes appear in the discussion history", async ({ page }) => {
   await expect(panel).toContainText(/120.*BPM/);
   await expect(panel).toContainText(/changed the tempo|hat das Tempo/);
   await expect(
-    panel.locator(".wishlist-badge.wishlist-music-detail"),
+    panel.locator(".badge.music-detail"),
   ).toContainText(/120.*BPM/);
 
   await deleteSong(page.request, song.id);
@@ -294,7 +294,7 @@ test("label changes keep the scroll position stable", async ({ page }) => {
   const song = await createSong(page.request, { title });
   await gotoHydrated(page, `/song/${song.id}`);
   const panel = page.getByTestId("wishlist-discussion-panel");
-  const composer = panel.locator("form.wishlist-discussion-form").last();
+  const composer = panel.locator("form.discussion-form").last();
   for (let index = 1; index <= 8; index += 1) {
     await composer
       .getByTestId("wishlist-discussion-input")
@@ -376,7 +376,7 @@ test("label changes show the affected label in the history", async ({
   await expect(
     panel
       .getByTestId("wishlist-discussion-event")
-      .locator(".wishlist-label-badge"),
+      .locator(".label-badge"),
   ).toBeVisible();
 
   await page.getByTestId("wishlist-label-picker-open").click();

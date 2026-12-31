@@ -1,0 +1,208 @@
+.detail-sidebar-section {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-border);
+
+  &:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  header h2 {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    min-height: 2rem;
+  }
+}
+
+.files-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+
+  a {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+.program-panel + .delete-panel {
+  padding-top: 0;
+  border-top: 0;
+}
+
+body > main .detail-sidebar-section header {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.detail-sidebar-section > p {
+  margin: 0;
+}
+
+.review-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.review-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.review-avatar {
+  display: grid;
+  flex: 0 0 1.5rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--avatar-color, var(--color-accent)) 28%, var(--color-border));
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--avatar-color, var(--color-accent)) 16%, var(--color-surface));
+  color: var(--avatar-color, var(--color-accent));
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.review-member {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.review-category,
+.review-status {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: 0.75rem;
+}
+
+.review-item.is-own .option-picker {
+  margin-left: auto;
+}
+
+.review-item.is-own .option-picker-trigger {
+  max-width: 11rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-sidebar-section[data-testid="wishlist-song-labels-panel"] {
+  position: relative;
+}
+
+.song-editor-main {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+
+  .form-fields > .field:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .field-label {
+    font-size: 0.75rem;
+  }
+
+  .form-fields input,
+  .form-fields select {
+    height: 2.25rem;
+    padding-block: 0.25rem;
+  }
+
+  .form-fields > .field:first-child input {
+    height: 3rem;
+    font-size: 1.5rem;
+    font-weight: 600;
+  }
+
+  .form-actions {
+    padding-top: var(--space-3);
+    border-top: 1px solid var(--color-border);
+  }
+}
+
+.detail-sidebar-section .metadata-fields {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.create-medley-from-song {
+  display: grid;
+  gap: var(--space-3);
+
+  h2 {
+    margin: 0;
+    font-size: 1.125rem;
+  }
+}
+
+.song-picker {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.song-picker-options {
+  display: grid;
+  gap: var(--space-1);
+  max-height: 20rem;
+  overflow: auto;
+}
+
+.song-picker-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 3rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  cursor: pointer;
+
+  > span {
+    display: grid;
+    min-width: 0;
+  }
+
+  input {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: 0 0 auto;
+    accent-color: var(--color-accent);
+  }
+}

@@ -147,7 +147,7 @@ pub fn EditIconButton(
 ) -> impl IntoView {
     view! {
         <button
-            class="wishlist-icon-button"
+            class="icon-button"
             type="button"
             aria-label=move || label.get()
             title=move || label.get()
@@ -169,7 +169,7 @@ pub fn DeleteIconButton(
 ) -> impl IntoView {
     view! {
         <button
-            class="wishlist-icon-button is-danger"
+            class="icon-button is-danger"
             type="button"
             aria-label=move || label.get()
             title=move || label.get()

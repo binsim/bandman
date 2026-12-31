@@ -43,7 +43,7 @@ pub(super) fn FilesPanel(
     };
 
     view! {
-        <section class="wishlist-issue-sidebar-section wishlist-files-panel" data-testid="wishlist-files-panel">
+        <section class="detail-sidebar-section files-panel" data-testid="wishlist-files-panel">
             <header>
                 <h2>{move || tr!("wishlist-files-title")}</h2>
                 <label class="btn btn-ghost btn-sm" data-testid="wishlist-files-attach">
@@ -66,7 +66,7 @@ pub(super) fn FilesPanel(
                         <p class="muted">{move || tr!("wishlist-files-empty")}</p>
                     }.into_any(),
                     Some(Ok(files)) => view! {
-                        <ul class="wishlist-files-list">
+                        <ul class="files-list">
                             {files.into_iter().map(|file| {
                                 let href = format!("/api/files/{}", file.id);
                                 let can_delete = is_admin || file.uploaded_by == Some(member_id);

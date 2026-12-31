@@ -47,7 +47,7 @@ pub(crate) fn SongCardBody(
                     </a>
                 </h3>
                 <Show when=move || show_artist.is_some()>
-                    <span class="wishlist-artist">{artist.clone()}</span>
+                    <span class="artist">{artist.clone()}</span>
                 </Show>
             </div>
             <SongMetadataBadges assignment=Signal::derive(move || SongMetadataAssignment {
@@ -114,7 +114,7 @@ pub(crate) fn MedleyCardInner(songs: Signal<Vec<WishlistItem>>, href: String) ->
             </div>
         </header>
         <Show when=move || expanded.get()>
-            <div class="wishlist-medley-songs is-compact">
+            <div class="medley-songs is-compact">
                 <For
                     each=move || songs.get()
                     key=|item| (item.id, item.medley_position)
@@ -129,7 +129,7 @@ pub(crate) fn MedleyCardInner(songs: Signal<Vec<WishlistItem>>, href: String) ->
                             >
                                 <span>{title.clone()}</span>
                                 <Show when=move || show_artist.is_some()>
-                                    <span class="wishlist-artist">{artist.clone()}</span>
+                                    <span class="artist">{artist.clone()}</span>
                                 </Show>
                             </div>
                         }

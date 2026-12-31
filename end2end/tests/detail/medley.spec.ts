@@ -40,7 +40,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     const medley = page.getByTestId("wishlist-medley-detail");
     await expect(medley).toBeVisible();
     await expect(
-      medley.locator(".wishlist-medley-songs [data-song-name]"),
+      medley.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(2);
     await expect(medley.locator('a[href^="/song/"]')).toHaveCount(0);
     await expect(
@@ -57,13 +57,13 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(boardMedley).toHaveCSS("cursor", "pointer");
     await expect(
       boardMedley.locator(
-        ".wishlist-medley-songs [data-testid='wishlist-item']",
+        ".medley-songs [data-testid='wishlist-item']",
       ),
     ).toHaveCount(0);
     await expect(
-      boardMedley.locator(".wishlist-medley-songs [data-song-name]"),
+      boardMedley.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(2);
-    await expect(boardMedley.locator(".wishlist-medley-songs a")).toHaveCount(
+    await expect(boardMedley.locator(".medley-songs a")).toHaveCount(
       0,
     );
     await expect(boardMedley.getByTestId("wishlist-move-category")).toHaveCount(
@@ -87,7 +87,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
         .getByTestId("wishlist-open-medley-details")
         .boundingBox();
       const firstSong = boardMedley
-        .locator(".wishlist-medley-songs [data-song-name]")
+        .locator(".medley-songs [data-song-name]")
         .first();
       const categoryGroups = page.locator(".wishlist-category-groups");
       const targetSongLink = uncategorized
@@ -191,13 +191,13 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(
       page
         .getByTestId("wishlist-song-labels-panel")
-        .locator(".wishlist-label-badge"),
+        .locator(".label-badge"),
     ).toHaveText(labelNames[1]);
     await reloadHydrated(page);
     await expect(
       page
         .getByTestId("wishlist-song-labels-panel")
-        .locator(".wishlist-label-badge"),
+        .locator(".label-badge"),
     ).toHaveText(labelNames[1]);
   });
 
@@ -256,7 +256,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     );
     await page.getByTestId("wishlist-detail-edit").click();
     await page.getByTestId("medley-name-edit").fill(renamedMedley);
-    await page.locator(".wishlist-medley-songs-panel header strong").click();
+    await page.locator(".medley-songs-panel header strong").click();
     await expect(page.getByTestId("wishlist-open-medley-details")).toHaveText(
       renamedMedley,
     );
@@ -285,7 +285,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(songInfo.locator("h3")).toHaveText(originalSongTitle);
     await songInfo.getByTestId("wishlist-medley-song-edit").click();
     await songEditForm.getByTestId("add-song-name").fill(renamedSongTitle);
-    await page.locator(".wishlist-medley-songs-panel header strong").click();
+    await page.locator(".medley-songs-panel header strong").click();
     await expect(
       medleyLine.locator(`[data-song-name="${renamedSongTitle}"] h3`),
     ).toHaveText(renamedSongTitle);
@@ -306,11 +306,11 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
 
     await medleyEditButton.click();
 
-    const editRows = page.locator(".wishlist-medley-edit-row h3");
+    const editRows = page.locator(".medley-edit-row h3");
     await expect(editRows).toHaveText(medleySongs.map((song) => song.title));
 
     const getMedleyEditSong = (title: string) =>
-      page.locator(".wishlist-medley-edit-row").filter({ hasText: title });
+      page.locator(".medley-edit-row").filter({ hasText: title });
     const firstSong = getMedleyEditSong(medleySongs[0].title);
     const secondSong = getMedleyEditSong(medleySongs[1].title);
     const thirdSong = getMedleyEditSong(medleySongs[2].title);
@@ -378,9 +378,9 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     ]);
     await medleySaveButton.click();
     await expect(
-      medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
+      medleyLine.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(2);
-    await expect(medleyLine.locator(".wishlist-medley-songs h3")).toHaveText([
+    await expect(medleyLine.locator(".medley-songs h3")).toHaveText([
       medleySongs[1].title,
       medleySongs[0].title,
     ]);
@@ -394,7 +394,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await page.getByTestId(`wishlist-song-picker-${additionalSong.id}`).click();
     await medleySaveButton.click();
     await expect(
-      medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
+      medleyLine.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(3);
 
     const createdInMedley = `Medley created song ${role} ${testRunId} ${Date.now()}`;
@@ -405,7 +405,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await page.getByTestId("medley-new-song-artist").fill("New Artist");
     await page.getByTestId("medley-new-song-save").click();
     const createdInMedleyRow = page
-      .locator(".wishlist-medley-edit-row")
+      .locator(".medley-edit-row")
       .filter({
         hasText: createdInMedley,
       });
@@ -419,7 +419,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     tools.songs.push({ id: createdInMedleyId, title: createdInMedley });
     await medleySaveButton.click();
     await expect(
-      medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
+      medleyLine.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(4);
 
     await medleyDeleteButton.click();
@@ -429,7 +429,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(deleteDialog).toBeHidden();
     await expect(medleyLine).toBeVisible();
     await expect(
-      medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
+      medleyLine.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(4);
 
     await medleyDeleteButton.click();

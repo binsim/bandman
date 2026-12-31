@@ -42,9 +42,9 @@ pub(super) fn IssueHeading(
     let compact = Signal::derive(move || stuck.get() && !editing.get());
 
     view! {
-        <div class="wishlist-issue-heading-block">
+        <div class="detail-heading-block">
             <div
-                class="wishlist-issue-heading-slot"
+                class="detail-heading-slot"
                 node_ref=slot
                 aria-hidden="true"
                 style:height=move || {
@@ -52,14 +52,14 @@ pub(super) fn IssueHeading(
                 }
             ></div>
             <header
-                class="wishlist-issue-heading"
+                class="detail-heading"
                 class:is-stuck=move || compact.get()
                 data-testid="wishlist-issue-heading"
                 node_ref=heading
                 style:left=move || compact.get().then(|| format!("{}px", pin.left.get()))
                 style:width=move || compact.get().then(|| format!("{}px", pin.width.get()))
             >
-                <div class="wishlist-issue-state-line">
+                <div class="detail-state-line">
                     <StatusControl
                         status
                         in_program
@@ -71,7 +71,7 @@ pub(super) fn IssueHeading(
                         on_status
                     />
                     <Show when=move || byline.get().is_some()>
-                        <span class="wishlist-issue-byline">{move || byline.get().unwrap_or_default()}</span>
+                        <span class="detail-byline">{move || byline.get().unwrap_or_default()}</span>
                     </Show>
                 </div>
                 {children()}
@@ -89,7 +89,7 @@ pub(super) fn OpenThreadsJump(#[prop(into)] test_id: &'static str) -> impl IntoV
     view! {
         <Show when=move || open_threads.get() != 0>
             <button
-                class="wishlist-discussion-open-threads-jump"
+                class="discussion-open-threads-jump"
                 type="button"
                 data-testid=test_id
                 aria-label=move || open_threads_label(open_threads.get())

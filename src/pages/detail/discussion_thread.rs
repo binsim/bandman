@@ -79,14 +79,14 @@ pub(super) fn CommentThread(
 
     view! {
         <div
-            class="wishlist-issue-timeline-row"
+            class="detail-timeline-row"
             data-testid=if is_thread { "wishlist-discussion-thread" } else { "wishlist-discussion-comment" }
             data-open-thread=if is_thread && !resolved { "true" } else { "false" }
         >
             {member_avatar(comment.author_name.clone())}
             <article
-                class="wishlist-issue-comment"
-                class:wishlist-discussion-thread=is_thread
+                class="detail-comment"
+                class:discussion-thread=is_thread
                 class:is-resolved=resolved
             >
                 <CommentBody
@@ -100,7 +100,7 @@ pub(super) fn CommentThread(
                 />
                 <Show when=move || has_replies>
                     <button
-                        class="wishlist-discussion-replies-toggle"
+                        class="discussion-replies-toggle"
                         class:is-open=move || replies_open()
                         type="button"
                         aria-expanded=move || replies_open().to_string()
@@ -122,10 +122,10 @@ pub(super) fn CommentThread(
                         <Show
                             when=move || replies_open()
                             fallback=move || view! {
-                                <span class="wishlist-discussion-replies-toggle-avatars" aria-hidden="true">
+                                <span class="discussion-replies-toggle-avatars" aria-hidden="true">
                                     {reply_avatars.get_value().into_iter().map(member_avatar).collect_view()}
                                 </span>
-                                <span class="wishlist-discussion-replies-count">{replies_label(reply_count)}</span>
+                                <span class="discussion-replies-count">{replies_label(reply_count)}</span>
                                 <span>{tr!("wishlist-thread-last-reply", {"name" => last_reply_name.get_value()})}</span>
                             }
                         >
@@ -134,10 +134,10 @@ pub(super) fn CommentThread(
                     </button>
                 </Show>
                 <Show when=move || has_replies && replies_open()>
-                    <div class="wishlist-discussion-replies">
+                    <div class="discussion-replies">
                         {replies.clone().into_iter().map(|reply| {
                             view! {
-                                <div class="wishlist-discussion-reply" data-testid="wishlist-discussion-comment">
+                                <div class="discussion-reply" data-testid="wishlist-discussion-comment">
                                     <CommentBody comment=reply member=member.clone() reload nested=true/>
                                 </div>
                             }
@@ -145,7 +145,7 @@ pub(super) fn CommentThread(
                     </div>
                 </Show>
                 <Show when=move || !is_thread && !deleted && !reply_open.get()>
-                    <div class="wishlist-discussion-comment-reply-action">
+                    <div class="discussion-comment-reply-action">
                         <button
                             class="btn btn-ghost btn-sm"
                             type="button"
@@ -232,23 +232,23 @@ fn CommentBody(
     let attachments = comment.attachments.clone();
 
     view! {
-        <div class="wishlist-discussion-comment-body" class:is-nested=nested>
+        <div class="discussion-comment-body" class:is-nested=nested>
             <Show when=move || nested>
                 {member_avatar(avatar_name.clone())}
             </Show>
             <div>
-                <header class="wishlist-issue-comment-header">
+                <header class="detail-comment-header">
                     <strong>{author.clone()}</strong>
-                    <span class="wishlist-discussion-comment-meta">
+                    <span class="discussion-comment-meta">
                         {move || format!("{} · {when}", tr!("wishlist-commented"))}
                     </span>
                     <Show when=move || resolved>
-                        <span class="wishlist-discussion-thread-resolved">{move || tr!("wishlist-thread-resolved")}</span>
+                        <span class="discussion-thread-resolved">{move || tr!("wishlist-thread-resolved")}</span>
                     </Show>
-                    <div class="wishlist-discussion-comment-actions">
+                    <div class="discussion-comment-actions">
                         <Show when=move || can_resolve>
                             <button
-                                class="wishlist-icon-button"
+                                class="icon-button"
                                 type="button"
                                 aria-label=move || tr!("wishlist-thread-resolve")
                                 title=move || tr!("wishlist-thread-resolve")
@@ -296,7 +296,7 @@ fn CommentBody(
                             when=move || editing.get()
                             fallback={
                                 let html = html.clone();
-                                move || view! { <div class="wishlist-comment-body" inner_html=html.clone()></div> }
+                                move || view! { <div class="comment-body" inner_html=html.clone()></div> }
                             }
                         >
                             <textarea
@@ -331,7 +331,7 @@ fn CommentBody(
                 >
                     <p class="muted">{move || tr!("wishlist-comment-deleted")}</p>
                 </Show>
-                <ul class="wishlist-comment-attachments">
+                <ul class="comment-attachments">
                     {attachments.into_iter().map(|file| {
                         let href = format!("/api/discussion/attachments/{}", file.id);
                         view! {

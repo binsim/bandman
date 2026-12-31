@@ -457,7 +457,7 @@ pub(super) fn CreateSong(
                                 "×"
                             </button>
                         </header>
-                        <div class="wishlist-metadata-fields">
+                        <div class="metadata-fields">
                             <SongLabelPicker
                                 label_ids
                                 disabled=Signal::derive(move || pending.get())

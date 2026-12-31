@@ -181,7 +181,7 @@ pub const EXPENSE_SHELL: &str = "finance-detail finance-expense-detail";
 #[component]
 pub fn FinanceBackLink(href: String, label_key: &'static str) -> impl IntoView {
     view! {
-        <a class="wishlist-detail-back" href=href data-testid="finance-back">{move || finance_label(label_key)}</a>
+        <a class="detail-back" href=href data-testid="finance-back">{move || finance_label(label_key)}</a>
     }
 }
 
@@ -285,12 +285,12 @@ pub fn FinanceDetailHeader(
                 </p>
             </div>
             <div class="finance-detail-actions">
-                <a class="wishlist-icon-button" href=edit_href data-testid=edit_test_id
+                <a class="icon-button" href=edit_href data-testid=edit_test_id
                     aria-label=move || tr!("finance-edit")
                     title=move || tr!("finance-edit")>
                     <EditIcon/>
                 </a>
-                <button class="wishlist-icon-button is-danger" type="button" data-testid=delete_test_id
+                <button class="icon-button is-danger" type="button" data-testid=delete_test_id
                     aria-label=move || tr!("finance-delete")
                     title=move || tr!("finance-delete")
                     on:click=move |_| on_delete.run(())>

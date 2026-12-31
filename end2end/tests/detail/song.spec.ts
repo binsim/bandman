@@ -34,13 +34,13 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await toggleDetailLabel(page, labelIds[0]);
     await expect(labelsPanel).toHaveAttribute("aria-busy", "false");
     await expect(labelsPanel.getByRole("alert")).toBeHidden();
-    await expect(labelsPanel.locator(".wishlist-category-badge")).toHaveCount(
+    await expect(labelsPanel.locator(".category-badge")).toHaveCount(
       0,
     );
-    await expect(labelsPanel.locator(".wishlist-label-badge")).toContainText(
+    await expect(labelsPanel.locator(".label-badge")).toContainText(
       labelNames[0],
     );
-    await expect(labelsPanel.locator(".wishlist-label-badge")).toHaveCSS(
+    await expect(labelsPanel.locator(".label-badge")).toHaveCSS(
       "background-color",
       "rgb(37, 99, 235)",
     );
@@ -49,22 +49,22 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await expect(
       page
         .getByTestId("wishlist-song-labels-panel")
-        .locator(".wishlist-label-badge"),
+        .locator(".label-badge"),
     ).toContainText(labelNames[0]);
 
     await toggleDetailLabel(page, labelIds[0]);
     await expect(labelsPanel).toHaveAttribute("aria-busy", "false");
     await expect(labelsPanel.getByRole("alert")).toBeHidden();
-    await expect(labelsPanel.locator(".wishlist-category-badge")).toHaveCount(
+    await expect(labelsPanel.locator(".category-badge")).toHaveCount(
       0,
     );
-    await expect(labelsPanel.locator(".wishlist-label-badge")).toHaveCount(0);
+    await expect(labelsPanel.locator(".label-badge")).toHaveCount(0);
     await expect(labelsPanel.getByTestId("wishlist-labels-none")).toBeVisible();
     await reloadHydrated(page);
     await expect(
       page
         .getByTestId("wishlist-song-labels-panel")
-        .locator(".wishlist-label-badge"),
+        .locator(".label-badge"),
     ).toHaveCount(0);
     await expect(
       page
@@ -358,9 +358,9 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     const categoryEvent = page
       .getByTestId("wishlist-discussion-panel")
       .getByTestId("wishlist-discussion-event");
-    await expect(categoryEvent.locator(".wishlist-issue-avatar")).toBeVisible();
+    await expect(categoryEvent.locator(".detail-avatar")).toBeVisible();
     await expect(categoryEvent.locator("strong")).toBeVisible();
-    await expect(categoryEvent.locator(".wishlist-category-badge")).toHaveText([
+    await expect(categoryEvent.locator(".category-badge")).toHaveText([
       /Uncategorized|Ohne Kategorie/,
       categoryName,
     ]);
@@ -391,7 +391,7 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
       .getByTestId("wishlist-discussion-panel")
       .getByTestId("wishlist-discussion-event");
     await expect(labelEvent).toHaveCount(1);
-    await expect(labelEvent.locator(".wishlist-label-badge")).toHaveText(
+    await expect(labelEvent.locator(".label-badge")).toHaveText(
       labelNames,
     );
 

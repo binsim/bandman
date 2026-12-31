@@ -23,7 +23,7 @@ fn LabelPills(labels: Signal<Vec<LabelOption>>) -> impl IntoView {
                     children=move |label| {
                         view! {
                             <span
-                                class="wishlist-badge wishlist-label-badge"
+                                class="badge label-badge"
                                 style=format!("--label-color: {}", label.color)
                             >
                                 {label.name}
@@ -141,7 +141,7 @@ pub fn LabelPicker(
                                             {move || if selected.get() { "✓" } else { "" }}
                                         </span>
                                         <span
-                                            class="wishlist-badge wishlist-label-badge"
+                                            class="badge label-badge"
                                             style=format!("--label-color: {}", label.color)
                                         >
                                             {label.name}

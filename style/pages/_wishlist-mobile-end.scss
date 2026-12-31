@@ -1,0 +1,30 @@
+@media (max-width: 700px) {
+  .wishlist-medley-menu > .btn {
+    min-height: 2.5rem;
+  }
+
+  .medley-order-controls .btn,
+  .wishlist-medley-remove {
+    min-width: 2.5rem;
+    min-height: 2rem;
+  }
+
+  .medley-order-controls .btn {
+    width: 2.5rem;
+    flex: 1 1 50%;
+    min-height: 2.5rem;
+    padding: 0;
+  }
+
+  .wishlist-feedback-form .form-actions {
+    justify-content: flex-end;
+  }
+
+  .wishlist-edit-actions {
+    flex-wrap: wrap;
+
+    > :first-child {
+      margin-left: 0;
+    }
+  }
+}

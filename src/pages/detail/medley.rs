@@ -164,7 +164,7 @@ pub(super) fn MedleyDetail(
         }
     });
     view! {
-        <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
+        <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
         <Show when=move || error.get().is_some()>
             <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>
@@ -192,8 +192,8 @@ pub(super) fn MedleyDetail(
                 pending
             />
         </IssueHeading>
-        <div class="wishlist-issue-layout wishlist-medley-detail" data-testid="wishlist-medley-detail">
-            <div class="wishlist-issue-main">
+        <div class="detail-layout medley-detail" data-testid="wishlist-medley-detail">
+            <div class="detail-main">
                 <DescriptionPanel
                     description=Signal::derive(move || {
                         songs
@@ -220,8 +220,8 @@ pub(super) fn MedleyDetail(
                 <Show
                     when=move || editing_songs.get()
                     fallback=move || view! {
-                        <section class="wishlist-issue-comment wishlist-medley-songs-panel" data-testid="wishlist-medley">
-                            <header class="wishlist-issue-comment-header">
+                        <section class="detail-comment medley-songs-panel" data-testid="wishlist-medley">
+                            <header class="detail-comment-header">
                                 <strong>{move || tr!("wishlist-medley-songs-title")}</strong>
                                 <Show when=move || !in_program>
                                     <EditIconButton
@@ -232,8 +232,8 @@ pub(super) fn MedleyDetail(
                                     />
                                 </Show>
                             </header>
-                            <div class="wishlist-issue-comment-body">
-                                <ol class="wishlist-medley-songs">
+                            <div class="detail-comment-body">
+                                <ol class="medley-songs">
                                     <For
                                         each=move || songs.get()
                                         key=|item| (item.id, item.medley_position)
@@ -273,7 +273,7 @@ pub(super) fn MedleyDetail(
                     on_status
                 />
             </div>
-            <aside class="wishlist-issue-sidebar">
+            <aside class="detail-sidebar">
                 <Show when=move || !in_program>
                     <MedleyCategoryField items medley_id=id pending/>
                 </Show>
@@ -304,9 +304,9 @@ pub(super) fn MedleyDetail(
                     />
                 </Show>
                 <Show when=move || can_edit && !in_program>
-                    <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
+                    <section class="detail-sidebar-section delete-panel">
                         <button
-                            class="btn btn-ghost btn-danger btn-sm wishlist-delete-button"
+                            class="btn btn-ghost btn-danger btn-sm delete-button"
                             type="button"
                             data-testid="medley-delete-button"
                             on:click=move |_| confirm_disband.set(true)
@@ -405,8 +405,8 @@ fn MedleyTitleEditor(
         <Show
             when=move || editing.get()
             fallback=move || view! {
-                <div class="wishlist-issue-title-row">
-                    <div class="wishlist-issue-title">
+                <div class="detail-title-row">
+                    <div class="detail-title">
                         <h1 data-testid="wishlist-open-medley-details">{move || name.get()}</h1>
                     </div>
                     <EditIconButton
@@ -421,7 +421,7 @@ fn MedleyTitleEditor(
             }
         >
             <form
-                class="wishlist-title-edit wishlist-medley-name-edit"
+                class="title-edit medley-name-edit"
                 data-testid="wishlist-medley-edit-form"
                 node_ref=form_ref
                 on:submit=move |event| {
@@ -481,11 +481,11 @@ fn MedleySongEntry(
     });
     view! {
         <li
-            class="wishlist-medley-detail-song"
+            class="medley-detail-song"
             data-song-name=move || song.get().title
         >
-            <div class="wishlist-medley-detail-song-heading">
-                <span class="wishlist-medley-song-number">
+            <div class="medley-detail-song-heading">
+                <span class="medley-song-number">
                     {move || song.get().medley_position.unwrap_or_default() + 1}
                 </span>
                 <SongTitleEditor

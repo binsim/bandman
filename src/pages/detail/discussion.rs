@@ -71,12 +71,12 @@ pub(super) fn DiscussionPanel(
     let collapsed_threads = RwSignal::new(std::collections::HashSet::<uuid::Uuid>::new());
 
     view! {
-        <section class="wishlist-discussion" data-testid="wishlist-discussion-panel">
-            <div class="wishlist-discussion-heading">
+        <section class="discussion" data-testid="wishlist-discussion-panel">
+            <div class="discussion-heading">
                 <h2>{move || tr!("wishlist-discussion-title")}</h2>
                 <OpenThreadsJump test_id="wishlist-discussion-open-threads"/>
             </div>
-            <div class="wishlist-discussion-flow">
+            <div class="discussion-flow">
                 <Transition fallback=|| view! { <p class="muted">{move || tr!("wishlist-loading")}</p> }>
                     {move || match thread.get().or_else(|| last_thread.get()) {
                         Some(Ok(thread)) => {
@@ -160,7 +160,7 @@ fn DiscussionTimeline(
     });
 
     view! {
-        <div class="wishlist-discussion-timeline">
+        <div class="discussion-timeline">
             {entries.into_iter().map(|entry| match entry {
                 TimelineEntry::Event(event) => view! { <EventRow event/> }.into_any(),
                 TimelineEntry::Comment { comment, replies } => view! {
@@ -303,13 +303,13 @@ pub(super) fn CommentForm(
         });
     };
     view! {
-        <div class=if nested { "wishlist-discussion-reply-form" } else { "wishlist-issue-timeline-row wishlist-discussion-composer" }>
+        <div class=if nested { "discussion-reply-form" } else { "detail-timeline-row discussion-composer" }>
             {member_avatar(author_name.clone())}
             <form
                 class=if nested {
-                    "wishlist-discussion-form"
+                    "discussion-form"
                 } else {
-                    "wishlist-discussion-form wishlist-issue-comment wishlist-discussion-composer-card"
+                    "discussion-form detail-comment discussion-composer-card"
                 }
                 on:submit=move |event| {
                     event.prevent_default();
@@ -328,7 +328,7 @@ pub(super) fn CommentForm(
                     on:input=move |event| body.set(event_target_value(&event))
                     data-testid="wishlist-discussion-input"
                 />
-                <div class="wishlist-discussion-actions">
+                <div class="discussion-actions">
                     <Show when=move || {
                         can_change.is_some_and(|allowed| allowed.get())
                             && !in_program
