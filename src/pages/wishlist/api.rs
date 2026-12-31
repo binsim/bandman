@@ -167,12 +167,20 @@ pub(crate) async fn wishlist_create_medley(
     item_ids: Vec<uuid::Uuid>,
     name: String,
     category_id: Option<uuid::Uuid>,
+    label_ids: Option<Vec<uuid::Uuid>>,
 ) -> Result<uuid::Uuid, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
-    WishlistItem::create_medley_with_category(&pool, &item_ids, &name, member.id, category_id)
-        .await
-        .map_err(server_error)
+    WishlistItem::create_medley_with_category(
+        &pool,
+        &item_ids,
+        &name,
+        member.id,
+        category_id,
+        &label_ids.unwrap_or_default(),
+    )
+    .await
+    .map_err(server_error)
 }
 
 #[server(WishlistMoveCategory, "/api")]
@@ -344,7 +352,7 @@ pub(crate) async fn wishlist_update_medley_labels(
 }
 
 #[server(WishlistCreateWithMetadata, "/api")]
-pub(super) async fn wishlist_create_with_metadata(
+pub(crate) async fn wishlist_create_with_metadata(
     title: String,
     artist: String,
     link: String,

@@ -1,26 +1,28 @@
-use super::chrome::{LabelsPanel, MedleyCategoryField, MoveToProgramButton};
+use super::chrome::{
+    CategoryPanel, LabelsPanel, MedleyCategoryField, MedleyLabelsField, MoveToProgramButton,
+    find_category,
+};
 use super::description::DescriptionPanel;
 use super::discussion::DiscussionPanel;
 use super::feedback::FeedbackControl;
 use super::files::FilesPanel;
 use super::heading::IssueHeading;
 use super::medley_editor::MedleySongsEditor;
-use super::page::{detail_return, program_return_path};
-use super::song_information::{SongInformationPanel, SongTitleEditor};
+use super::page::{detail_query, detail_return};
+use super::song_information::{MedleySongEditor, MedleySongInfo};
+use super::song_picker::MedleySongPicker;
 use crate::pages::wishlist::api::{
-    wishlist_disband_medley, wishlist_move_medley_to_program, wishlist_rename_medley,
-    wishlist_update_medley_labels,
+    wishlist_create_medley, wishlist_disband_medley, wishlist_rename_medley,
 };
-use crate::pages::wishlist::medley::{medley_error_message, medley_name_taken};
 use crate::{
     components::{
         dismissible::listen_dismiss, icons::EditIconButton, inline_edit::focus_first_field,
     },
-    models::{Member, MemberRole, WishlistItem},
+    models::{Member, MemberRole, SongMetadataOptions, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
-use leptos_router::hooks::use_navigate;
+use leptos_router::hooks::{use_navigate, use_query_map};
 
 pub(super) fn medley_songs(items: &[WishlistItem], medley_id: uuid::Uuid) -> Vec<WishlistItem> {
     let mut songs: Vec<_> = items
@@ -33,7 +35,154 @@ pub(super) fn medley_songs(items: &[WishlistItem], medley_id: uuid::Uuid) -> Vec
 }
 
 #[component]
-pub(super) fn MedleyDetail(
+pub(super) fn MedleyCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> impl IntoView {
+    let options = expect_context::<RwSignal<SongMetadataOptions>>();
+    let song_id = use_query_map().with_untracked(|query| {
+        query
+            .get("song")
+            .as_deref()
+            .and_then(|id| uuid::Uuid::parse_str(id).ok())
+    });
+    let draft_name = RwSignal::new(String::new());
+    let selected_ids = RwSignal::new(song_id.into_iter().collect::<Vec<_>>());
+    let category = RwSignal::new(song_id.and_then(|song_id| {
+        items
+            .get_untracked()
+            .into_iter()
+            .find(|item| item.id == song_id)
+            .and_then(|item| item.song_category)
+    }));
+    let pending = RwSignal::new(false);
+    let error = RwSignal::new(Option::<String>::None);
+    let label_ids = RwSignal::new(Vec::<uuid::Uuid>::new());
+    let duplicate_name =
+        Memo::new(move |_| medley_name_taken(&items.get(), &draft_name.get(), None));
+    let navigate = use_navigate();
+    let (back_href, back_label) = detail_return();
+    let query = detail_query();
+    let name_ref = NodeRef::<leptos::html::Div>::new();
+    Effect::new(move |_| {
+        if let Some(form) = name_ref.get() {
+            focus_first_field(&form);
+        }
+    });
+    let create_medley = Callback::new({
+        let navigate = navigate.clone();
+        move |_: ()| {
+            if pending.get()
+                || duplicate_name.get()
+                || draft_name.get().trim().is_empty()
+                || selected_ids.get().len() < 2
+            {
+                return;
+            }
+            pending.set(true);
+            error.set(None);
+            let ids = selected_ids.get();
+            let name = draft_name.get();
+            let category_id = category.get().map(|category| category.id);
+            let labels = label_ids.get();
+            let navigate = navigate.clone();
+            leptos::task::spawn_local(async move {
+                match wishlist_create_medley(ids, name, category_id, Some(labels)).await {
+                    Ok(medley_id) => {
+                        navigate(&format!("/medley/{medley_id}{query}"), Default::default());
+                    }
+                    Err(message) => error.set(Some(medley_error_message(message))),
+                }
+                pending.set(false);
+            });
+        }
+    });
+    let on_select = Callback::new(move |category_id: String| {
+        category.set(find_category(
+            &options.get_untracked(),
+            uuid::Uuid::parse_str(&category_id).ok(),
+        ));
+    });
+    view! {
+        <div class="medley-create" data-testid="wishlist-medley-create">
+            <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
+            <header class="detail-heading">
+                <div class="detail-state-line">
+                    <span class="detail-state" data-testid="wishlist-issue-open">
+                        <span aria-hidden="true"></span>
+                        {move || tr!("wishlist-medley-start")}
+                    </span>
+                    <span>{tr!("wishlist-medley-created-by", {"name" => member.name.clone()})}</span>
+                </div>
+                <div class="title-edit medley-name-edit" node_ref=name_ref>
+                    <input
+                        class="input"
+                        data-testid="medley-name-input"
+                        maxlength="120"
+                        required
+                        aria-label=move || tr!("wishlist-medley-name")
+                        placeholder=move || tr!("wishlist-medley-name")
+                        prop:value=move || draft_name.get()
+                        on:input=move |event| draft_name.set(event_target_value(&event))
+                        disabled=move || pending.get()
+                    />
+                </div>
+                <Show when=move || draft_name.get().trim().is_empty()>
+                    <p class="form-error" role="alert" data-testid="wishlist-medley-create-error">{move || tr!("wishlist-medley-name-required")}</p>
+                </Show>
+                <Show when=move || error.get().is_some()>
+                    <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
+                </Show>
+                <Show when=move || duplicate_name.get()>
+                    <p class="form-error" role="status">{move || tr!("wishlist-duplicate-medley")}</p>
+                </Show>
+            </header>
+            <div
+                class="detail-layout medley-detail"
+                data-testid="wishlist-medley-create-layout"
+            >
+                <div class="detail-main">
+                    <div data-testid="wishlist-medley-create-form">
+                        <MedleySongPicker
+                            items
+                            selected_ids
+                            pending
+                            category_id=Signal::derive(move || category.get().map(|category| category.id))
+                        />
+                        <div class="form-actions">
+                            <button
+                                class="btn btn-primary"
+                                type="button"
+                                data-testid="save-medley"
+                                disabled=move || {
+                                    pending.get()
+                                        || duplicate_name.get()
+                                        || draft_name.get().trim().is_empty()
+                                        || selected_ids.get().len() < 2
+                                }
+                                on:click=move |_| create_medley.run(())
+                            >
+                                {move || if pending.get() { tr!("wishlist-medley-saving") } else { tr!("wishlist-medley-create") }}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <aside class="detail-sidebar">
+                    <CategoryPanel
+                        category=Signal::derive(move || category.get())
+                        pending
+                        on_select
+                    />
+                    <LabelsPanel
+                        selected_ids=label_ids
+                        pending
+                        on_change=Callback::new(|_| {})
+                    />
+                </aside>
+            </div>
+        </div>
+    }
+}
+
+#[component]
+pub(super) fn ExistingMedleyDetail(
     id: uuid::Uuid,
     items: RwSignal<Vec<WishlistItem>>,
     member: Member,
@@ -66,10 +215,9 @@ pub(super) fn MedleyDetail(
     let confirm_disband = RwSignal::new(false);
     let navigate = use_navigate();
     let (back_href, back_label) = detail_return();
-    let program_return = program_return_path();
     let member_store = StoredValue::new(member.clone());
     let discussion_member = member.clone();
-    let current_label_ids = move || {
+    let label_ids = RwSignal::new(
         medley_songs(&items.get_untracked(), id)
             .first()
             .map(|item| {
@@ -78,59 +226,8 @@ pub(super) fn MedleyDetail(
                     .map(|label| label.id)
                     .collect::<Vec<_>>()
             })
-            .unwrap_or_default()
-    };
-    let label_ids = RwSignal::new(current_label_ids());
-    let label_save_pending = RwSignal::new(false);
-    let label_save_error = RwSignal::new(Option::<String>::None);
-    let save_labels = Callback::new(move |selected_label_ids: Vec<uuid::Uuid>| {
-        if pending.get_untracked() {
-            label_ids.set(current_label_ids());
-            label_save_error.set(Some(tr!("wishlist-label-save-pending")));
-            return;
-        }
-        pending.set(true);
-        label_save_pending.set(true);
-        label_save_error.set(None);
-        leptos::task::spawn_local(async move {
-            match wishlist_update_medley_labels(id, Some(selected_label_ids)).await {
-                Ok(assignment) => {
-                    label_ids.set(assignment.labels.iter().map(|label| label.id).collect());
-                    items.update(|items| {
-                        for item in items.iter_mut().filter(|item| item.medley_id == Some(id)) {
-                            item.medley_labels = assignment.labels.clone();
-                        }
-                    });
-                }
-                Err(message) => {
-                    label_ids.set(current_label_ids());
-                    label_save_error.set(Some(message.to_string()));
-                }
-            }
-            label_save_pending.set(false);
-            pending.set(false);
-        });
-    });
-    let move_pending = RwSignal::new(false);
-    let move_error = RwSignal::new(Option::<String>::None);
-    let move_to_program = Callback::new({
-        let navigate = navigate.clone();
-        move |_: ()| {
-            if move_pending.get_untracked() {
-                return;
-            }
-            move_pending.set(true);
-            move_error.set(None);
-            let navigate = navigate.clone();
-            leptos::task::spawn_local(async move {
-                match wishlist_move_medley_to_program(id).await {
-                    Ok(()) => navigate(program_return, Default::default()),
-                    Err(message) => move_error.set(Some(message.to_string())),
-                }
-                move_pending.set(false);
-            });
-        }
-    });
+            .unwrap_or_default(),
+    );
     let status = Signal::derive(move || {
         songs
             .get()
@@ -163,6 +260,7 @@ pub(super) fn MedleyDetail(
             });
         }
     });
+
     view! {
         <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
         <Show when=move || error.get().is_some()>
@@ -277,13 +375,7 @@ pub(super) fn MedleyDetail(
                 <Show when=move || !in_program>
                     <MedleyCategoryField items medley_id=id pending/>
                 </Show>
-                <LabelsPanel
-                    selected_ids=label_ids
-                    pending
-                    save_pending=label_save_pending
-                    save_error=label_save_error
-                    on_change=save_labels
-                />
+                <MedleyLabelsField items medley_id=id selected_ids=label_ids pending/>
                 <FilesPanel
                     item_id=None
                     medley_id=Some(id)
@@ -298,9 +390,7 @@ pub(super) fn MedleyDetail(
                     <MoveToProgramButton
                         name=Signal::derive(move || medley_name.get())
                         is_medley=true
-                        on_confirm=move_to_program
-                        pending=move_pending
-                        error=move_error
+                        id
                     />
                 </Show>
                 <Show when=move || can_edit && !in_program>
@@ -393,7 +483,7 @@ fn MedleyTitleEditor(
         }
     });
     listen_dismiss(
-        editing.into(),
+        Signal::derive(move || editing.get()),
         form_ref,
         save,
         Callback::new(move |_| reset()),
@@ -482,28 +572,22 @@ fn MedleySongEntry(
     view! {
         <li
             class="medley-detail-song"
+            class:is-song-editing=move || title_editing.get()
             data-song-name=move || song.get().title
         >
             <div class="medley-detail-song-heading">
                 <span class="medley-song-number">
                     {move || song.get().medley_position.unwrap_or_default() + 1}
                 </span>
-                <SongTitleEditor
+                <MedleySongEditor
                     item=song
                     can_edit=true
                     editing=title_editing
                     pending=info_pending
                     on_updated=on_info_updated
-                    compact=true
                 />
             </div>
-            <SongInformationPanel
-                item=song
-                can_edit=true
-                pending=info_pending
-                on_updated=on_info_updated
-                compact=true
-            />
+            <MedleySongInfo item=song/>
             <Show when=move || !in_program>
                 <FeedbackControl
                     item=song
@@ -514,4 +598,28 @@ fn MedleySongEntry(
             </Show>
         </li>
     }
+}
+
+pub(super) fn medley_error_message(message: impl ToString) -> String {
+    let message = message.to_string();
+    if message.contains("A medley with this name already exists") {
+        tr!("wishlist-duplicate-medley")
+    } else {
+        message
+    }
+}
+
+pub(super) fn medley_name_taken(
+    items: &[WishlistItem],
+    name: &str,
+    except_id: Option<uuid::Uuid>,
+) -> bool {
+    let name = name.trim();
+    items.iter().any(|item| {
+        item.medley_id != except_id
+            && item
+                .medley_name
+                .as_deref()
+                .is_some_and(|existing| existing.trim().eq_ignore_ascii_case(name))
+    })
 }

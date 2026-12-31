@@ -64,7 +64,8 @@
 }
 
 .medley-song-title-edit {
-  flex: 1 1 16rem;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .medley-song-number {
@@ -98,6 +99,20 @@
   grid-column: 1 / -1;
   grid-row: auto;
   justify-items: start;
+}
+
+.medley-detail-song.is-song-editing .medley-detail-song-heading {
+  flex: 1 1 100%;
+  align-items: flex-start;
+}
+
+.medley-detail-song.is-song-editing .medley-song-number {
+  padding-top: 1.7rem;
+}
+
+.medley-detail-song.is-song-editing .feedback-inline,
+.medley-detail-song.is-song-editing .medley-song-info {
+  display: none;
 }
 
 .medley-song-info .song-information-details {
@@ -221,16 +236,13 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   border-top: 1px solid var(--color-border);
 }
 
+.medley-create-song {
+  margin-top: var(--space-3);
+}
+
 .medley-new-song {
-  display: grid;
-  gap: var(--space-3);
   padding-top: var(--space-2);
   border-top: 1px solid var(--color-border);
-
-  h3 {
-    margin: 0;
-    font-size: 1rem;
-  }
 }
 
 .medley-edit-list,

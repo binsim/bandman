@@ -14,4 +14,9 @@
   .option-picker.is-quiet .option-picker-trigger {
     min-height: 2.75rem;
   }
+
+  .song-create .title-edit,
+  .medley-song-title-edit {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

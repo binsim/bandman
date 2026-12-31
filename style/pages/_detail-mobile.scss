@@ -36,8 +36,21 @@
   .program-panel { order: 9; }
   .delete-panel { order: 10; }
 
+  .song-picker .detail-comment-header {
+    flex-wrap: wrap;
+  }
+
+  .song-picker .detail-comment-header .input {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
   .medley-detail .medley-songs-panel,
   .medley-detail .medley-editor { order: 3; }
+
+  .medley-songs-panel .detail-comment-body {
+    padding-inline: 0.7rem;
+  }
   .medley-detail .detail-timeline-row { order: 4; }
   .medley-detail .files-panel { order: 5; }
   .medley-detail .discussion { order: 6; }

@@ -1,3 +1,91 @@
+.wishlist-feature-lookup {
+  display: grid;
+  gap: var(--space-2);
+  grid-column: 1 / -1;
+}
+
+.wishlist-suggest-field {
+  position: relative;
+  min-width: 0;
+}
+
+.wishlist-suggest-control {
+  position: relative;
+}
+
+.wishlist-suggest-control .input {
+  padding-right: 2.2rem;
+}
+
+.wishlist-suggest-spinner {
+  position: absolute;
+  top: 50%;
+  right: 0.75rem;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-top: -0.42rem;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: wishlist-suggest-spin 0.7s linear infinite;
+}
+
+.wishlist-suggest-pending {
+  margin: 0;
+  padding: 0.45rem 0.55rem;
+}
+
+.wishlist-suggest-list {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 0.2rem);
+  left: 0;
+  right: 0;
+  display: grid;
+  gap: 0.15rem;
+  max-height: 14rem;
+  overflow: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-card);
+}
+
+.wishlist-suggest-option {
+  display: grid;
+  justify-content: stretch;
+  justify-items: start;
+  gap: 0.1rem;
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: transparent;
+  color: inherit;
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: var(--color-accent-soft);
+  }
+}
+
+@keyframes wishlist-suggest-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wishlist-suggest-spinner {
+    animation: none;
+  }
+}
+
 .title-edit,
 .song-information-add,
 .editable-field-editor {
@@ -7,6 +95,7 @@
 
 .song-information-add {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: end;
 
   > :first-child {
     grid-column: 1 / -1;
@@ -29,8 +118,88 @@
   width: 100%;
 }
 
-.title-edit .form-error {
+.title-edit .form-error,
+.title-edit .wishlist-suggest-field {
+  min-width: 0;
+}
+
+.title-edit .form-error,
+.medley-song-title-edit .song-information-add {
   grid-column: 1 / -1;
+}
+
+.medley-song-title-edit {
+  gap: 0.4rem;
+}
+
+.medley-song-title-edit .wishlist-suggest-field,
+.medley-song-title-edit .field {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.medley-song-title-edit .field-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.medley-song-title-edit .input {
+  height: 2.15rem;
+}
+
+.medley-song-title-edit .wishlist-suggest-list {
+  position: static;
+  margin-top: 0.2rem;
+}
+
+.medley-song-title-edit .song-information-add {
+  grid-template-columns: minmax(7rem, 1.2fr) 5.5rem 8.5rem auto;
+  gap: 0.4rem;
+
+  > :first-child {
+    grid-column: auto;
+  }
+}
+
+.medley-song-title-edit .wishlist-feature-lookup {
+  grid-column: auto;
+  align-self: end;
+  justify-items: start;
+}
+
+.medley-song-title-edit .wishlist-feature-lookup .btn {
+  min-height: 2.15rem;
+}
+
+.medley-song-title-edit .form-actions {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 1100px) {
+  .medley-song-title-edit .song-information-add {
+    grid-template-columns: 5.5rem 8.5rem auto;
+
+    > :first-child {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
+@media (max-width: 900px) {
+  .medley-song-title-edit .input,
+  .medley-song-title-edit .wishlist-feature-lookup .btn {
+    height: 2.25rem;
+    min-height: 2.25rem;
+  }
+
+  .medley-song-title-edit .song-information-add {
+    grid-template-columns: 5.5rem 8.5rem;
+
+    > :first-child,
+    .wishlist-feature-lookup {
+      grid-column: 1 / -1;
+    }
+  }
 }
 
 .song-link {

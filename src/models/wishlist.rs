@@ -8,14 +8,27 @@ use serde::{Deserialize, Serialize};
 #[cfg(feature = "ssr")]
 use sqlx::{FromRow, PgPool, Postgres, Row, Transaction, postgres::PgRow};
 use std::str::FromStr;
+use std::sync::OnceLock;
 use uuid::Uuid;
 
-pub const WISHLIST_MUSICAL_KEYS: &[&str] = &[
-    "C major", "G major", "D major", "A major", "E major", "B major", "F# major", "C# major",
-    "F major", "Bb major", "Eb major", "Ab major", "Db major", "Gb major", "Cb major", "A minor",
-    "E minor", "B minor", "F# minor", "C# minor", "G# minor", "D# minor", "D minor", "G minor",
-    "C minor", "F minor", "Bb minor", "Eb minor", "Ab minor", "A# minor",
+const MUSICAL_NOTES: &[&str] = &[
+    "C", "C#", "Db", "D", "D#", "Eb", "E", "F", "F#", "Gb", "G", "G#", "Ab", "A", "A#", "Bb", "B",
+    "Cb",
 ];
+
+pub fn wishlist_musical_keys() -> &'static [String] {
+    static KEYS: OnceLock<Vec<String>> = OnceLock::new();
+    KEYS.get_or_init(|| {
+        ["major", "minor"]
+            .into_iter()
+            .flat_map(|mode| {
+                MUSICAL_NOTES
+                    .iter()
+                    .map(move |note| format!("{note} {mode}"))
+            })
+            .collect()
+    })
+}
 
 #[derive(Debug, Clone, Copy)]
 pub struct WishlistSongDetails<'a> {
@@ -655,7 +668,7 @@ impl WishlistItem {
         name: &str,
         member_id: Uuid,
     ) -> Result<Uuid, WishlistError> {
-        Self::create_medley_with_category(pool, item_ids, name, member_id, None).await
+        Self::create_medley_with_category(pool, item_ids, name, member_id, None, &[]).await
     }
 
     pub async fn create_medley_with_category(
@@ -664,10 +677,11 @@ impl WishlistItem {
         name: &str,
         member_id: Uuid,
         category_id: Option<Uuid>,
+        label_ids: &[Uuid],
     ) -> Result<Uuid, WishlistError> {
         let name = validate_medley_name(name)?;
         ensure_unique_medley_name(pool, &name, None).await?;
-        validate_assignment(pool, category_id, &[]).await?;
+        let label_ids = validate_assignment(pool, category_id, label_ids).await?;
         if item_ids.len() < 2 {
             return Err(WishlistError::InvalidMedleySelection);
         }
@@ -717,6 +731,15 @@ impl WishlistItem {
                 .bind(item_ids)
                 .execute(&mut *transaction)
                 .await?;
+            for label_id in &label_ids {
+                sqlx::query(
+                    "INSERT INTO wishlist_medley_labels (medley_id, label_id) VALUES ($1, $2)",
+                )
+                .bind(medley_id)
+                .bind(label_id)
+                .execute(&mut *transaction)
+                .await?;
+            }
             crate::models::plan::remove_songs(&mut transaction, item_ids).await?;
             transaction.commit().await?;
             Ok(medley_id)
@@ -1874,7 +1897,10 @@ fn validate_musical_key(key: Option<&str>) -> Result<Option<String>, WishlistErr
     let Some(key) = key.map(str::trim).filter(|key| !key.is_empty()) else {
         return Ok(None);
     };
-    if !WISHLIST_MUSICAL_KEYS.contains(&key) {
+    if !wishlist_musical_keys()
+        .iter()
+        .any(|candidate| candidate == key)
+    {
         return Err(WishlistError::InvalidMusicalKey);
     }
     Ok(Some(key.to_string()))
@@ -1942,6 +1968,14 @@ mod tests {
         assert_eq!(
             validate_musical_key(Some(" G major ")).unwrap(),
             Some("G major".into())
+        );
+        assert_eq!(
+            validate_musical_key(Some("Db minor")).unwrap(),
+            Some("Db minor".into())
+        );
+        assert_eq!(
+            validate_musical_key(Some("Bb major")).unwrap(),
+            Some("Bb major".into())
         );
         assert_eq!(
             validate_targets(&["Party".into(), "party".into(), "Slow dance".into()]).unwrap(),
@@ -2100,22 +2134,28 @@ mod tests {
         assert_eq!(assignment.category, Some(category.clone()));
         assert_eq!(assignment.labels, std::slice::from_ref(&song_label));
 
-        let medley_id = WishlistItem::create_medley(
+        let medley_id = WishlistItem::create_medley_with_category(
             &pool,
             &[song.id, second_song.id],
             "Metadata medley",
             member.id,
+            Some(category.id),
+            &[medley_label.id],
         )
         .await
         .expect("medley should be created");
         let listed = WishlistItem::list(&pool)
             .await
             .expect("wishlist should load after medley creation");
+        let created_medley: Vec<_> = listed
+            .iter()
+            .filter(|item| item.medley_id == Some(medley_id))
+            .collect();
         assert!(
-            listed
+            created_medley
                 .iter()
-                .filter(|item| item.medley_id == Some(medley_id))
-                .all(|item| item.song_category.is_none())
+                .all(|item| item.medley_category == Some(category.clone())
+                    && item.medley_labels == std::slice::from_ref(&medley_label))
         );
 
         let medley_assignment = WishlistItem::update_medley_with_metadata(
@@ -2222,6 +2262,7 @@ mod tests {
             "Board medley",
             owner.id,
             Some(category.id),
+            &[],
         )
         .await
         .expect("medley should be created in the selected category");
