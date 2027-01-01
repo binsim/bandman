@@ -233,17 +233,33 @@ fn PlanSectionColumn(
 #[component]
 fn PlanRemoveDrop() -> impl IntoView {
     let visible = move || use_active_drag::<PlanDrag>().is_some();
+    let approaching = RwSignal::new(false);
+    Effect::new(move |_| {
+        if !visible() {
+            approaching.set(false);
+        }
+    });
+    let approach_listener = window_event_listener(leptos::ev::pointermove, move |event| {
+        let near = pointer_near_bottom(event.client_y());
+        if approaching.get_untracked() != near {
+            approaching.set(near);
+        }
+    });
+    on_cleanup(move || approach_listener.remove());
     view! {
         <Portal>
             <Droppable target=PlanTarget::Remove exact=true>
                 <div
                     class="plan-remove-drop"
                     class:is-visible=visible
+                    class:is-approaching=move || approaching.get()
+                    data-drop-shrink=""
                     data-testid="plan-remove-drop"
                     title=move || tr!("plan-entry-remove-drop")
                     aria-label=move || tr!("plan-entry-remove")
                 >
                     <TrashIcon />
+                    <span>{move || tr!("plan-entry-remove-drop")}</span>
                 </div>
             </Droppable>
         </Portal>
@@ -426,4 +442,19 @@ fn dispose_item(
         }
         pending.set(false);
     });
+}
+
+fn pointer_near_bottom(y: i32) -> bool {
+    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+    {
+        web_sys::window()
+            .and_then(|window| window.inner_height().ok())
+            .and_then(|height| height.as_f64())
+            .is_some_and(|height| f64::from(y) > height - 180.0)
+    }
+    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
+    {
+        let _ = y;
+        false
+    }
 }

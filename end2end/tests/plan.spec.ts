@@ -542,12 +542,40 @@ test("plan entries can be removed by dropping them on the trash", async ({
   try {
     await addPlanEntry(request, { song: song.id }, "preparing");
     await gotoHydrated(page, "/plan");
-    await dragPlanEntry(
-      page,
-      planEntry(page, songTitle),
-      page.getByTestId("plan-remove-drop"),
-      "/api/plan_remove_entry",
+    const entry = planEntry(page, songTitle);
+    const startBox = await entry.boundingBox();
+    expect(startBox).not.toBeNull();
+    await startPlanDrag(page, entry);
+    const trash = page.getByTestId("plan-remove-drop");
+    await expect(trash).toBeVisible();
+    const startTrash = await trash.boundingBox();
+    expect(startTrash).not.toBeNull();
+    await page.mouse.move(
+      startTrash!.x + startTrash!.width / 2,
+      startTrash!.y + startTrash!.height / 2,
+      { steps: 12 },
     );
+    await expect(trash).toHaveClass(/is-approaching/);
+    await expect
+      .poll(async () => (await trash.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(startTrash!.width + 40);
+    const trashBox = await trash.boundingBox();
+    expect(trashBox).not.toBeNull();
+    await page.mouse.move(
+      trashBox!.x + trashBox!.width / 2,
+      trashBox!.y + trashBox!.height / 2,
+    );
+    await expect(entry).toHaveClass(/is-pointer-removing/);
+    await expect
+      .poll(async () => (await entry.boundingBox())?.width ?? startBox!.width)
+      .toBeLessThan(startBox!.width * 0.8);
+    const [response] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.url().includes("/api/plan_remove_entry"),
+      ),
+      page.mouse.up(),
+    ]);
+    expect(response.ok()).toBeTruthy();
     await expect(planEntry(page, songTitle)).toHaveCount(0);
   } finally {
     await deleteSongs(request, [song.id]);

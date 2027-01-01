@@ -19,6 +19,20 @@
   color: inherit;
 }
 
+[data-drag-id].is-pointer-dragging {
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-drag-id].is-pointer-removing {
+  transform: scale(0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-drag-id].is-pointer-dragging {
+    transition: none;
+  }
+}
+
 body.is-pointer-dragging,
 body.is-pointer-dragging * {
   cursor: grabbing !important;

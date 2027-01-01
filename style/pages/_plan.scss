@@ -222,27 +222,47 @@
   }
 }
 
+body.is-pointer-dragging .plan-page {
+  padding-bottom: 6.5rem;
+}
+
 .plan-remove-drop {
   position: fixed;
   left: 50%;
   bottom: var(--space-4);
-  z-index: 40;
-  display: grid;
+  z-index: 50;
+  display: flex;
   visibility: hidden;
-  width: 3rem;
-  height: 3rem;
-  place-items: center;
-  border: 1px solid var(--color-danger);
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  width: 13.5rem;
+  height: 3.25rem;
+  padding: 0 var(--space-3);
+  border: 1px dashed var(--color-danger);
   border-radius: 999px;
   background: var(--color-surface-raised);
   color: var(--color-danger);
   box-shadow: 0 8px 24px var(--color-shadow);
   pointer-events: none;
   transform: translateX(-50%);
+  transition:
+    width 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    color 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 
   svg {
+    flex: 0 0 auto;
     width: 1.15rem;
     height: 1.15rem;
+  }
+
+  span {
+    overflow: hidden;
+    font-size: 0.85rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   &.is-visible {
@@ -250,9 +270,21 @@
     pointer-events: auto;
   }
 
+  &.is-approaching {
+    width: min(26rem, calc(100vw - 2rem));
+    height: 5.25rem;
+    border-style: solid;
+  }
+
   &.is-pointer-drop-target {
-    background: var(--color-danger);
-    color: #fff;
+    border-style: solid;
+    background: color-mix(in srgb, var(--color-danger) 12%, var(--color-surface-raised));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-remove-drop {
+    transition: none;
   }
 }
 
@@ -325,6 +357,11 @@
   cursor: grabbing;
   box-shadow: 0 12px 30px var(--color-shadow);
   animation: wishlist-drag-lift 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.plan-entry.is-pointer-removing {
+  animation: none;
+  opacity: 0.78;
 }
 
 @media (prefers-reduced-motion: reduce) {

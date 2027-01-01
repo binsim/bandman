@@ -15,6 +15,10 @@ const DROP_LIST_ATTR: &str = "data-drop-list";
 const DROP_EXACT_ATTR: &str = "data-drop-exact";
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
 const PLACEHOLDER_ATTR: &str = "data-drag-placeholder";
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+const DROP_SHRINK_ATTR: &str = "data-drop-shrink";
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+const REMOVING_CLASS: &str = "is-pointer-removing";
 
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
 fn document() -> Option<web_sys::Document> {
@@ -112,6 +116,7 @@ pub(super) fn sync_drag_dom<P: DragItem>(
     {
         let key = drag.payload.key();
         lift_item(&key, drag);
+        mark_removing(&key, drop_key);
         place_placeholder(&key, drop_key, index, drag.height);
     }
     #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
@@ -134,6 +139,7 @@ pub(super) fn clear_drag_dom() {
             }
             let _ = item.remove_attribute("style");
             let _ = item.remove_attribute("popover");
+            let _ = item.class_list().remove_1(REMOVING_CLASS);
         }
         set_body_dragging(false);
     }
@@ -327,11 +333,26 @@ fn lift_item<P: DragItem>(key: &str, drag: &PointerDrag<P>) {
         let _ = html.show_popover();
     }
     let style = format!(
-        "position:fixed;inset:auto;left:{left}px;top:{top}px;width:{}px;height:{}px;margin:0;overflow:visible;z-index:40;pointer-events:none;",
-        drag.width, drag.height
+        "position:fixed;inset:auto;left:{left}px;top:{top}px;width:{}px;height:{}px;margin:0;overflow:visible;z-index:40;pointer-events:none;transform-origin:{}px {}px;",
+        drag.width, drag.height, drag.grab_x, drag.grab_y
     );
     if item.get_attribute("style").as_deref() != Some(style.as_str()) {
         let _ = item.set_attribute("style", &style);
+    }
+}
+
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+fn mark_removing(key: &str, drop_key: Option<&str>) {
+    let Some(item) = find_item(key) else {
+        return;
+    };
+    let shrink = drop_key
+        .and_then(|drop_key| query(&format!("[{DROP_ID_ATTR}=\"{drop_key}\"]")))
+        .is_some_and(|target| target.has_attribute(DROP_SHRINK_ATTR));
+    if shrink {
+        let _ = item.class_list().add_1(REMOVING_CLASS);
+    } else {
+        let _ = item.class_list().remove_1(REMOVING_CLASS);
     }
 }
 
