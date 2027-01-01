@@ -1,4 +1,4 @@
-use super::chrome::member_initial;
+use crate::components::avatar::{member_avatar_style, member_initials};
 use crate::{
     components::option_picker::{OptionPicker, SelectOption},
     models::{Member, WishlistCategory, WishlistFeedback, WishlistItem},
@@ -105,9 +105,9 @@ pub(super) fn FeedbackControl(
     });
 
     view! {
-        <div class="wishlist-feedback-inline" data-testid="wishlist-feedback-popup">
+        <div class="feedback-inline" data-testid="wishlist-feedback-popup">
             <ul
-                class="wishlist-review-list"
+                class="review-list"
                 class:is-compact=expandable
                 data-testid="wishlist-review-list"
             >
@@ -120,9 +120,9 @@ pub(super) fn FeedbackControl(
                         }
                     />
                 </Show>
-                <li class="wishlist-review-item is-own" data-testid="wishlist-review-item">
-                    <span class="wishlist-review-avatar" aria-hidden="true">{member_initial(&member_name)}</span>
-                    <span class="wishlist-review-member">{member_name.clone()}</span>
+                <li class="review-item is-own" data-testid="wishlist-review-item">
+                    <span class="review-avatar" style=member_avatar_style(&member_name) aria-hidden="true">{member_initials(&member_name)}</span>
+                    <span class="review-member">{member_name.clone()}</span>
                     <OptionPicker
                         options=Signal::derive(move || {
                             feedback_options(is_medley, selected.get().is_some())
@@ -145,7 +145,7 @@ pub(super) fn FeedbackControl(
             </ul>
             <Show when=move || expandable && !other_reviews.get().is_empty()>
                 <button
-                    class="wishlist-medley-reviews-toggle"
+                    class="medley-reviews-toggle"
                     type="button"
                     aria-expanded=move || reviews_open.get().to_string()
                     data-testid="wishlist-medley-reviews-toggle"
@@ -154,7 +154,7 @@ pub(super) fn FeedbackControl(
                     {move || tr!("wishlist-medley-reviews-toggle", {"count" => review_count.get().to_string()})}
                 </button>
                 <Show when=move || reviews_open.get()>
-                    <ul class="wishlist-review-list is-compact" data-testid="wishlist-medley-other-reviews">
+                    <ul class="review-list is-compact" data-testid="wishlist-medley-other-reviews">
                         <For
                             each=move || other_reviews.get()
                             key=|feedback| feedback.member_id
@@ -174,13 +174,14 @@ pub(super) fn FeedbackControl(
 
 #[component]
 fn ReviewItem(feedback: WishlistFeedback) -> impl IntoView {
-    let initial = member_initial(&feedback.member_name);
+    let initial = member_initials(&feedback.member_name);
+    let avatar_style = member_avatar_style(&feedback.member_name);
     let label = category_label(feedback.category);
     view! {
-        <li class="wishlist-review-item" data-testid="wishlist-review-item">
-            <span class="wishlist-review-avatar" aria-hidden="true">{initial}</span>
-            <span class="wishlist-review-member">{feedback.member_name}</span>
-            <span class="wishlist-review-status">{label}</span>
+        <li class="review-item" data-testid="wishlist-review-item">
+            <span class="review-avatar" style=avatar_style aria-hidden="true">{initial}</span>
+            <span class="review-member">{feedback.member_name}</span>
+            <span class="review-status">{label}</span>
         </li>
     }
 }

@@ -11,7 +11,7 @@ pub(crate) fn SongMetadataBadges(assignment: Signal<SongMetadataAssignment>) -> 
                 key=|label| label.id
                 children=move |label| view! {
                     <span
-                        class="wishlist-badge wishlist-label-badge"
+                        class="badge label-badge"
                         style=move || format!("--label-color: {}", label.color)
                     >
                         {label.name}

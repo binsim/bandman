@@ -1,3 +1,4 @@
+use super::heading::OpenThreadCount;
 use super::medley::{ExistingMedleyDetail, MedleyCreate};
 use super::song::{ExistingSongDetail, SongCreate};
 use crate::models::{Member, WishlistData};
@@ -7,11 +8,19 @@ use leptos_fluent::tr;
 use leptos_router::hooks::{use_location, use_params_map, use_query_map};
 
 /// Where the back link, delete, and disband should return to.
-pub(super) fn detail_return() -> (&'static str, String) {
+pub(super) fn detail_return() -> (&'static str, &'static str) {
     match from_page().as_deref() {
-        Some("plan") => ("/plan", tr!("plan-back").to_string()),
-        Some("program") => ("/", tr!("program-back").to_string()),
-        _ => ("/wishlist", tr!("wishlist-back-to-board").to_string()),
+        Some("plan") => ("/plan", "plan"),
+        Some("program") => ("/", "program"),
+        _ => ("/wishlist", "wishlist"),
+    }
+}
+
+pub(super) fn detail_back_label(from: &str) -> String {
+    match from {
+        "plan" => tr!("plan-back").to_string(),
+        "program" => tr!("program-back").to_string(),
+        _ => tr!("wishlist-back-to-board").to_string(),
     }
 }
 
@@ -63,8 +72,8 @@ pub fn DetailPage() -> impl IntoView {
     let wishlist = Resource::new(|| (), |_| async move { wishlist_detail_list().await });
 
     view! {
-        <div class="wishlist-detail-page">
-            <Suspense fallback=|| view! {
+        <div class="detail-page">
+            <Transition fallback=|| view! {
                 <p class="muted">{move || tr!("wishlist-loading")}</p>
             }>
                 {move || match member.get().flatten() {
@@ -85,7 +94,7 @@ pub fn DetailPage() -> impl IntoView {
                     },
                     None => ().into_any(),
                 }}
-            </Suspense>
+            </Transition>
         </div>
     }
 }
@@ -99,6 +108,7 @@ fn DetailLoaded(
 ) -> impl IntoView {
     let items = RwSignal::new(data.items);
     provide_context(RwSignal::new(data.metadata));
+    provide_context(OpenThreadCount(RwSignal::new(0)));
 
     let loaded = items.get_untracked();
     if let Some(id) = id {

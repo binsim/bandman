@@ -1,7 +1,9 @@
 use super::medley::medley_error_message;
 use super::song_picker::MedleySongPicker;
 use crate::models::{SongMetadataSelection, WishlistItem};
-use crate::pages::wishlist::api::{wishlist_detail_list, wishlist_update_medley};
+use crate::pages::wishlist::api::{
+    wishlist_detail_list, wishlist_medley_transitions, wishlist_update_medley,
+};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -12,6 +14,7 @@ pub(super) fn MedleySongsEditor(
     songs: Memo<Vec<WishlistItem>>,
     pending: RwSignal<bool>,
     editing: RwSignal<bool>,
+    can_edit_flow: bool,
 ) -> impl IntoView {
     let edit_song_ids = RwSignal::new(
         songs
@@ -20,8 +23,62 @@ pub(super) fn MedleySongsEditor(
             .map(|item| item.id)
             .collect::<Vec<_>>(),
     );
+    let draft_description = RwSignal::new(
+        songs
+            .get_untracked()
+            .first()
+            .map(|item| item.medley_description.clone())
+            .unwrap_or_default(),
+    );
+    let draft_notes = RwSignal::new(Vec::<(uuid::Uuid, String)>::new());
     let error = RwSignal::new(Option::<String>::None);
     let reload_needed = RwSignal::new(false);
+    if can_edit_flow {
+        leptos::task::spawn_local(async move {
+            if let Ok(rows) = wishlist_medley_transitions(medley_id).await {
+                let notes = edit_song_ids
+                    .get_untracked()
+                    .into_iter()
+                    .map(|id| {
+                        let body = rows
+                            .iter()
+                            .find(|row| row.from_item_id == id)
+                            .map(|row| row.body.clone())
+                            .unwrap_or_default();
+                        (id, body)
+                    })
+                    .collect::<Vec<_>>();
+                draft_notes.update(|draft| {
+                    for (id, body) in notes {
+                        match draft.iter_mut().find(|(song_id, _)| *song_id == id) {
+                            Some(row) if row.1.is_empty() => row.1 = body,
+                            Some(_) => {}
+                            None => draft.push((id, body)),
+                        }
+                    }
+                });
+            }
+        });
+        Effect::new(move |_| {
+            let ids = edit_song_ids.get();
+            draft_notes.update(|rows| {
+                let next = ids
+                    .iter()
+                    .map(|id| {
+                        let body = rows
+                            .iter()
+                            .find(|(song_id, _)| song_id == id)
+                            .map(|(_, body)| body.clone())
+                            .unwrap_or_default();
+                        (*id, body)
+                    })
+                    .collect::<Vec<_>>();
+                if *rows != next {
+                    *rows = next;
+                }
+            });
+        });
+    }
     let cancel = Callback::new(move |_: ()| {
         if pending.get() {
             return;
@@ -66,6 +123,20 @@ pub(super) fn MedleySongsEditor(
             .first()
             .map(|item| item.medley_labels.clone())
             .unwrap_or_default();
+        let description = can_edit_flow.then(|| draft_description.get());
+        let notes = can_edit_flow.then(|| {
+            let drafts = draft_notes.get();
+            ordered_ids
+                .iter()
+                .map(|song_id| {
+                    drafts
+                        .iter()
+                        .find(|(id, _)| id == song_id)
+                        .map(|(_, body)| body.clone())
+                        .unwrap_or_default()
+                })
+                .collect::<Vec<_>>()
+        });
         leptos::task::spawn_local(async move {
             match wishlist_update_medley(
                 medley_id,
@@ -75,6 +146,8 @@ pub(super) fn MedleySongsEditor(
                     category_id: category.as_ref().map(|category| category.id),
                     label_ids: labels.iter().map(|label| label.id).collect(),
                 }),
+                description,
+                notes,
             )
             .await
             {
@@ -96,7 +169,7 @@ pub(super) fn MedleySongsEditor(
 
     view! {
         <section
-            class="wishlist-medley-editor"
+            class="medley-editor"
             aria-label=move || tr!("wishlist-medley-edit")
             on:keydown=move |event: leptos::ev::KeyboardEvent| {
                 if event.key() == "Escape" && !pending.get() {
@@ -107,19 +180,45 @@ pub(super) fn MedleySongsEditor(
             <Show when=move || error.get().is_some()>
                 <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
             </Show>
-            <MedleySongPicker
-                items
-                selected_ids=edit_song_ids
-                pending
-                medley_id
-                category_id=Signal::derive(move || {
-                    songs
-                        .get()
-                        .first()
-                        .and_then(|item| item.medley_category.as_ref().map(|category| category.id))
-                })
-            />
-            <div class="wishlist-medley-editor-actions">
+            <Show
+                when=move || can_edit_flow
+                fallback=move || {
+                    view! {
+                        <MedleySongPicker
+                            items
+                            selected_ids=edit_song_ids
+                            pending
+                            medley_id
+                            category_id=Signal::derive(move || {
+                                songs
+                                    .get()
+                                    .first()
+                                    .and_then(|item| {
+                                        item.medley_category.as_ref().map(|category| category.id)
+                                    })
+                            })
+                            edit_details=true
+                        />
+                    }
+                }
+            >
+                <MedleySongPicker
+                    items
+                    selected_ids=edit_song_ids
+                    pending
+                    medley_id
+                    category_id=Signal::derive(move || {
+                        songs
+                            .get()
+                            .first()
+                            .and_then(|item| item.medley_category.as_ref().map(|category| category.id))
+                    })
+                    description=draft_description
+                    transitions=draft_notes
+                    edit_details=true
+                />
+            </Show>
+            <div class="medley-editor-actions">
                 <button
                     class="btn btn-primary btn-sm"
                     type="button"

@@ -59,7 +59,7 @@ testWishlistRoles("medley", { heavyCross: false }, (tools) => {
     await page.getByTestId("medley-new-song-artist").fill("New Artist");
     await page.getByTestId("medley-new-song-save").click();
     const createdRow = createMedleyForm
-      .locator(".wishlist-medley-edit-row")
+      .locator(".medley-edit-item")
       .filter({ hasText: createdTitle });
     await expect(createdRow).toBeVisible();
     const createdId = await createdRow.getAttribute("data-medley-edit-song-id");
@@ -108,5 +108,10 @@ testWishlistRoles("medley", { heavyCross: false }, (tools) => {
     await expect(
       page.locator(`[data-medley-name="${roleMedleyName}"]`),
     ).toBeVisible();
+    await expect(
+      page
+        .locator(`[data-medley-name="${roleMedleyName}"]`)
+        .getByTestId("wishlist-card-status"),
+    ).toHaveText(/Open|Offen/);
   });
 });

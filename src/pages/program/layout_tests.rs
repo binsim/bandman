@@ -11,7 +11,9 @@ fn song(id: u128, position: i32, round_id: Option<uuid::Uuid>) -> WishlistItem {
         medley_created_by_id: None,
         medley_created_by: None,
         medley_name: None,
+        medley_description: String::new(),
         title: format!("Song {id}"),
+        description: String::new(),
         artist: None,
         link: None,
         link_title: None,
@@ -19,6 +21,7 @@ fn song(id: u128, position: i32, round_id: Option<uuid::Uuid>) -> WishlistItem {
         musical_key: None,
         targets: Vec::new(),
         category: WishlistCategory::Song,
+        status: crate::models::WishlistStatus::Open,
         song_category: None,
         labels: Vec::new(),
         medley_category: None,
@@ -29,6 +32,7 @@ fn song(id: u128, position: i32, round_id: Option<uuid::Uuid>) -> WishlistItem {
         program_position: Some(position),
         round_id,
         plan_only: false,
+        on_plan: false,
     }
 }
 

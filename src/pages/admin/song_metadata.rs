@@ -370,7 +370,7 @@ fn SongLabelForm(
     view! {
         <form class="song-metadata-option-form" on:submit=create>
             <span
-                class="wishlist-badge wishlist-label-badge admin-song-label-preview"
+                class="badge label-badge admin-song-label-preview"
                 style=move || format!("--label-color: {}", color.get())
                 data-testid="admin-song-label-preview"
             >
@@ -450,7 +450,7 @@ fn SongLabelRow(
         <div class="song-metadata-option" data-testid="admin-song-label-row" data-label-id=id.to_string() data-label-name=move || name.get()>
             <form class="song-metadata-option-form" on:submit=save>
                 <span
-                    class="wishlist-badge wishlist-label-badge admin-song-label-preview"
+                    class="badge label-badge admin-song-label-preview"
                     style=move || format!("--label-color: {}", color.get())
                     data-testid="admin-song-label-preview"
                 >

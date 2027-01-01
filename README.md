@@ -67,6 +67,15 @@ address in front of the login endpoint. In the `http` block:
 limit_req_zone $binary_remote_addr zone=bandman_login:10m rate=10r/m;
 ```
 
+nginx allows only 1 MB per request by default. File uploads for discussion
+attachments and finance receipts need a higher limit:
+
+```nginx
+client_max_body_size 55m;
+```
+
+A backup must include both the database and the `uploads/` directory.
+
 In the `server` block that proxies Bandman:
 
 ```nginx

@@ -12,7 +12,11 @@ import {
   getSongRow,
   visibleColumnDropPoint,
 } from "../wishlist/ui";
-import { openSongDetails, toggleDetailLabel } from "./ui";
+import {
+  openSongDetails,
+  showEarlierDiscussion,
+  toggleDetailLabel,
+} from "./ui";
 
 testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
   const { role } = tools;
@@ -37,13 +41,26 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await page.getByTestId("medley-name-input").fill(medleyName);
     await page.getByTestId("wishlist-song-search").fill(addedTitle);
     await page.getByTestId(`wishlist-song-picker-${added.id}`).click();
+    await page
+      .getByTestId("wishlist-medley-create-description")
+      .fill("Opener, then the second song.");
+    await page
+      .getByTestId("wishlist-medley-create-transition")
+      .first()
+      .fill("Direkt ins Riff.");
     await page.getByTestId("save-medley").click();
 
     const medley = page.getByTestId("wishlist-medley-detail");
     await expect(medley).toBeVisible();
+    await expect(medley.locator(".medley-songs [data-song-name]")).toHaveCount(
+      2,
+    );
+    await expect(page.getByTestId("wishlist-description")).toContainText(
+      "Opener, then the second song.",
+    );
     await expect(
-      medley.locator(".wishlist-medley-songs [data-song-name]"),
-    ).toHaveCount(2);
+      page.getByTestId("wishlist-medley-transition").first(),
+    ).toContainText("Direkt ins Riff.");
     await expect(medley.locator('a[href^="/song/"]')).toHaveCount(0);
     await expect(
       page.getByTestId("wishlist-song-information-panel"),
@@ -58,16 +75,12 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(boardMedley).toHaveCSS("user-select", "none");
     await expect(boardMedley).toHaveCSS("cursor", "pointer");
     await expect(
-      boardMedley.locator(
-        ".wishlist-medley-songs [data-testid='wishlist-item']",
-      ),
+      boardMedley.locator(".medley-songs [data-testid='wishlist-item']"),
     ).toHaveCount(0);
     await expect(
-      boardMedley.locator(".wishlist-medley-songs [data-song-name]"),
+      boardMedley.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(2);
-    await expect(boardMedley.locator(".wishlist-medley-songs a")).toHaveCount(
-      0,
-    );
+    await expect(boardMedley.locator(".medley-songs a")).toHaveCount(0);
     await expect(boardMedley.getByTestId("wishlist-move-category")).toHaveCount(
       0,
     );
@@ -89,7 +102,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
         .getByTestId("wishlist-open-medley-details")
         .boundingBox();
       const firstSong = boardMedley
-        .locator(".wishlist-medley-songs [data-song-name]")
+        .locator(".medley-songs [data-song-name]")
         .first();
       const categoryGroups = page.locator(".wishlist-category-groups");
       const targetSongLink = uncategorized
@@ -191,15 +204,11 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
       page.getByTestId("wishlist-song-labels-panel"),
     ).toHaveAttribute("aria-busy", "false");
     await expect(
-      page
-        .getByTestId("wishlist-song-labels-panel")
-        .locator(".wishlist-label-badge"),
+      page.getByTestId("wishlist-song-labels-panel").locator(".label-badge"),
     ).toHaveText(labelNames[1]);
     await reloadHydrated(page);
     await expect(
-      page
-        .getByTestId("wishlist-song-labels-panel")
-        .locator(".wishlist-label-badge"),
+      page.getByTestId("wishlist-song-labels-panel").locator(".label-badge"),
     ).toHaveText(labelNames[1]);
   });
 
@@ -240,6 +249,25 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
 
     await expect(medleyEditButton).toBeVisible();
     await expect(medleyDeleteButton).toBeVisible();
+    await medleyEditButton.click();
+    await page
+      .getByTestId("wishlist-medley-create-transition")
+      .first()
+      .fill("Keep this pair");
+    await medleySaveButton.click();
+    await expect(
+      page.getByTestId("wishlist-medley-transition").first(),
+    ).toContainText("Keep this pair");
+    await expect(page.getByTestId("wishlist-description-edited")).toBeVisible();
+    await showEarlierDiscussion(page);
+    await expect(
+      page.getByTestId("wishlist-discussion-panel"),
+    ).not.toContainText(/changed the songs|Songs im Medley/);
+    await page.getByTestId("wishlist-description-edited").click();
+    await expect(
+      page.getByTestId("wishlist-description-history"),
+    ).toContainText(medleySongs[0].title);
+    await page.getByTestId("wishlist-description-edited").click();
     await expect(
       page.getByTestId("wishlist-song-information-panel"),
     ).toHaveCount(0);
@@ -256,7 +284,9 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     );
     await page.getByTestId("wishlist-detail-edit").click();
     await page.getByTestId("medley-name-edit").fill(renamedMedley);
-    await page.locator(".wishlist-medley-songs-panel header strong").click();
+    await page
+      .locator(".medley-songs-panel > .detail-comment-header strong")
+      .click();
     await expect(page.getByTestId("wishlist-open-medley-details")).toHaveText(
       renamedMedley,
     );
@@ -264,65 +294,72 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     const songInfo = medleyLine.locator(
       `[data-song-name="${medleySongs[0].title}"]`,
     );
-    await songInfo.getByTestId("wishlist-medley-song-edit").click();
-    const songEditForm = songInfo.getByTestId("wishlist-medley-song-edit-form");
+    await songInfo.locator("h3").click();
+    await expect(
+      page.getByTestId("wishlist-medley-song-edit-form"),
+    ).toHaveCount(0);
+
+    await medleyEditButton.click();
+    const songEditItem = page.locator(
+      `.medley-edit-item[data-song-name="${medleySongs[0].title}"]`,
+    );
+    const songEditForm = songEditItem.getByTestId(
+      "wishlist-medley-song-edit-form",
+    );
+    await expect(songEditForm).toBeVisible();
     await expect(
       songEditForm.getByTestId("wishlist-song-lookup-features"),
     ).toBeEnabled();
     await songEditForm.getByTestId("wishlist-song-lookup-features").click();
     await expect(songEditForm).toBeVisible();
     await reloadHydrated(page);
-    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    await medleyEditButton.click();
     await expect(songEditForm).toBeVisible();
     await songEditForm.getByTestId("wishlist-tempo").fill("110");
-    await songEditForm.getByTestId("wishlist-key").selectOption("C major");
+    await songEditForm.getByTestId("wishlist-key").selectOption("C");
+    await songEditForm.getByTestId("wishlist-key-major").click();
     await songEditForm.getByTestId("wishlist-tempo").press("Enter");
+    await medleySaveButton.click();
     await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
       /110.*BPM/,
     );
-    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText(
-      "C major",
-    );
-    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText("C");
+    await expect(songInfo.getByTestId("wishlist-feedback-popup")).toBeVisible();
+
+    await medleyEditButton.click();
     await expect(songEditForm).toBeVisible();
     await songEditForm.getByTestId("wishlist-song-lookup-features").click();
     await expect(songEditForm).toBeVisible();
     await songEditForm.getByTestId("wishlist-tempo").press("Escape");
-    await expect(songEditForm).toBeHidden();
+    await expect(songEditForm.getByTestId("wishlist-tempo")).toHaveValue("110");
+    await medleyCancelButton.click();
     await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
       /110.*BPM/,
     );
-    await expect(songInfo.getByTestId("wishlist-feedback-popup")).toBeVisible();
-    await songInfo.getByTestId("wishlist-medley-song-edit").click();
-    await expect(songEditForm).toBeVisible();
-    await songEditForm.getByTestId("add-song-name").press("Escape");
-    await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
-      /110.*BPM/,
-    );
-    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText(
-      "C major",
-    );
+    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText("C");
     await expect(songInfo.getByTestId("wishlist-feedback-popup")).toBeVisible();
 
     const originalSongTitle = medleySongs[0].title;
     const renamedSongTitle = `${originalSongTitle} renamed`;
-    await songInfo.getByTestId("wishlist-medley-song-edit").click();
-    await expect(songEditForm).toBeVisible();
+    await medleyEditButton.click();
     await songEditForm.getByTestId("add-song-name").fill(renamedSongTitle);
     await songEditForm.getByTestId("add-song-name").press("Escape");
-    await expect(songInfo.locator("h3")).toHaveText(originalSongTitle);
-    await songInfo.getByTestId("wishlist-medley-song-edit").click();
+    await expect(songEditForm.getByTestId("add-song-name")).toHaveValue(
+      originalSongTitle,
+    );
     await songEditForm.getByTestId("add-song-name").fill(renamedSongTitle);
-    await page.locator(".wishlist-medley-songs-panel header strong").click();
+    await songEditForm.getByTestId("add-song-name").press("Enter");
+    await medleySaveButton.click();
     await expect(
       medleyLine.locator(`[data-song-name="${renamedSongTitle}"] h3`),
     ).toHaveText(renamedSongTitle);
-    const renamedSongInfo = medleyLine.locator(
-      `[data-song-name="${renamedSongTitle}"]`,
-    );
-    await renamedSongInfo.getByTestId("wishlist-medley-song-edit").click();
-    await renamedSongInfo.getByTestId("add-song-name").fill(originalSongTitle);
-    await renamedSongInfo.getByTestId("add-song-name").press("Enter");
+    await medleyEditButton.click();
+    const renamedSongForm = page
+      .locator(`.medley-edit-item[data-song-name="${renamedSongTitle}"]`)
+      .getByTestId("wishlist-medley-song-edit-form");
+    await renamedSongForm.getByTestId("add-song-name").fill(originalSongTitle);
+    await renamedSongForm.getByTestId("add-song-name").press("Enter");
+    await medleySaveButton.click();
     await expect(
       medleyLine.locator(`[data-song-name="${originalSongTitle}"] h3`),
     ).toHaveText(originalSongTitle);
@@ -334,11 +371,17 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
 
     await medleyEditButton.click();
 
-    const editRows = page.locator(".wishlist-medley-edit-row h3");
-    await expect(editRows).toHaveText(medleySongs.map((song) => song.title));
+    const editRows = page.locator(".medley-edit-item");
+    await expect
+      .poll(async () =>
+        editRows.evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute("data-song-name")),
+        ),
+      )
+      .toEqual(medleySongs.map((song) => song.title));
 
     const getMedleyEditSong = (title: string) =>
-      page.locator(".wishlist-medley-edit-row").filter({ hasText: title });
+      page.locator(`.medley-edit-item[data-song-name="${title}"]`);
     const firstSong = getMedleyEditSong(medleySongs[0].title);
     const secondSong = getMedleyEditSong(medleySongs[1].title);
     const thirdSong = getMedleyEditSong(medleySongs[2].title);
@@ -370,51 +413,85 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     };
 
     if (await firstSong.getByTestId("medley-drag-song-handle").isVisible()) {
+      await secondSong
+        .getByTestId("medley-drag-song-handle")
+        .scrollIntoViewIfNeeded();
       await dragSong(secondSong, firstSong);
-      await expect(editRows).toHaveText([
-        medleySongs[1].title,
-        medleySongs[0].title,
-        medleySongs[2].title,
-      ]);
+      await expect
+        .poll(async () =>
+          editRows.evaluateAll((rows) =>
+            rows.map((row) => row.getAttribute("data-song-name")),
+          ),
+        )
+        .toEqual([
+          medleySongs[1].title,
+          medleySongs[0].title,
+          medleySongs[2].title,
+        ]);
+      await getMedleyEditSong(medleySongs[0].title)
+        .getByTestId("medley-drag-song-handle")
+        .scrollIntoViewIfNeeded();
       await dragSong(
         getMedleyEditSong(medleySongs[0].title),
         getMedleyEditSong(medleySongs[2].title),
       );
     } else {
       await secondSong.getByTestId("medley-move-song-up").click();
-      await expect(editRows).toHaveText([
-        medleySongs[1].title,
-        medleySongs[0].title,
-        medleySongs[2].title,
-      ]);
+      await expect
+        .poll(async () =>
+          editRows.evaluateAll((rows) =>
+            rows.map((row) => row.getAttribute("data-song-name")),
+          ),
+        )
+        .toEqual([
+          medleySongs[1].title,
+          medleySongs[0].title,
+          medleySongs[2].title,
+        ]);
       await getMedleyEditSong(medleySongs[0].title)
         .getByTestId("medley-move-song-down")
         .click();
     }
-    await expect(editRows).toHaveText([
-      medleySongs[1].title,
-      medleySongs[2].title,
-      medleySongs[0].title,
-    ]);
+    await expect
+      .poll(async () =>
+        editRows.evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute("data-song-name")),
+        ),
+      )
+      .toEqual([
+        medleySongs[1].title,
+        medleySongs[2].title,
+        medleySongs[0].title,
+      ]);
 
     await getMedleyEditSong(medleySongs[2].title)
       .getByTestId("medley-remove-song-button")
       .click();
-    await expect(editRows).toHaveText([
-      medleySongs[1].title,
-      medleySongs[0].title,
-    ]);
+    await expect
+      .poll(async () =>
+        editRows.evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute("data-song-name")),
+        ),
+      )
+      .toEqual([medleySongs[1].title, medleySongs[0].title]);
     await medleySaveButton.click();
     await expect(
-      medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
+      medleyLine.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(2);
-    await expect(medleyLine.locator(".wishlist-medley-songs h3")).toHaveText([
+    await expect(medleyLine.locator(".medley-songs h3")).toHaveText([
       medleySongs[1].title,
       medleySongs[0].title,
     ]);
+    await expect(medleyLine.locator(".medley-songs")).toContainText(
+      "Keep this pair",
+    );
     await expect(
       medleyLine.locator(`[data-song-name="${medleySongs[2].title}"]`),
     ).toHaveCount(0);
+    await showEarlierDiscussion(page);
+    await expect(page.getByTestId("wishlist-discussion-panel")).toContainText(
+      /changed the songs|Songs im Medley/,
+    );
 
     const additionalSong = tools.heavyCross();
     await medleyEditButton.click();
@@ -422,7 +499,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await page.getByTestId(`wishlist-song-picker-${additionalSong.id}`).click();
     await medleySaveButton.click();
     await expect(
-      medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
+      medleyLine.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(3);
 
     const createdInMedley = `Medley created song ${role} ${testRunId} ${Date.now()}`;
@@ -432,11 +509,9 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await page.getByTestId("medley-new-song-title").fill(createdInMedley);
     await page.getByTestId("medley-new-song-artist").fill("New Artist");
     await page.getByTestId("medley-new-song-save").click();
-    const createdInMedleyRow = page
-      .locator(".wishlist-medley-edit-row")
-      .filter({
-        hasText: createdInMedley,
-      });
+    const createdInMedleyRow = page.locator(
+      `.medley-edit-item[data-song-name="${createdInMedley}"]`,
+    );
     await expect(createdInMedleyRow).toBeVisible();
     const createdInMedleyId = await createdInMedleyRow.getAttribute(
       "data-medley-edit-song-id",
@@ -447,7 +522,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     tools.songs.push({ id: createdInMedleyId, title: createdInMedley });
     await medleySaveButton.click();
     await expect(
-      medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
+      medleyLine.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(4);
 
     await medleyDeleteButton.click();
@@ -457,7 +532,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(deleteDialog).toBeHidden();
     await expect(medleyLine).toBeVisible();
     await expect(
-      medleyLine.locator(".wishlist-medley-songs [data-song-name]"),
+      medleyLine.locator(".medley-songs [data-song-name]"),
     ).toHaveCount(4);
 
     await medleyDeleteButton.click();

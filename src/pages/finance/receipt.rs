@@ -69,7 +69,7 @@ pub fn ExpenseReceiptPanel(
     });
 
     view! {
-        <section class="wishlist-issue-sidebar-section finance-receipt-panel" data-testid="finance-expense-receipt-panel">
+        <section class="detail-sidebar-section finance-receipt-panel" data-testid="finance-expense-receipt-panel">
             <header>
                 <h2>{move || tr!("finance-receipt")}</h2>
                 <label class="btn btn-ghost btn-sm" data-testid="finance-expense-receipt-add">
@@ -204,7 +204,13 @@ pub(super) async fn upload_receipt(
         let form = web_sys::FormData::new().map_err(|_| "Choose a PDF file".to_string())?;
         form.append_with_blob_and_filename("file", &file, &file.name())
             .map_err(|_| "Choose a PDF file".to_string())?;
-        send_receipt_request("POST", expense_id, private, Some(form)).await
+        crate::pages::form_post::send_form_request(
+            "POST",
+            &receipt_href(expense_id, private),
+            Some(form),
+        )
+        .await
+        .map(|_| ())
     }
     #[cfg(not(feature = "hydrate"))]
     {
@@ -216,52 +222,17 @@ pub(super) async fn upload_receipt(
 async fn delete_receipt(expense_id: Uuid, private: bool) -> Result<(), String> {
     #[cfg(feature = "hydrate")]
     {
-        send_receipt_request("DELETE", expense_id, private, None).await
+        crate::pages::form_post::send_form_request(
+            "DELETE",
+            &receipt_href(expense_id, private),
+            None,
+        )
+        .await
+        .map(|_| ())
     }
     #[cfg(not(feature = "hydrate"))]
     {
         let _ = (expense_id, private);
         Ok(())
-    }
-}
-
-#[cfg(feature = "hydrate")]
-async fn send_receipt_request(
-    method: &str,
-    expense_id: Uuid,
-    private: bool,
-    body: Option<web_sys::FormData>,
-) -> Result<(), String> {
-    use wasm_bindgen::JsCast;
-    use wasm_bindgen_futures::JsFuture;
-
-    let opts = web_sys::RequestInit::new();
-    opts.set_method(method);
-    opts.set_credentials(web_sys::RequestCredentials::SameOrigin);
-    if let Some(body) = body.as_ref() {
-        opts.set_body(body);
-    }
-    let request =
-        web_sys::Request::new_with_str_and_init(&receipt_href(expense_id, private), &opts)
-            .map_err(|_| "Choose a PDF file".to_string())?;
-    let window = web_sys::window().ok_or_else(|| "Choose a PDF file".to_string())?;
-    let response = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|_| "Choose a PDF file".to_string())?
-        .dyn_into::<web_sys::Response>()
-        .map_err(|_| "Choose a PDF file".to_string())?;
-    if response.ok() {
-        Ok(())
-    } else {
-        let text = JsFuture::from(
-            response
-                .text()
-                .map_err(|_| "Choose a PDF file".to_string())?,
-        )
-        .await
-        .ok()
-        .and_then(|value| value.as_string())
-        .unwrap_or_else(|| "Choose a PDF file".into());
-        Err(text)
     }
 }

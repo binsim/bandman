@@ -169,7 +169,9 @@ mod tests {
             medley_created_by_id: None,
             medley_created_by: None,
             medley_name: medley_id.map(|_| "Medley".to_string()),
+            medley_description: String::new(),
             title: title.to_string(),
+            description: String::new(),
             artist: None,
             link: None,
             link_title: None,
@@ -177,6 +179,7 @@ mod tests {
             musical_key: None,
             targets: Vec::new(),
             category: WishlistCategory::Song,
+            status: crate::models::WishlistStatus::Open,
             song_category,
             labels: Vec::new(),
             medley_category,
@@ -187,6 +190,7 @@ mod tests {
             program_position: None,
             round_id: None,
             plan_only: false,
+            on_plan: false,
         }
     }
 

@@ -1,12 +1,16 @@
 use super::chrome::{
-    CategoryPanel, DiscussionPanel, LabelsPanel, MoveToProgramButton, PdfPanel, SongCategoryField,
-    SongLabelsField, find_category, member_initial,
+    CategoryPanel, LabelsPanel, MoveToProgramButton, SongCategoryField, SongLabelsField,
+    find_category,
 };
+use super::description::DescriptionPanel;
+use super::discussion::DiscussionPanel;
 use super::feedback::FeedbackControl;
-use super::page::{detail_query, detail_return};
+use super::files::FilesPanel;
+use super::heading::IssueHeading;
+use super::page::{detail_back_label, detail_query, detail_return};
 use super::song_information::{SongInformationPanel, SongTitleEditor};
 use crate::components::{confirm_dialog::ConfirmDeleteDialog, inline_edit::focus_first_field};
-use crate::models::{Member, MemberRole, SongMetadataOptions, WishlistItem};
+use crate::models::{Member, MemberRole, SongMetadataOptions, WishlistItem, WishlistStatus};
 use crate::pages::plan::PlanOnlySongDelete;
 use crate::pages::wishlist::{
     api::{wishlist_create_with_metadata, wishlist_delete},
@@ -76,7 +80,7 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
         }
     });
     let navigate = use_navigate();
-    let (back_href, back_label) = detail_return();
+    let (back_href, back_from) = detail_return();
     let query = detail_query();
     let create_song = Callback::new({
         let navigate = navigate.clone();
@@ -133,17 +137,17 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
         ));
     });
     view! {
-        <div class="wishlist-song-create" data-testid="wishlist-song-create">
-            <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
-            <header class="wishlist-issue-heading">
-                <div class="wishlist-issue-state-line">
-                    <span class="wishlist-issue-state" data-testid="wishlist-issue-open">
+        <div class="song-create" data-testid="wishlist-song-create">
+            <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{move || detail_back_label(back_from)}</a>
+            <header class="detail-heading">
+                <div class="detail-state-line">
+                    <span class="detail-state" data-testid="wishlist-issue-open">
                         <span aria-hidden="true"></span>
                         {move || tr!("wishlist-add-title")}
                     </span>
                     <span>{tr!("wishlist-proposed-by", {"name" => member.name.clone()})}</span>
                 </div>
-                <div class="wishlist-title-edit" node_ref=title_form_ref>
+                <div class="title-edit" node_ref=title_form_ref>
                     <SuggestField
                         kind=SuggestKind::Title
                         title
@@ -185,8 +189,8 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
                     </p>
                 </Show>
             </header>
-            <div class="wishlist-issue-layout" data-testid="wishlist-song-create-layout">
-                <div class="wishlist-issue-main">
+            <div class="detail-layout" data-testid="wishlist-song-create-layout">
+                <div class="detail-main">
                     <div class="form-actions">
                         <button
                             class="btn btn-primary"
@@ -203,21 +207,21 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
                         </button>
                     </div>
                 </div>
-                <aside class="wishlist-issue-sidebar">
+                <aside class="detail-sidebar">
                     <CategoryPanel
                         category=Signal::derive(move || category.get())
                         pending
                         on_select
                     />
                     <section
-                        class="wishlist-issue-sidebar-section wishlist-song-information-panel"
+                        class="detail-sidebar-section song-information-panel"
                         data-testid="wishlist-song-information-panel"
                     >
                         <header>
                             <h2>{move || tr!("wishlist-song-information")}</h2>
                         </header>
                         <div
-                            class="wishlist-song-information-add"
+                            class="song-information-add"
                             data-testid="wishlist-song-information-editor"
                         >
                             <SongDetailFields
@@ -251,6 +255,7 @@ pub(super) fn ExistingSongDetail(
 ) -> impl IntoView {
     let id = item.id;
     let in_program = item.program_position.is_some();
+    let plan_only = item.plan_only;
     let item = RwSignal::new(item);
     let label_ids = RwSignal::new(
         item.get_untracked()
@@ -261,7 +266,7 @@ pub(super) fn ExistingSongDetail(
     );
     let can_edit = member.role == MemberRole::Admin
         || item.get_untracked().proposed_by_id == Some(member.id)
-        || item.get_untracked().plan_only;
+        || plan_only;
     let editing = RwSignal::new(false);
     let edit_pending = RwSignal::new(false);
     let confirm_delete = RwSignal::new(false);
@@ -273,14 +278,21 @@ pub(super) fn ExistingSongDetail(
             }
         });
     });
-    let (back_href, back_label) = detail_return();
+    let (back_href, back_from) = detail_return();
     let query = detail_query();
     let on_deleted = Callback::new({
         let navigate = navigate.clone();
         move |_: ()| navigate(back_href, Default::default())
     });
-    let discussion_initial = member_initial(&member.name);
+    let discussion_member = member.clone();
     let reviews_member = member.clone();
+    let files_member_id = member.id;
+    let files_admin = member.role == MemberRole::Admin;
+    let status = Signal::derive(move || item.get().status);
+    let on_status = Callback::new(move |status| {
+        item.update(|item| item.status = status);
+        on_updated.run(item.get_untracked());
+    });
     let delete_pending = RwSignal::new(false);
     let delete_error = RwSignal::new(Option::<String>::None);
     let delete_song = Callback::new(move |_| {
@@ -304,31 +316,59 @@ pub(super) fn ExistingSongDetail(
     };
 
     view! {
-        <div data-testid="wishlist-song-detail-page">
-        <a class="wishlist-detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
-        <header class="wishlist-issue-heading">
-            <div class="wishlist-issue-state-line">
-                <span class="wishlist-issue-state" data-testid="wishlist-issue-open">
-                    <span aria-hidden="true"></span>
-                    {move || tr!("wishlist-issue-open")}
-                </span>
-                <span>{move || tr!("wishlist-proposed-by", {"name" => item.get().proposed_by})}</span>
-            </div>
-            <SongTitleEditor
-                item
-                can_edit
-                editing
-                pending=edit_pending
-                on_updated
-            />
-        </header>
-        <div class="wishlist-issue-layout" data-testid="wishlist-song-detail">
-            <div class="wishlist-issue-main">
-                <DiscussionPanel initial=discussion_initial.clone()/>
+        <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{move || detail_back_label(back_from)}</a>
+        <IssueHeading
+            status
+            in_program
+            plan_only=plan_only
+            on_plan=Signal::derive(move || item.get().on_plan || item.get().plan_only)
+            can_change=can_edit && item.get_untracked().medley_id.is_none() && !in_program
+            item_id=Some(id)
+            medley_id=None
+            on_status=Some(on_status)
+            byline=Signal::derive(move || {
+                Some(tr!("wishlist-proposed-by", {"name" => item.get().proposed_by}).to_string())
+            })
+            editing
+        >
+            <SongTitleEditor item can_edit editing pending=edit_pending on_updated/>
+        </IssueHeading>
+        <div class="detail-layout" data-testid="wishlist-song-detail">
+            <div class="detail-main">
+                <DescriptionPanel
+                    description=Signal::derive(move || item.get().description)
+                    can_edit=can_edit && !in_program
+                    item_id=Some(id)
+                    medley_id=None
+                    status
+                    in_program
+                    plan_only=plan_only
+                    on_status
+                    on_saved=Callback::new(move |description| {
+                        item.update(|item| item.description = description);
+                        on_updated.run(item.get_untracked());
+                    })
+                />
+                <DiscussionPanel
+                    item_id=Some(id)
+                    medley_id=None
+                    member=discussion_member.clone()
+                    items
+                    status
+                    in_program
+                    plan_only=plan_only
+                    can_change=Signal::derive(move || {
+                        can_edit && item.get().medley_id.is_none() && !item.get().plan_only
+                    })
+                    on_status
+                />
                 <Show when=move || {
-                    item.get().medley_id.is_none() && !in_program && !item.get().plan_only
+                    item.get().medley_id.is_none()
+                        && !in_program
+                        && !item.get().plan_only
+                        && item.get().status != WishlistStatus::Rejected
                 }>
-                    <section class="wishlist-create-medley-from-song">
+                    <section class="create-medley-from-song">
                         <a
                             class="btn btn-ghost btn-sm"
                             href=create_medley_href.clone()
@@ -339,7 +379,7 @@ pub(super) fn ExistingSongDetail(
                     </section>
                 </Show>
             </div>
-            <aside class="wishlist-issue-sidebar">
+            <aside class="detail-sidebar">
                 <Show when=move || !in_program>
                     <SongCategoryField item pending=edit_pending on_updated/>
                 </Show>
@@ -350,7 +390,7 @@ pub(super) fn ExistingSongDetail(
                     on_updated
                 />
                 <Show when=move || !in_program>
-                    <section class="wishlist-issue-sidebar-section" data-testid="wishlist-reviews-panel">
+                    <section class="detail-sidebar-section" data-testid="wishlist-reviews-panel">
                         <header>
                             <h2>{move || tr!("wishlist-reviews-title")}</h2>
                         </header>
@@ -358,7 +398,16 @@ pub(super) fn ExistingSongDetail(
                     </section>
                 </Show>
                 <SongLabelsField item selected_ids=label_ids pending=edit_pending on_updated/>
-                <PdfPanel />
+                <FilesPanel
+                    item_id=Some(id)
+                    medley_id=None
+                    member_id=files_member_id
+                    is_admin=files_admin
+                    status
+                    in_program
+                    plan_only=plan_only
+                    on_status
+                />
                 <Show when=move || {
                     item.get().medley_id.is_none() && !in_program && !item.get().plan_only
                 }>
@@ -369,9 +418,9 @@ pub(super) fn ExistingSongDetail(
                     />
                 </Show>
                 <Show when=move || can_edit>
-                    <section class="wishlist-issue-sidebar-section wishlist-delete-panel">
+                    <section class="detail-sidebar-section delete-panel">
                         <button
-                            class="btn btn-ghost btn-danger btn-sm wishlist-delete-button"
+                            class="btn btn-ghost btn-danger btn-sm delete-button"
                             type="button"
                             data-testid="wishlist-delete"
                             on:click=move |_| confirm_delete.set(true)
@@ -421,6 +470,5 @@ pub(super) fn ExistingSongDetail(
                 .into_any()
             }
         }}
-        </div>
     }
 }

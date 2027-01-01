@@ -557,7 +557,7 @@ fn GigCostFields(
                                 </select>
                             </label>
                         </FinanceField>
-                        <button class="wishlist-icon-button is-danger finance-cost-remove" type="button"
+                        <button class="icon-button is-danger finance-cost-remove" type="button"
                             data-testid="finance-cost-remove"
                             aria-label=move || tr!("finance-remove-cost")
                             title=move || tr!("finance-remove-cost")

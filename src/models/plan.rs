@@ -351,6 +351,11 @@ pub async fn dispose_plan_item(
                 delete_plan_entry_on(&mut transaction, entry_id).await?;
             }
             transaction.commit().await?;
+            crate::models::discussion::remove_target_files_if_gone(
+                pool,
+                ProgramEntryRef::Song(song_id),
+            )
+            .await;
             return Ok(());
         }
 
@@ -376,11 +381,14 @@ pub async fn dispose_plan_item(
 
 /// Marks a plan entry as done. Wishlist songs and medleys move into the program.
 #[cfg(feature = "ssr")]
-pub async fn finish_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError> {
+pub async fn finish_entry(
+    pool: &PgPool,
+    entry_id: Uuid,
+) -> Result<Option<ProgramEntryRef>, PlanError> {
     crate::models::retry_write(|| async {
         let mut transaction = crate::models::begin_serializable(pool).await?;
         let Some(entry) = load_entry(&mut transaction, entry_id).await? else {
-            return Ok(());
+            return Ok(None);
         };
         if song_is_plan_only(&mut transaction, entry.kind).await? {
             return Err(PlanError::PlanOnlySong);
@@ -402,7 +410,7 @@ pub async fn finish_entry(pool: &PgPool, entry_id: Uuid) -> Result<(), PlanError
         }
         delete_plan_entry_on(&mut transaction, entry.id).await?;
         transaction.commit().await?;
-        Ok(())
+        Ok(Some(entry.kind))
     })
     .await
 }

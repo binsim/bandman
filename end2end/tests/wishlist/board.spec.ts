@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { gotoHydrated, reloadHydrated } from "../helpers";
-import { testRunId } from "../wishlist-fixtures";
+import { deleteSong, testRunId } from "../wishlist-fixtures";
 import {
   chooseFeedback,
   feedbackMemberName,
@@ -63,10 +63,13 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(tools.fields.tempoInput).not.toHaveValue("", {
       timeout: 25000,
     });
-    await expect(tools.fields.musicalKeyInput).not.toHaveValue("", {
+    await expect(tools.fields.musicalKeyInput).toHaveValue("E", {
       timeout: 25000,
     });
-    await expect(tools.fields.musicalKeyInput).toHaveValue("E minor");
+    await expect(page.getByTestId("wishlist-key-minor")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   test("Add song suggests titles and artists", async ({ page }) => {
@@ -123,8 +126,8 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     const songline = getSongRow(page, title);
     await expect(songline).toBeVisible();
     await expectInCategory(page, songline, "", "Uncategorized");
-    await expect(songline.locator(".wishlist-category-badge")).toHaveCount(0);
-    await expect(songline.locator(".wishlist-label-badge")).toHaveCount(0);
+    await expect(songline.locator(".category-badge")).toHaveCount(0);
+    await expect(songline.locator(".label-badge")).toHaveCount(0);
 
     await openSongDetails(page, songline);
     await page.getByTestId("wishlist-delete").click();
@@ -148,17 +151,13 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await tools.fields.addSongButton.click();
     await expect(page).toHaveURL(/\/song\/[0-9a-f-]+$/);
     await expect(
-      page
-        .getByTestId("wishlist-song-labels-panel")
-        .locator(".wishlist-label-badge"),
+      page.getByTestId("wishlist-song-labels-panel").locator(".label-badge"),
     ).toHaveText(labelNames);
     await page.getByTestId("wishlist-detail-back").click();
 
     const songline = getSongRow(page, title);
-    await expect(songline.locator(".wishlist-category-badge")).toHaveCount(0);
-    await expect(songline.locator(".wishlist-label-badge")).toHaveText(
-      labelNames,
-    );
+    await expect(songline.locator(".category-badge")).toHaveCount(0);
+    await expect(songline.locator(".label-badge")).toHaveText(labelNames);
     await moveItemToCategory(page, songline, categoryId, categoryName);
     await expectInCategory(page, songline, categoryId, categoryName);
 
@@ -221,7 +220,7 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
       artist: "Gossip",
       link: "https://www.youtube.com/watch?v=tjc36rR4Mq0",
       tempo: "120",
-      musical_key: "C major",
+      musical_key: "C",
     });
     await gotoHydrated(page, "/wishlist");
     const line = getSongRow(page, title);
@@ -237,9 +236,7 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     ).toBe(true);
     await expect(line.getByText("Gossip")).toBeVisible();
     await expect(line.getByText("⁨120⁩ BPM")).toHaveCount(0);
-    await expect(
-      line.locator("span").filter({ hasText: "C major" }),
-    ).toHaveCount(0);
+    await expect(line.getByText("C", { exact: true })).toHaveCount(0);
     await expect(line.getByRole("link", { name: "Heavy Cross" })).toHaveCount(
       0,
     );
@@ -247,6 +244,9 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(line.getByTestId("wishlist-open-details")).toHaveAttribute(
       "href",
       /\/song\//,
+    );
+    await expect(line.getByTestId("wishlist-card-status")).toHaveText(
+      /Open|Offen/,
     );
     await expect(line.getByTestId("wishliste-feedback-edit")).toHaveCount(0);
   });
@@ -310,5 +310,28 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(
       getSongRow(page, heavyCrossTitle).getByTestId("wishlist-own-feedback"),
     ).toBeVisible();
+  });
+
+  test("rejected songs appear only in the rejected filter", async ({
+    page,
+  }) => {
+    const title = `Rejected song ${role} ${testRunId}`;
+    const song = await tools.createSong(page.request, { title });
+    const rejected = await page.request.post("/api/wishlist_set_status", {
+      form: { item_id: song.id, status: "rejected" },
+    });
+    expect(rejected.ok(), await rejected.text()).toBeTruthy();
+
+    await gotoHydrated(page, "/wishlist");
+    await expect(getSongRow(page, title)).toHaveCount(0);
+    await page.getByTestId("filter-rejected").click();
+    await expect(getSongRow(page, title)).toBeVisible();
+    await expect(
+      getSongRow(page, title).getByTestId("wishlist-card-status"),
+    ).toHaveAttribute("title", /Rejected|Abgelehnt/);
+    await page.getByTestId("filter-all-songs").click();
+    await expect(getSongRow(page, title)).toHaveCount(0);
+
+    await deleteSong(page.request, song.id);
   });
 });

@@ -14,14 +14,6 @@ use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
 
-pub(super) fn member_initial(name: &str) -> String {
-    name.chars()
-        .next()
-        .unwrap_or('B')
-        .to_uppercase()
-        .to_string()
-}
-
 pub(super) fn apply_saved_song(item: RwSignal<WishlistItem>, mut updated: WishlistItem) {
     let existing = item.get_untracked();
     updated.medley_id = existing.medley_id;
@@ -30,41 +22,17 @@ pub(super) fn apply_saved_song(item: RwSignal<WishlistItem>, mut updated: Wishli
     updated.medley_created_by_id = existing.medley_created_by_id;
     updated.medley_created_by = existing.medley_created_by;
     updated.medley_name = existing.medley_name;
+    updated.medley_description = existing.medley_description;
+    updated.description = existing.description;
     updated.medley_category = existing.medley_category;
     updated.medley_labels = existing.medley_labels;
     updated.feedback = existing.feedback;
+    updated.plan_only = existing.plan_only;
+    updated.on_plan = existing.on_plan;
+    if existing.medley_id.is_some() {
+        updated.status = existing.status;
+    }
     item.set(updated);
-}
-
-#[component]
-pub(super) fn DiscussionPanel(initial: String) -> impl IntoView {
-    view! {
-        <div class="wishlist-issue-timeline-row">
-            <span class="wishlist-issue-avatar wishlist-issue-timeline-avatar" aria-hidden="true">
-                {initial}
-            </span>
-            <section class="wishlist-issue-comment wishlist-discussion-panel" data-testid="wishlist-discussion-panel">
-                <header class="wishlist-issue-comment-header">
-                    <strong>{move || tr!("wishlist-discussion-title")}</strong>
-                </header>
-                <div class="wishlist-issue-comment-body">
-                    <p class="muted">{move || tr!("wishlist-discussion-unavailable")}</p>
-                </div>
-            </section>
-        </div>
-    }
-}
-
-#[component]
-pub(super) fn PdfPanel() -> impl IntoView {
-    view! {
-        <section class="wishlist-issue-sidebar-section wishlist-pdf-panel" data-testid="wishlist-pdf-panel">
-            <header>
-                <h2>{move || tr!("wishlist-pdf-title")}</h2>
-            </header>
-            <p class="muted">{move || tr!("wishlist-pdf-unavailable")}</p>
-        </section>
-    }
 }
 
 /// Button with confirmation that moves a song or a whole medley into the program.
@@ -100,9 +68,9 @@ pub(super) fn MoveToProgramButton(
         });
     });
     view! {
-        <section class="wishlist-issue-sidebar-section wishlist-program-panel">
+        <section class="detail-sidebar-section program-panel">
             <button
-                class="btn btn-primary btn-sm wishlist-program-button"
+                class="btn btn-primary btn-sm program-button"
                 type="button"
                 data-testid="wishlist-move-to-program"
                 disabled=move || pending.get()
@@ -162,14 +130,14 @@ pub(super) fn LabelsPanel(
 
     view! {
         <section
-            class="wishlist-issue-sidebar-section wishlist-song-labels-panel"
+            class="detail-sidebar-section song-labels-panel"
             data-testid="wishlist-song-labels-panel"
             aria-busy=move || pending.get().to_string()
         >
             <header>
                 <h2>{move || tr!("wishlist-labels")}</h2>
                 <button
-                    class="wishlist-icon-button label-picker-trigger"
+                    class="icon-button label-picker-trigger"
                     type="button"
                     aria-haspopup="dialog"
                     aria-expanded=move || open.get().to_string()
@@ -351,7 +319,7 @@ pub(super) fn CategoryPanel(
     });
 
     view! {
-        <section class="wishlist-issue-sidebar-section wishlist-song-category-panel" data-testid="wishlist-song-category-panel">
+        <section class="detail-sidebar-section song-category-panel" data-testid="wishlist-song-category-panel">
             <header>
                 <h2>{move || tr!("wishlist-song-category")}</h2>
             </header>

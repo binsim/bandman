@@ -174,7 +174,7 @@ export async function createWishlistFixtures(
           artist: "Gossip",
           link: "https://www.youtube.com/watch?v=tjc36rR4Mq0",
           tempo: "120",
-          musical_key: "C major",
+          musical_key: "C",
         },
         role,
       );

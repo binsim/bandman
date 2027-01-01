@@ -68,6 +68,24 @@ pub fn MoveIcon() -> impl IntoView {
 }
 
 #[component]
+pub fn CommentsIcon() -> impl IntoView {
+    view! {
+        <StrokeIcon>
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+        </StrokeIcon>
+    }
+}
+
+#[component]
+pub fn CheckIcon() -> impl IntoView {
+    view! {
+        <StrokeIcon>
+            <path d="M20 6 9 17l-5-5"/>
+        </StrokeIcon>
+    }
+}
+
+#[component]
 pub fn PlusIcon() -> impl IntoView {
     view! {
         <StrokeIcon>
@@ -129,7 +147,7 @@ pub fn EditIconButton(
 ) -> impl IntoView {
     view! {
         <button
-            class="wishlist-icon-button"
+            class="icon-button"
             type="button"
             aria-label=move || label.get()
             title=move || label.get()
@@ -138,6 +156,28 @@ pub fn EditIconButton(
             on:click=move |_| on_click.run(())
         >
             <EditIcon />
+        </button>
+    }
+}
+
+#[component]
+pub fn DeleteIconButton(
+    label: Signal<String>,
+    test_id: &'static str,
+    on_click: Callback<()>,
+    #[prop(optional)] disabled: Signal<bool>,
+) -> impl IntoView {
+    view! {
+        <button
+            class="icon-button is-danger"
+            type="button"
+            aria-label=move || label.get()
+            title=move || label.get()
+            data-testid=test_id
+            disabled=move || disabled.get()
+            on:click=move |_| on_click.run(())
+        >
+            <TrashIcon />
         </button>
     }
 }

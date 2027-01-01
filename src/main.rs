@@ -1,6 +1,15 @@
 #[cfg(feature = "ssr")]
-#[tokio::main]
-async fn main() {
+fn main() {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(8 * 1024 * 1024)
+        .build()
+        .expect("Could not start the async runtime")
+        .block_on(run());
+}
+
+#[cfg(feature = "ssr")]
+async fn run() {
     use axum::Router;
     use bandman::app::{App, shell};
     use bandman::db::connect_and_migrate;
@@ -40,6 +49,7 @@ async fn main() {
 
     let app = Router::new()
         .merge(bandman::finance_receipt::routes())
+        .merge(bandman::discussion_files::routes())
         .leptos_routes(&state, routes, {
             let leptos_options = leptos_options.clone();
             move || shell(leptos_options.clone())

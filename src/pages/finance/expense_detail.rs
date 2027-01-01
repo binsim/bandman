@@ -163,8 +163,8 @@ fn ExpenseDetailView(detail: ExpenseDetailSeed, private: bool) -> impl IntoView 
                     confirming.set(true);
                 })
             />
-            <div class="wishlist-issue-layout finance-expense-layout">
-                <div class="wishlist-issue-main finance-expense-main">
+            <div class="detail-layout finance-expense-layout">
+                <div class="detail-main finance-expense-main">
                     <section class="card finance-statement" data-testid=summary_test_id>
                         <table class="finance-statement-table">
                             <tbody>
@@ -199,7 +199,7 @@ fn ExpenseDetailView(detail: ExpenseDetailSeed, private: bool) -> impl IntoView 
                         </table>
                     </section>
                 </div>
-                <aside class="wishlist-issue-sidebar finance-expense-sidebar">
+                <aside class="detail-sidebar finance-expense-sidebar">
                     <super::receipt::ExpenseReceiptPanel
                         expense_id=Some(expense_id)
                         initial_name=detail.receipt_name.clone()

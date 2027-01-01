@@ -1,8 +1,10 @@
+pub mod discussion;
 pub mod finance_expense;
 pub mod finance_gig;
 pub mod finance_private;
 pub(crate) mod finance_split;
 pub mod member;
+pub mod page_files;
 pub mod plan;
 pub mod program;
 pub mod song_metadata;
@@ -64,6 +66,10 @@ pub(crate) mod credentials;
 
 #[cfg(feature = "ssr")]
 pub use credentials::{BootstrapError, BootstrapStatus};
+pub use discussion::{
+    DiscussionAttachment, DiscussionComment, DiscussionEvent, DiscussionThread, LabelChange,
+    MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_COMMENT, parse_label_changes,
+};
 #[cfg(feature = "ssr")]
 pub use finance_expense::FinanceExpense;
 pub use finance_expense::{
@@ -82,6 +88,7 @@ pub use finance_private::{
     PrivateExpenseDetail, PrivateExpenseDraft, PrivateExpenseRow, PrivateOverview,
 };
 pub use member::{Member, MemberRole, short_text_ok};
+pub use page_files::PageFile;
 pub use plan::{PlanData, PlanEntry, PlanSection};
 pub use program::{ProgramData, ProgramEntryRef, ProgramRound, ProgramRoundLayout};
 pub use song_metadata::{
@@ -89,6 +96,7 @@ pub use song_metadata::{
     SongMetadataSelection,
 };
 pub use wishlist::{
-    WishlistCategory, WishlistData, WishlistFeedback, WishlistItem, WishlistSongDetails,
-    wishlist_musical_keys,
+    DescriptionRevision, MedleyTransition, WishlistCategory, WishlistData, WishlistFeedback,
+    WishlistItem, WishlistSongDetails, WishlistStatus, wishlist_musical_keys,
+    wishlist_musical_notes,
 };

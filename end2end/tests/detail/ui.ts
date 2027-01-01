@@ -32,6 +32,17 @@ export async function toggleDetailLabel(
   await page.keyboard.press("Escape");
 }
 
+export async function showEarlierDiscussion(page: Page): Promise<void> {
+  const hidden = page
+    .getByTestId("wishlist-discussion-panel")
+    .getByTestId("wishlist-discussion-earlier")
+    .and(page.locator('[aria-expanded="false"]'));
+  for (let remaining = await hidden.count(); remaining > 0; remaining -= 1) {
+    await hidden.first().click();
+    await expect(hidden).toHaveCount(remaining - 1);
+  }
+}
+
 export async function openSongDetails(
   page: Page,
   item: Locator,

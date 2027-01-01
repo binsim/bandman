@@ -61,7 +61,7 @@ pub(super) fn WishlistMedley(id: uuid::Uuid, items: RwSignal<Vec<WishlistItem>>)
             data-testid="wishlist-medley"
             data-medley-name=move || medley_name
         >
-            <MedleyCardInner songs=songs.into() href=format!("/medley/{id}")/>
+            <MedleyCardInner songs=songs.into() href=format!("/medley/{id}") show_status=true/>
         </section>
     }
     .into_any()
