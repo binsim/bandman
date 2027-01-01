@@ -621,6 +621,75 @@ button.detail-state {
   gap: var(--space-3);
 }
 
+.discussion-hidden-row {
+  align-items: center;
+}
+
+.discussion-expanded-gap {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+
+  &::before {
+    position: absolute;
+    top: 0.75rem;
+    bottom: 0.75rem;
+    left: 0.72rem;
+    z-index: 0;
+    width: 0.55rem;
+    background: var(--color-border);
+    content: "";
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16'%3E%3Cpolyline fill='none' stroke='black' stroke-width='1.6' points='6,0 2,2.5 6,5 2,8 6,10.5 2,13.5 6,16'/%3E%3C/svg%3E")
+      center / 0.55rem 1rem repeat-y;
+  }
+
+  .discussion-hidden-mark {
+    visibility: hidden;
+  }
+}
+
+.discussion-hidden-mark {
+  position: relative;
+  z-index: 1;
+  justify-self: center;
+  width: 0.55rem;
+  height: 1rem;
+  background: var(--color-border);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16'%3E%3Cpolyline fill='none' stroke='black' stroke-width='1.6' points='6,0 2,2.5 6,5 2,8 6,10.5 2,13.5 6,16'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.discussion-hidden-toggle {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+  min-height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.discussion-hidden-row:hover,
+.discussion-hidden-row:focus-within {
+  .discussion-hidden-toggle {
+    color: var(--color-text);
+  }
+}
+
+.discussion-hidden-tear {
+  height: 0.5rem;
+  background: var(--color-border);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 8'%3E%3Cpolyline fill='none' stroke='black' stroke-width='1.6' points='0,6.5 4,1.5 8,6.5 12,1.5 16,6.5'/%3E%3C/svg%3E")
+    left center / 0.75rem 0.5rem repeat-x;
+}
+
 .discussion-open-threads-jump {
   display: inline-flex;
   align-items: center;
@@ -715,6 +784,10 @@ button.detail-state {
   }
 
   &:not(:has(.discussion-timeline > *)) .detail-timeline-row::before {
+    display: none;
+  }
+
+  .discussion-expanded-gap .detail-timeline-row::before {
     display: none;
   }
 }
@@ -1555,7 +1628,8 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   .song-labels-panel { order: 2; }
   .song-information-panel { order: 3; }
   .detail-sidebar-section[data-testid="wishlist-reviews-panel"] { order: 4; }
-  .detail-main .detail-timeline-row {
+  .detail-main .detail-timeline-row,
+  .detail-main .discussion-expanded-gap {
     order: 5;
     margin-top: var(--space-3);
   }
@@ -1580,7 +1654,8 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   .medley-songs-panel .detail-comment-body {
     padding-inline: 0.7rem;
   }
-  .medley-detail .detail-timeline-row { order: 4; }
+  .medley-detail .detail-timeline-row,
+  .medley-detail .discussion-expanded-gap { order: 4; }
   .medley-detail .files-panel { order: 5; }
   .medley-detail .discussion { order: 6; }
   .medley-detail .program-panel { order: 7; }
@@ -1632,7 +1707,9 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   }
 
   .detail-layout:not(:has([data-testid="wishlist-reviews-panel"]))
-    .detail-timeline-row {
+    .detail-timeline-row,
+  .detail-layout:not(:has([data-testid="wishlist-reviews-panel"]))
+    .discussion-expanded-gap {
     padding-top: var(--space-3);
     border-top: 1px solid var(--color-border);
   }

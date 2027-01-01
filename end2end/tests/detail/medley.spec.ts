@@ -12,7 +12,11 @@ import {
   getSongRow,
   visibleColumnDropPoint,
 } from "../wishlist/ui";
-import { openSongDetails, toggleDetailLabel } from "./ui";
+import {
+  openSongDetails,
+  showEarlierDiscussion,
+  toggleDetailLabel,
+} from "./ui";
 
 testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
   const { role } = tools;
@@ -255,6 +259,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
       page.getByTestId("wishlist-medley-transition").first(),
     ).toContainText("Keep this pair");
     await expect(page.getByTestId("wishlist-description-edited")).toBeVisible();
+    await showEarlierDiscussion(page);
     await expect(
       page.getByTestId("wishlist-discussion-panel"),
     ).not.toContainText(/changed the songs|Songs im Medley/);
@@ -486,6 +491,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(
       medleyLine.locator(`[data-song-name="${medleySongs[2].title}"]`),
     ).toHaveCount(0);
+    await showEarlierDiscussion(page);
     await expect(page.getByTestId("wishlist-discussion-panel")).toContainText(
       /changed the songs|Songs im Medley/,
     );

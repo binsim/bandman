@@ -20,6 +20,7 @@ import {
   chooseFeedback,
   feedbackMemberName,
   openSongDetails,
+  showEarlierDiscussion,
   toggleDetailLabel,
 } from "./ui";
 
@@ -413,6 +414,7 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await expect(page.getByTestId("wishlist-detail-category")).toHaveText(
       categoryName,
     );
+    await showEarlierDiscussion(page);
     const categoryEvent = page
       .getByTestId("wishlist-discussion-panel")
       .getByTestId("wishlist-discussion-event");
@@ -444,6 +446,7 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     ).toHaveAttribute("aria-busy", "false");
     await page.keyboard.press("Escape");
 
+    await showEarlierDiscussion(page);
     const labelEvent = page
       .getByTestId("wishlist-discussion-panel")
       .getByTestId("wishlist-discussion-event");
@@ -849,6 +852,45 @@ test.describe("discussion", () => {
     await deleteSong(page.request, song.id);
   });
 
+  test("older discussion entries stay hidden until requested", async ({
+    page,
+  }) => {
+    const title = `History earlier ${testRunId}`;
+    const song = await createSong(page.request, { title });
+    await gotoHydrated(page, `/song/${song.id}`);
+    const panel = page.getByTestId("wishlist-discussion-panel");
+    const composer = panel.locator("form.discussion-form").last();
+
+    for (let index = 1; index <= 8; index += 1) {
+      await composer
+        .getByTestId("wishlist-discussion-input")
+        .fill(`Kommentar ${index}`);
+      await composer.getByTestId("wishlist-discussion-submit").click();
+      await expect(panel).toContainText(`Kommentar ${index}`);
+    }
+
+    await expect(
+      panel.getByTestId("wishlist-discussion-earlier"),
+    ).toBeVisible();
+    await expect(panel).toContainText("Kommentar 1");
+    await expect(panel).not.toContainText("Kommentar 3");
+    await expect(panel).toContainText("Kommentar 8");
+    await showEarlierDiscussion(page);
+    await expect(panel).toContainText("Kommentar 3");
+    const hideToggles = panel.locator(
+      "[data-testid='wishlist-discussion-earlier'][aria-expanded='true']",
+    );
+    await expect(hideToggles).toHaveCount(2);
+    await hideToggles.last().click();
+    await expect(panel).not.toContainText("Kommentar 3");
+    await expect(panel).toContainText("Kommentar 8");
+    await showEarlierDiscussion(page);
+    await hideToggles.first().click();
+    await expect(panel).not.toContainText("Kommentar 3");
+
+    await deleteSong(page.request, song.id);
+  });
+
   test("label changes keep the scroll position stable", async ({ page }) => {
     const title = `History label scroll ${testRunId}`;
     const song = await createSong(page.request, { title });
@@ -863,6 +905,7 @@ test.describe("discussion", () => {
       await expect(panel).toContainText(`Kommentar ${index}`);
     }
 
+    await showEarlierDiscussion(page);
     await toggleFirstLabel(page);
     await expect(panel.getByTestId("wishlist-discussion-event")).toHaveCount(2);
 
@@ -932,6 +975,7 @@ test.describe("discussion", () => {
       .first()
       .click();
     await page.keyboard.press("Escape");
+    await showEarlierDiscussion(page);
     await expect(panel.getByTestId("wishlist-discussion-event")).toContainText(
       /added|hinzugefügt/,
     );
