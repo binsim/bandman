@@ -469,17 +469,26 @@ pub(crate) async fn wishlist_rename_medley(
 ) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
+    let previous: String = sqlx::query_scalar("SELECT name FROM wishlist_medleys WHERE id = $1")
+        .bind(medley_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(server_error)?
+        .ok_or_else(|| ServerFnError::new("Medley not found"))?;
     WishlistItem::update_medley_name(&pool, medley_id, &name)
         .await
         .map_err(server_error)?;
-    note_event(
-        &pool,
-        &member,
-        ProgramEntryRef::Medley(medley_id),
-        "title",
-        name.trim(),
-    )
-    .await;
+    let name = name.trim();
+    if previous != name {
+        note_event(
+            &pool,
+            &member,
+            ProgramEntryRef::Medley(medley_id),
+            "title",
+            &format!("{previous}\n{name}"),
+        )
+        .await;
+    }
     Ok(())
 }
 
@@ -658,13 +667,17 @@ fn song_info_change_details(
     let mut details = Vec::new();
     if previous_link != updated.link.as_deref() {
         details.push(format!(
-            "link\n{}",
+            "link\n{}\n{}",
+            previous_link.unwrap_or_default(),
             updated.link.as_deref().unwrap_or_default()
         ));
     }
     if previous_tempo != updated.tempo {
         details.push(format!(
-            "tempo\n{}",
+            "tempo\n{}\n{}",
+            previous_tempo
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
             updated
                 .tempo
                 .map(|value| value.to_string())
@@ -673,7 +686,8 @@ fn song_info_change_details(
     }
     if previous_key != updated.musical_key.as_deref() {
         details.push(format!(
-            "key\n{}",
+            "key\n{}\n{}",
+            previous_key.unwrap_or_default(),
             updated.musical_key.as_deref().unwrap_or_default()
         ));
     }
@@ -688,6 +702,12 @@ pub(crate) async fn wishlist_update_song_title(
 ) -> Result<WishlistItem, ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
+    let previous: String = sqlx::query_scalar("SELECT title FROM wishlist_items WHERE id = $1")
+        .bind(item_id)
+        .fetch_optional(&pool)
+        .await
+        .map_err(server_error)?
+        .ok_or_else(|| ServerFnError::new("Song not found"))?;
     let updated = WishlistItem::update_song_title(
         &pool,
         item_id,
@@ -698,14 +718,16 @@ pub(crate) async fn wishlist_update_song_title(
     )
     .await
     .map_err(server_error)?;
-    note_event(
-        &pool,
-        &member,
-        ProgramEntryRef::Song(item_id),
-        "title",
-        updated.title.as_str(),
-    )
-    .await;
+    if previous != updated.title {
+        note_event(
+            &pool,
+            &member,
+            ProgramEntryRef::Song(item_id),
+            "title",
+            &format!("{previous}\n{}", updated.title),
+        )
+        .await;
+    }
     Ok(updated)
 }
 

@@ -782,21 +782,69 @@ test.describe("discussion", () => {
     await page.getByTestId("add-song-name").fill(renamed);
     await page.getByTestId("add-song-name").press("Enter");
     await expect(panel.getByTestId("wishlist-discussion-event")).toContainText(
+      title,
+    );
+    await expect(panel.getByTestId("wishlist-discussion-event")).toContainText(
       renamed,
+    );
+    await expect(panel.getByTestId("wishlist-discussion-event")).toContainText(
+      /changed the title from|hat den Titel von/,
     );
     await expect(
       panel.getByTestId("wishlist-discussion-event").locator("time"),
     ).toHaveAttribute("title", /\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}/);
+
+    await page.getByTestId("wishlist-issue-status").click();
+    await page.getByTestId("wishlist-issue-status-in-progress").click();
+    await expect(panel).toContainText(
+      /changed the status from|hat den Status von/,
+    );
+    await expect(
+      panel.getByTestId("wishlist-discussion-event").locator(".detail-state"),
+    ).toHaveText([/Open|Offen/, /In progress|In Bearbeitung/]);
 
     const songInformation = page.getByTestId("wishlist-song-information-panel");
     await songInformation.getByTestId("wishlist-song-information-add").click();
     await songInformation.getByTestId("wishlist-tempo").fill("120");
     await songInformation.getByTestId("wishlist-tempo").press("Enter");
     await expect(panel).toContainText(/120.*BPM/);
-    await expect(panel).toContainText(/changed the tempo|hat das Tempo/);
+    await expect(panel).toContainText(/set the tempo to|hat das Tempo auf/);
     await expect(panel.locator(".badge.music-detail")).toContainText(
       /120.*BPM/,
     );
+
+    await songInformation
+      .getByTestId("wishlist-song-tempo")
+      .locator("xpath=ancestor::*[contains(@class,'editable-field-view')]")
+      .click();
+    await songInformation.getByTestId("wishlist-tempo").fill("128");
+    await songInformation.getByTestId("wishlist-tempo").press("Enter");
+    await expect(panel).toContainText(
+      /changed the tempo from|hat das Tempo von/,
+    );
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /changed the tempo from|hat das Tempo von/ })
+        .locator(".badge.music-detail"),
+    ).toHaveText([/120.*BPM/, /128.*BPM/]);
+
+    await songInformation.getByTestId("wishlist-song-information-add").click();
+    await songInformation.getByTestId("wishlist-key").selectOption("C major");
+    await songInformation.getByTestId("wishlist-key").press("Enter");
+    await expect(panel).toContainText(/set the key to|hat die Tonart auf/);
+    await expect(panel).toContainText("C major");
+
+    await songInformation
+      .getByTestId("wishlist-song-key")
+      .locator("xpath=ancestor::*[contains(@class,'editable-field-view')]")
+      .click();
+    await songInformation.getByTestId("wishlist-key").selectOption("G major");
+    await songInformation.getByTestId("wishlist-key").press("Enter");
+    await expect(panel).toContainText(
+      /changed the key from|hat die Tonart von/,
+    );
+    await expect(panel).toContainText("G major");
 
     await deleteSong(page.request, song.id);
   });

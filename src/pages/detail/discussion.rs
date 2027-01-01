@@ -911,6 +911,7 @@ fn EventRow(event: DiscussionEvent) -> impl IntoView {
                     "song_info" => song_info_event_view(&event.detail),
                     "category" => category_event_view(&event.detail),
                     "labels" => label_event_view(&event.detail),
+                    "title" => title_event_view(&event.detail),
                     _ => event_text(&event).into_any(),
                 }}
                 <TimelineTime created_at=event.created_at/>
@@ -1024,17 +1025,52 @@ fn short_date(created_at: DateTime<Utc>, now: DateTime<Utc>) -> String {
 }
 
 fn status_event_view(detail: &str) -> AnyView {
-    let status = detail
-        .lines()
-        .last()
-        .unwrap_or(detail)
-        .parse::<WishlistStatus>()
-        .unwrap_or(WishlistStatus::Open);
+    let (from, to) = match detail.split_once('\n') {
+        Some((from, to)) => (
+            Some(
+                from.parse::<WishlistStatus>()
+                    .unwrap_or(WishlistStatus::Open),
+            ),
+            to.lines()
+                .last()
+                .unwrap_or(to)
+                .parse::<WishlistStatus>()
+                .unwrap_or(WishlistStatus::Open),
+        ),
+        None => (
+            None,
+            detail
+                .parse::<WishlistStatus>()
+                .unwrap_or(WishlistStatus::Open),
+        ),
+    };
     view! {
-        {tr!("wishlist-event-status")}
-        <StatusBadge status/>
+        {if from.is_some() {
+            tr!("wishlist-event-status-from")
+        } else {
+            tr!("wishlist-event-status")
+        }}
+        {from.map(|status| view! { <StatusBadge status/> })}
+        {from.is_some().then(|| tr!("wishlist-event-status-to"))}
+        <StatusBadge status=to/>
+        {label_event_end(
+            tr!("wishlist-event-status-changed").to_string(),
+            from.is_some(),
+        )}
     }
     .into_any()
+}
+
+fn title_event_view(detail: &str) -> AnyView {
+    match detail.split_once('\n') {
+        Some((from, to)) => view! {
+            {tr!("wishlist-event-title-from", {"title" => from.to_string()})}
+            {tr!("wishlist-event-title-to", {"title" => to.to_string()})}
+            {label_event_end(tr!("wishlist-event-title-changed").to_string(), true)}
+        }
+        .into_any(),
+        None => tr!("wishlist-event-title", {"detail" => detail.to_string()}).into_any(),
+    }
 }
 
 fn label_event_view(detail: &str) -> AnyView {
@@ -1087,7 +1123,6 @@ fn label_badge(change: LabelChange) -> impl IntoView {
 
 fn event_text(event: &DiscussionEvent) -> String {
     match event.kind.as_str() {
-        "title" => tr!("wishlist-event-title", {"detail" => event.detail.clone()}).to_string(),
         "medley_songs" => tr!("wishlist-event-medley-songs").to_string(),
         "program" => tr!("wishlist-event-program").to_string(),
         _ => event.detail.clone(),
@@ -1140,11 +1175,56 @@ fn category_label(name: &str) -> String {
 }
 
 fn song_info_event_view(detail: &str) -> AnyView {
-    let (field, value) = detail.split_once('\n').unwrap_or((detail, ""));
-    let value = value.to_string();
-    match (field, value.is_empty()) {
-        ("link", false) => view! {
-            {tr!("wishlist-event-song-info-link")}
+    let (field, from, to) = parse_song_info_change(detail);
+    let field = field.to_string();
+    let from = from.map(str::to_string);
+    let to = to.to_string();
+    match (field.as_str(), from.as_deref(), to.is_empty()) {
+        ("link" | "tempo" | "key", Some(from), false) if !from.is_empty() => view! {
+            {song_info_text(&field, "from")}
+            {song_info_badge(&field, from.to_string())}
+            {song_info_text(&field, "to")}
+            {song_info_badge(&field, to)}
+            {label_event_end(song_info_text(&field, "changed"), true)}
+        }
+        .into_any(),
+        ("link" | "tempo" | "key", Some(_), false) => view! {
+            {song_info_text(&field, "set")}
+            {song_info_badge(&field, to)}
+            {label_event_end(song_info_text(&field, "set-end"), true)}
+        }
+        .into_any(),
+        ("link" | "tempo" | "key", None, false) => view! {
+            {song_info_text(&field, "legacy")}
+            {song_info_badge(&field, to)}
+        }
+        .into_any(),
+        ("link" | "tempo" | "key", Some(from), true) if !from.is_empty() => view! {
+            {song_info_text(&field, "cleared-from")}
+            {song_info_badge(&field, from.to_string())}
+            {label_event_end(song_info_text(&field, "cleared-end"), true)}
+        }
+        .into_any(),
+        ("link", _, true) => tr!("wishlist-event-song-info-link-cleared").into_any(),
+        ("tempo", _, true) => tr!("wishlist-event-song-info-tempo-cleared").into_any(),
+        ("key", _, true) => tr!("wishlist-event-song-info-key-cleared").into_any(),
+        _ => tr!("wishlist-event-song-info").into_any(),
+    }
+}
+
+fn parse_song_info_change(detail: &str) -> (&str, Option<&str>, &str) {
+    let mut lines = detail.splitn(3, '\n');
+    let field = lines.next().unwrap_or(detail);
+    let first = lines.next().unwrap_or("");
+    match lines.next() {
+        Some(to) => (field, Some(first), to),
+        None => (field, None, first),
+    }
+}
+
+fn song_info_badge(field: &str, value: String) -> AnyView {
+    match field {
+        "link" => view! {
             <a
                 class="badge music-detail song-link"
                 href=value
@@ -1156,22 +1236,42 @@ fn song_info_event_view(detail: &str) -> AnyView {
             </a>
         }
         .into_any(),
-        ("link", true) => tr!("wishlist-event-song-info-link-cleared").into_any(),
-        ("tempo", false) => view! {
-            {tr!("wishlist-event-song-info-tempo")}
+        "tempo" => view! {
             <span class="badge music-detail">
                 {tr!("wishlist-tempo-badge", {"tempo" => value})}
             </span>
         }
         .into_any(),
-        ("tempo", true) => tr!("wishlist-event-song-info-tempo-cleared").into_any(),
-        ("key", false) => view! {
-            {tr!("wishlist-event-song-info-key")}
-            <span class="badge music-detail">{value}</span>
-        }
-        .into_any(),
-        ("key", true) => tr!("wishlist-event-song-info-key-cleared").into_any(),
-        _ => tr!("wishlist-event-song-info").into_any(),
+        _ => view! { <span class="badge music-detail">{value}</span> }.into_any(),
+    }
+}
+
+fn song_info_text(field: &str, kind: &str) -> String {
+    match (field, kind) {
+        ("link", "from") => tr!("wishlist-event-song-info-link-from").to_string(),
+        ("link", "to") => tr!("wishlist-event-song-info-link-to").to_string(),
+        ("link", "changed") => tr!("wishlist-event-song-info-link-changed").to_string(),
+        ("link", "set") => tr!("wishlist-event-song-info-link-set").to_string(),
+        ("link", "set-end") => tr!("wishlist-event-song-info-link-set-end").to_string(),
+        ("link", "legacy") => tr!("wishlist-event-song-info-link").to_string(),
+        ("link", "cleared-from") => tr!("wishlist-event-song-info-link-cleared-from").to_string(),
+        ("link", _) => tr!("wishlist-event-song-info-link-cleared-end").to_string(),
+        ("tempo", "from") => tr!("wishlist-event-song-info-tempo-from").to_string(),
+        ("tempo", "to") => tr!("wishlist-event-song-info-tempo-to").to_string(),
+        ("tempo", "changed") => tr!("wishlist-event-song-info-tempo-changed").to_string(),
+        ("tempo", "set") => tr!("wishlist-event-song-info-tempo-set").to_string(),
+        ("tempo", "set-end") => tr!("wishlist-event-song-info-tempo-set-end").to_string(),
+        ("tempo", "legacy") => tr!("wishlist-event-song-info-tempo").to_string(),
+        ("tempo", "cleared-from") => tr!("wishlist-event-song-info-tempo-cleared-from").to_string(),
+        ("tempo", _) => tr!("wishlist-event-song-info-tempo-cleared-end").to_string(),
+        (_, "from") => tr!("wishlist-event-song-info-key-from").to_string(),
+        (_, "to") => tr!("wishlist-event-song-info-key-to").to_string(),
+        (_, "changed") => tr!("wishlist-event-song-info-key-changed").to_string(),
+        (_, "set") => tr!("wishlist-event-song-info-key-set").to_string(),
+        (_, "set-end") => tr!("wishlist-event-song-info-key-set-end").to_string(),
+        (_, "legacy") => tr!("wishlist-event-song-info-key").to_string(),
+        (_, "cleared-from") => tr!("wishlist-event-song-info-key-cleared-from").to_string(),
+        _ => tr!("wishlist-event-song-info-key-cleared-end").to_string(),
     }
 }
 
@@ -1357,7 +1457,9 @@ fn html_escape(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{RelativeTime, parse_category_change, relative_time, render_comment};
+    use super::{
+        RelativeTime, parse_category_change, parse_song_info_change, relative_time, render_comment,
+    };
     use chrono::{TimeZone, Utc};
 
     #[test]
@@ -1394,6 +1496,20 @@ mod tests {
         assert_eq!(
             parse_category_change("\nParty\n"),
             Some((Some(String::new()), "Party".to_string()))
+        );
+    }
+
+    #[test]
+    fn reads_old_and_new_song_info_events() {
+        assert_eq!(parse_song_info_change("key\nG"), ("key", None, "G"));
+        assert_eq!(parse_song_info_change("key\n\nG"), ("key", Some(""), "G"));
+        assert_eq!(
+            parse_song_info_change("tempo\n120\n128"),
+            ("tempo", Some("120"), "128")
+        );
+        assert_eq!(
+            parse_song_info_change("link\nhttps://old\n"),
+            ("link", Some("https://old"), "")
         );
     }
 
