@@ -111,6 +111,10 @@
   grid-column: 1;
 }
 
+.plan-entry-finish-dialog {
+  display: none;
+}
+
 
 .plan-entry.is-pointer-draggable {
   touch-action: pan-y;

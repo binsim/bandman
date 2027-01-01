@@ -19,6 +19,7 @@ import {
   planAddCandidate,
   planEntry,
   planSection,
+  settledBox,
   startPlanDrag,
   type PlanSectionName,
 } from "./plan-helpers";
@@ -215,14 +216,13 @@ test("plan section drag keeps neighbors from jumping above their slot", async ({
 }) => {
   test.skip(isMobile, "Drag is disabled on small and touch screens");
   const titles = [
-    `Plan song jump ${testRunId} prep`,
-    `Plan song jump ${testRunId} next a`,
-    `Plan song jump ${testRunId} next b`,
+    `Plan song jump ${testRunId}`,
+    `Plan song jump ${testRunId}a`,
+    `Plan song jump ${testRunId}b`,
   ];
-  const songs = [];
-  for (const title of titles) {
-    songs.push(await createSong(request, { title }));
-  }
+  const songs = await Promise.all(
+    titles.map((title) => createSong(request, { title })),
+  );
   try {
     await addPlanEntry(request, { song: songs[0].id }, "preparing");
     await addPlanEntry(request, { song: songs[1].id }, "next");
@@ -230,10 +230,8 @@ test("plan section drag keeps neighbors from jumping above their slot", async ({
     await gotoHydrated(page, "/plan");
     const nextA = planEntry(page, titles[1]);
     const nextB = planEntry(page, titles[2]);
-    const startA = await nextA.boundingBox();
-    const startB = await nextB.boundingBox();
-    expect(startA).not.toBeNull();
-    expect(startB).not.toBeNull();
+    const startA = await settledBox(nextA);
+    const startB = await settledBox(nextB);
     const entryIds = [
       (await nextA.getAttribute("data-plan-entry")) ?? "",
       (await nextB.getAttribute("data-plan-entry")) ?? "",
@@ -257,7 +255,7 @@ test("plan section drag keeps neighbors from jumping above their slot", async ({
     await startPlanDrag(page, planEntry(page, titles[0]));
     const nextBox = await planSection(page, "next").boundingBox();
     expect(nextBox).not.toBeNull();
-    await page.mouse.move(nextBox!.x + nextBox!.width / 2, startA!.y + 8, {
+    await page.mouse.move(nextBox!.x + nextBox!.width / 2, startA.y + 8, {
       steps: 16,
     });
     await expect(
@@ -269,9 +267,19 @@ test("plan section drag keeps neighbors from jumping above their slot", async ({
         (window as Window & { __planJumpMin?: number }).__planJumpMin ??
         Number.POSITIVE_INFINITY,
     );
-    expect(minTop).toBeGreaterThan(Math.min(startA!.y, startB!.y) - 12);
+    expect(minTop).toBeGreaterThan(Math.min(startA.y, startB.y) - 12);
     await page.mouse.move(0, 0);
     await page.mouse.up();
+    await expect(
+      planSection(page, "preparing").getByText(titles[0], { exact: true }),
+    ).toBeVisible();
+    await expect(
+      planSection(page, "next").getByText(titles[1], { exact: true }),
+    ).toBeVisible();
+    await expect(
+      planSection(page, "next").getByText(titles[2], { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator("[data-drag-placeholder]")).toHaveCount(0);
   } finally {
     await page.evaluate(() => {
       const state = window as Window & { __planJumpRaf?: number };
@@ -295,10 +303,9 @@ test("two plan moves keep the same order after a reload", async ({
     `Plan song reorder ${testRunId}b`,
     `Plan song reorder ${testRunId}c`,
   ];
-  const songs = [];
-  for (const title of titles) {
-    songs.push(await createSong(request, { title }));
-  }
+  const songs = await Promise.all(
+    titles.map((title) => createSong(request, { title })),
+  );
   try {
     for (const song of songs) {
       await addPlanEntry(request, { song: song.id }, "preparing");

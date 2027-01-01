@@ -266,6 +266,30 @@ fn PlanRemoveDrop() -> impl IntoView {
     }
 }
 
+fn pointer_near_bottom(y: i32) -> bool {
+    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+    {
+        let Some(window) = web_sys::window() else {
+            return false;
+        };
+        let dragging = window
+            .document()
+            .and_then(|document| document.body())
+            .is_some_and(|body| body.class_list().contains("is-pointer-dragging"));
+        dragging
+            && window
+                .inner_height()
+                .ok()
+                .and_then(|height| height.as_f64())
+                .is_some_and(|height| f64::from(y) > height - 180.0)
+    }
+    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
+    {
+        let _ = y;
+        false
+    }
+}
+
 #[component]
 fn PlanPlaceDialog(
     placing: RwSignal<Option<uuid::Uuid>>,
@@ -442,19 +466,4 @@ fn dispose_item(
         }
         pending.set(false);
     });
-}
-
-fn pointer_near_bottom(y: i32) -> bool {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        web_sys::window()
-            .and_then(|window| window.inner_height().ok())
-            .and_then(|height| height.as_f64())
-            .is_some_and(|height| f64::from(y) > height - 180.0)
-    }
-    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-    {
-        let _ = y;
-        false
-    }
 }

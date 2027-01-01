@@ -1,7 +1,8 @@
 use super::api::{plan_finish_entry, plan_set_note};
 use crate::{
     components::{
-        drag_drop::click_target_is_interactive, icons::TrashIcon, order_buttons::OrderButtons,
+        confirm_dialog::ConfirmDeleteDialog, drag_drop::click_target_is_interactive,
+        icons::TrashIcon, order_buttons::OrderButtons,
     },
     models::{PlanEntry, PlanSection, ProgramEntryRef, WishlistItem},
     pages::wishlist::cards::CatalogEntryCard,
@@ -230,19 +231,21 @@ pub(super) fn PlanEntryCard(
                     </button>
                 </Show>
             </div>
+            <div class="plan-entry-finish-dialog">
+                <ConfirmDeleteDialog
+                    open=confirming
+                    pending
+                    title=Signal::derive(move || tr!("plan-finish-title").to_string())
+                    message=Signal::derive(move || tr!("plan-finish-confirm").to_string())
+                    confirm_label=Signal::derive(move || tr!("plan-entry-finish").to_string())
+                    confirm_test_id="plan-confirm-finish"
+                    cancel_test_id="plan-cancel-finish"
+                    on_confirm=Callback::new(move |_| finish())
+                    popup_test_id="plan-finish-confirmation"
+                    dialog_test_id="plan-finish-dialog"
+                />
+            </div>
         </article>
-        <crate::components::confirm_dialog::ConfirmDeleteDialog
-            open=confirming
-            pending
-            title=Signal::derive(move || tr!("plan-finish-title").to_string())
-            message=Signal::derive(move || tr!("plan-finish-confirm").to_string())
-            confirm_label=Signal::derive(move || tr!("plan-entry-finish").to_string())
-            confirm_test_id="plan-confirm-finish"
-            cancel_test_id="plan-cancel-finish"
-            on_confirm=Callback::new(move |_| finish())
-            popup_test_id="plan-finish-confirmation"
-            dialog_test_id="plan-finish-dialog"
-        />
     }
 }
 
