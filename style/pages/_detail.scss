@@ -533,6 +533,7 @@ button.detail-state {
 }
 
 .discussion {
+  --discussion-tear-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16'%3E%3Cpolyline fill='none' stroke='black' stroke-width='1.6' points='6,0 2,2.5 6,5 2,8 6,10.5 2,13.5 6,16'/%3E%3C/svg%3E");
   display: grid;
   gap: var(--space-3);
 
@@ -639,8 +640,7 @@ button.detail-state {
     width: 0.55rem;
     background: var(--color-border);
     content: "";
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16'%3E%3Cpolyline fill='none' stroke='black' stroke-width='1.6' points='6,0 2,2.5 6,5 2,8 6,10.5 2,13.5 6,16'/%3E%3C/svg%3E")
-      center / 0.55rem 1rem repeat-y;
+    mask: var(--discussion-tear-mark) center / 0.55rem 1rem repeat-y;
   }
 
   .discussion-hidden-mark {
@@ -655,8 +655,7 @@ button.detail-state {
   width: 0.55rem;
   height: 1rem;
   background: var(--color-border);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 16'%3E%3Cpolyline fill='none' stroke='black' stroke-width='1.6' points='6,0 2,2.5 6,5 2,8 6,10.5 2,13.5 6,16'/%3E%3C/svg%3E")
-    center / contain no-repeat;
+  mask: var(--discussion-tear-mark) center / contain no-repeat;
 }
 
 .discussion-hidden-toggle {
@@ -671,14 +670,10 @@ button.detail-state {
   border-radius: 0;
   background: transparent;
   color: var(--color-text-muted);
-  font: inherit;
   font-size: 0.8125rem;
-  font-weight: 600;
-}
 
-.discussion-hidden-row:hover,
-.discussion-hidden-row:focus-within {
-  .discussion-hidden-toggle {
+  &:hover,
+  &:focus-visible {
     color: var(--color-text);
   }
 }
@@ -1628,8 +1623,7 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   .song-labels-panel { order: 2; }
   .song-information-panel { order: 3; }
   .detail-sidebar-section[data-testid="wishlist-reviews-panel"] { order: 4; }
-  .detail-main .detail-timeline-row,
-  .detail-main .discussion-expanded-gap {
+  .detail-main :is(.detail-timeline-row, .discussion-expanded-gap) {
     order: 5;
     margin-top: var(--space-3);
   }
@@ -1654,8 +1648,7 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   .medley-songs-panel .detail-comment-body {
     padding-inline: 0.7rem;
   }
-  .medley-detail .detail-timeline-row,
-  .medley-detail .discussion-expanded-gap { order: 4; }
+  .medley-detail :is(.detail-timeline-row, .discussion-expanded-gap) { order: 4; }
   .medley-detail .files-panel { order: 5; }
   .medley-detail .discussion { order: 6; }
   .medley-detail .program-panel { order: 7; }
@@ -1707,9 +1700,7 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   }
 
   .detail-layout:not(:has([data-testid="wishlist-reviews-panel"]))
-    .detail-timeline-row,
-  .detail-layout:not(:has([data-testid="wishlist-reviews-panel"]))
-    .discussion-expanded-gap {
+    :is(.detail-timeline-row, .discussion-expanded-gap) {
     padding-top: var(--space-3);
     border-top: 1px solid var(--color-border);
   }

@@ -877,9 +877,7 @@ test.describe("discussion", () => {
     await expect(panel).toContainText("Kommentar 8");
     await showEarlierDiscussion(page);
     await expect(panel).toContainText("Kommentar 3");
-    const hideToggles = panel.locator(
-      "[data-testid='wishlist-discussion-earlier'][aria-expanded='true']",
-    );
+    const hideToggles = panel.getByTestId("wishlist-discussion-earlier");
     await expect(hideToggles).toHaveCount(2);
     await hideToggles.last().click();
     await expect(panel).not.toContainText("Kommentar 3");

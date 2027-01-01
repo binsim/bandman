@@ -33,15 +33,13 @@ export async function toggleDetailLabel(
 }
 
 export async function showEarlierDiscussion(page: Page): Promise<void> {
-  const toggle = page
+  const hidden = page
     .getByTestId("wishlist-discussion-panel")
-    .locator(
-      "[data-testid='wishlist-discussion-earlier'][aria-expanded='false']",
-    );
-  while ((await toggle.count()) > 0) {
-    const remaining = await toggle.count();
-    await toggle.first().click();
-    await expect(toggle).toHaveCount(remaining - 1);
+    .getByTestId("wishlist-discussion-earlier")
+    .and(page.locator('[aria-expanded="false"]'));
+  for (let remaining = await hidden.count(); remaining > 0; remaining -= 1) {
+    await hidden.first().click();
+    await expect(hidden).toHaveCount(remaining - 1);
   }
 }
 

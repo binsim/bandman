@@ -73,8 +73,8 @@ pub(super) fn DiscussionPanel(
         });
     }
     let member_store = StoredValue::new(member);
-    let expanded_threads = RwSignal::new(std::collections::HashSet::<uuid::Uuid>::new());
-    let collapsed_threads = RwSignal::new(std::collections::HashSet::<uuid::Uuid>::new());
+    let expanded_threads = RwSignal::new(HashSet::<uuid::Uuid>::new());
+    let collapsed_threads = RwSignal::new(HashSet::<uuid::Uuid>::new());
     let expanded_gaps = RwSignal::new(HashSet::<uuid::Uuid>::new());
     view! {
         <section class="discussion" data-testid="wishlist-discussion-panel">
@@ -133,8 +133,8 @@ fn DiscussionTimeline(
     item_id: Option<uuid::Uuid>,
     medley_id: Option<uuid::Uuid>,
     reload: RwSignal<u32>,
-    expanded_threads: RwSignal<std::collections::HashSet<uuid::Uuid>>,
-    collapsed_threads: RwSignal<std::collections::HashSet<uuid::Uuid>>,
+    expanded_threads: RwSignal<HashSet<uuid::Uuid>>,
+    collapsed_threads: RwSignal<HashSet<uuid::Uuid>>,
     expanded_gaps: RwSignal<HashSet<uuid::Uuid>>,
     status: Signal<WishlistStatus>,
     in_program: bool,
@@ -167,55 +167,54 @@ fn DiscussionTimeline(
         TimelineEntry::Event(event) => event.created_at,
     });
     let entries = StoredValue::new(entries);
+    let entry_view = move |entry| match entry {
+        TimelineEntry::Event(event) => view! { <EventRow event/> }.into_any(),
+        TimelineEntry::Comment { comment, replies } => view! {
+            <CommentThread
+                comment
+                replies
+                member=member.get_value()
+                item_id
+                medley_id
+                reload
+                expanded_threads
+                collapsed_threads
+                status
+                in_program
+                plan_only
+                on_status
+            />
+        }
+        .into_any(),
+    };
 
     view! {
         <div class="discussion-timeline">
-            {move || timeline_pieces(&entries.get_value(), &expanded_gaps.get())
-                .into_iter()
-                .map(|piece| match piece {
-                    TimelinePiece::Entry(entry) => timeline_entry_view(
-                        entry,
-                        member.get_value(),
-                        item_id,
-                        medley_id,
-                        reload,
-                        expanded_threads,
-                        collapsed_threads,
-                        status,
-                        in_program,
-                        plan_only,
-                        on_status,
-                    ),
-                    TimelinePiece::Hidden { key, count } => view! {
-                        <DiscussionGapToggle key count expanded=false expanded_gaps/>
-                    }.into_any(),
-                    TimelinePiece::Expanded { key, entries } => {
-                        let count = entries.len();
-                        view! {
-                            <div class="discussion-expanded-gap">
-                                <DiscussionGapToggle key count expanded=true expanded_gaps/>
-                                {entries
-                                    .into_iter()
-                                    .map(|entry| timeline_entry_view(
-                                        entry,
-                                        member.get_value(),
-                                        item_id,
-                                        medley_id,
-                                        reload,
-                                        expanded_threads,
-                                        collapsed_threads,
-                                        status,
-                                        in_program,
-                                        plan_only,
-                                        on_status,
-                                    ))
-                                    .collect_view()}
-                                <DiscussionGapToggle key count expanded=true expanded_gaps/>
-                            </div>
+            {move || {
+                let expanded = expanded_gaps.get();
+                timeline_pieces(&entries.get_value())
+                    .into_iter()
+                    .map(|piece| match piece {
+                        TimelinePiece::Entry(entry) => entry_view(entry),
+                        TimelinePiece::Gap { key, entries } => {
+                            let count = entries.len();
+                            if expanded.contains(&key) {
+                                view! {
+                                    <div class="discussion-expanded-gap">
+                                        <DiscussionGapToggle key count expanded=true expanded_gaps/>
+                                        {entries.into_iter().map(entry_view).collect_view()}
+                                        <DiscussionGapToggle key count expanded=true expanded_gaps/>
+                                    </div>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <DiscussionGapToggle key count expanded=false expanded_gaps/>
+                                }.into_any()
+                            }
                         }
-                    }.into_any(),
-                })
-                .collect_view()}
+                    })
+                    .collect_view()
+            }}
         </div>
     }
 }
@@ -225,11 +224,7 @@ const KEEP_RECENT_ENTRIES: usize = 5;
 
 enum TimelinePiece {
     Entry(TimelineEntry),
-    Hidden {
-        key: uuid::Uuid,
-        count: usize,
-    },
-    Expanded {
+    Gap {
         key: uuid::Uuid,
         entries: Vec<TimelineEntry>,
     },
@@ -252,7 +247,9 @@ fn DiscussionGapToggle(
                 aria-expanded=expanded.to_string()
                 on:click=move |_| {
                     expanded_gaps.update(|gaps| {
-                        if !gaps.remove(&key) {
+                        if gaps.contains(&key) {
+                            gaps.remove(&key);
+                        } else {
                             gaps.insert(key);
                         }
                     });
@@ -270,121 +267,44 @@ fn DiscussionGapToggle(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn timeline_entry_view(
-    entry: TimelineEntry,
-    member: Member,
-    item_id: Option<uuid::Uuid>,
-    medley_id: Option<uuid::Uuid>,
-    reload: RwSignal<u32>,
-    expanded_threads: RwSignal<HashSet<uuid::Uuid>>,
-    collapsed_threads: RwSignal<HashSet<uuid::Uuid>>,
-    status: Signal<WishlistStatus>,
-    in_program: bool,
-    plan_only: bool,
-    on_status: Callback<WishlistStatus>,
-) -> AnyView {
-    match entry {
-        TimelineEntry::Event(event) => view! { <EventRow event/> }.into_any(),
-        TimelineEntry::Comment { comment, replies } => view! {
-            <CommentThread
-                comment
-                replies
-                member
-                item_id
-                medley_id
-                reload
-                expanded_threads
-                collapsed_threads
-                status
-                in_program
-                plan_only
-                on_status
-            />
-        }
-        .into_any(),
-    }
-}
-
-fn timeline_pieces(
-    entries: &[TimelineEntry],
-    expanded_gaps: &HashSet<uuid::Uuid>,
-) -> Vec<TimelinePiece> {
+fn timeline_pieces(entries: &[TimelineEntry]) -> Vec<TimelinePiece> {
     if entries.len() <= KEEP_START_ENTRIES + KEEP_RECENT_ENTRIES {
         return entries.iter().cloned().map(TimelinePiece::Entry).collect();
     }
-    let mut keep = vec![false; entries.len()];
-    for visible in keep.iter_mut().take(KEEP_START_ENTRIES) {
-        *visible = true;
-    }
-    for visible in keep.iter_mut().rev().take(KEEP_RECENT_ENTRIES) {
-        *visible = true;
-    }
+    let mut visible = vec![false; entries.len()];
+    visible[..KEEP_START_ENTRIES].fill(true);
+    visible[entries.len() - KEEP_RECENT_ENTRIES..].fill(true);
     for (index, entry) in entries.iter().enumerate() {
-        if is_open_thread(entry) {
-            keep[index] = true;
+        if matches!(
+            entry,
+            TimelineEntry::Comment { comment, .. } if comment.thread && !comment.resolved
+        ) {
+            visible[index] = true;
         }
     }
-    reveal_single_hidden_entries(&mut keep);
 
     let mut pieces = Vec::new();
     let mut index = 0;
     while index < entries.len() {
-        if keep[index] {
+        if visible[index] {
             pieces.push(TimelinePiece::Entry(entries[index].clone()));
             index += 1;
             continue;
         }
         let start = index;
-        while index < entries.len() && !keep[index] {
-            index += 1;
-        }
-        let key = timeline_entry_id(&entries[start]);
-        if expanded_gaps.contains(&key) {
-            pieces.push(TimelinePiece::Expanded {
-                key,
-                entries: entries[start..index].to_vec(),
-            });
-        } else {
-            pieces.push(TimelinePiece::Hidden {
-                key,
-                count: index - start,
-            });
-        }
-    }
-    pieces
-}
-
-fn reveal_single_hidden_entries(keep: &mut [bool]) {
-    let mut index = 0;
-    while index < keep.len() {
-        if keep[index] {
-            index += 1;
-            continue;
-        }
-        let start = index;
-        while index < keep.len() && !keep[index] {
+        while index < entries.len() && !visible[index] {
             index += 1;
         }
         if index - start == 1 {
-            keep[start] = true;
+            pieces.push(TimelinePiece::Entry(entries[start].clone()));
+            continue;
         }
+        pieces.push(TimelinePiece::Gap {
+            key: entries[start].id(),
+            entries: entries[start..index].to_vec(),
+        });
     }
-}
-
-fn timeline_entry_id(entry: &TimelineEntry) -> uuid::Uuid {
-    match entry {
-        TimelineEntry::Comment { comment, .. } => comment.id,
-        TimelineEntry::Event(event) => event.id,
-    }
-}
-
-fn is_open_thread(entry: &TimelineEntry) -> bool {
-    matches!(
-        entry,
-        TimelineEntry::Comment { comment, replies }
-            if !comment.resolved && (comment.thread || !replies.is_empty())
-    )
+    pieces
 }
 
 #[derive(Clone)]
@@ -394,6 +314,15 @@ enum TimelineEntry {
         replies: Vec<DiscussionComment>,
     },
     Event(DiscussionEvent),
+}
+
+impl TimelineEntry {
+    fn id(&self) -> uuid::Uuid {
+        match self {
+            Self::Comment { comment, .. } => comment.id,
+            Self::Event(event) => event.id,
+        }
+    }
 }
 
 #[cfg(feature = "hydrate")]
@@ -1660,7 +1589,6 @@ mod tests {
     };
     use crate::models::{DiscussionComment, DiscussionEvent};
     use chrono::{TimeZone, Utc};
-    use std::collections::HashSet;
 
     #[test]
     fn formats_recent_times_relatively_and_old_times_as_dates() {
@@ -1745,53 +1673,28 @@ mod tests {
             timeline_event(11),
             timeline_event(12),
         ];
-        let pieces = timeline_pieces(&entries, &HashSet::new());
-        let hidden: Vec<_> = pieces
-            .iter()
-            .filter_map(|piece| match piece {
-                TimelinePiece::Hidden { count, .. } => Some(*count),
-                TimelinePiece::Entry(_) | TimelinePiece::Expanded { .. } => None,
-            })
-            .collect();
+        let pieces = timeline_pieces(&entries);
+        let mut hidden = Vec::new();
+        let mut visible_ids = Vec::new();
+        let mut total = 0;
+        for piece in &pieces {
+            match piece {
+                TimelinePiece::Gap { entries, .. } => {
+                    hidden.push(entries.len());
+                    total += entries.len();
+                }
+                TimelinePiece::Entry(entry) => {
+                    visible_ids.push(entry.id());
+                    total += 1;
+                }
+            }
+        }
         assert_eq!(hidden, vec![2, 2]);
-        let visible_ids: Vec<_> = pieces
-            .iter()
-            .filter_map(|piece| match piece {
-                TimelinePiece::Entry(entry) => Some(super::timeline_entry_id(entry)),
-                TimelinePiece::Hidden { .. } | TimelinePiece::Expanded { .. } => None,
-            })
-            .collect();
         assert_eq!(
             visible_ids,
             [1, 2, 5, 8, 9, 10, 11, 12].map(uuid::Uuid::from_u128)
         );
-
-        let expanded = pieces
-            .iter()
-            .filter_map(|piece| match piece {
-                TimelinePiece::Hidden { key, .. } => Some(*key),
-                TimelinePiece::Entry(_) | TimelinePiece::Expanded { .. } => None,
-            })
-            .collect();
-        let expanded_pieces = timeline_pieces(&entries, &expanded);
-        assert_eq!(
-            expanded_pieces
-                .iter()
-                .map(|piece| match piece {
-                    TimelinePiece::Entry(_) => 1,
-                    TimelinePiece::Expanded { entries, .. } => entries.len(),
-                    TimelinePiece::Hidden { .. } => 0,
-                })
-                .sum::<usize>(),
-            12
-        );
-        assert_eq!(
-            expanded_pieces
-                .iter()
-                .filter(|piece| matches!(piece, TimelinePiece::Expanded { .. }))
-                .count(),
-            2
-        );
+        assert_eq!(total, 12);
     }
 
     #[test]
