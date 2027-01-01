@@ -250,7 +250,7 @@
     pointer-events: auto;
   }
 
-  &.is-active {
+  &.is-pointer-drop-target {
     background: var(--color-danger);
     color: #fff;
   }
@@ -318,13 +318,17 @@
   border-top: 1px solid var(--color-border);
 }
 
-.plan-board.is-pointer-dragging a {
-  pointer-events: none;
-}
-
 .plan-entry.is-pointer-dragging {
   position: relative;
   z-index: 10;
   pointer-events: none;
+  cursor: grabbing;
   box-shadow: 0 12px 30px var(--color-shadow);
+  animation: wishlist-drag-lift 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-entry.is-pointer-dragging {
+    animation: none;
+  }
 }

@@ -168,10 +168,11 @@ export async function dragTo(
     },
   );
   await expect(target).toBeVisible();
-  await target.evaluate((element) =>
+  const dropTarget = (await target.elementHandle())!;
+  await dropTarget.evaluate((element) =>
     element.scrollIntoView({ inline: "nearest", block: "nearest" }),
   );
-  let dropBox = (await target.boundingBox())!;
+  let dropBox = (await dropTarget.boundingBox())!;
   for (let attempt = 0; attempt < 5; attempt++) {
     await page.mouse.move(
       dropBox.x + dropBox.width / 2,
@@ -184,7 +185,7 @@ export async function dragTo(
           requestAnimationFrame(() => requestAnimationFrame(resolve)),
         ),
     );
-    const nextBox = (await target.boundingBox())!;
+    const nextBox = (await dropTarget.boundingBox())!;
     if (
       Math.abs(nextBox.x - dropBox.x) < 1 &&
       Math.abs(nextBox.y - dropBox.y) < 1

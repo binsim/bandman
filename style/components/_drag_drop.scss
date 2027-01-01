@@ -1,0 +1,25 @@
+.drag-drop-placeholder {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  border: 1px dashed var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--color-accent-soft) 55%, transparent);
+  pointer-events: none;
+}
+
+[data-drag-area].is-pointer-dragging {
+  scroll-snap-type: none;
+}
+
+[data-drag-area].is-pointer-dragging a {
+  pointer-events: none;
+}
+
+[data-drag-id][popover] {
+  color: inherit;
+}
+
+body.is-pointer-dragging,
+body.is-pointer-dragging * {
+  cursor: grabbing !important;
+}

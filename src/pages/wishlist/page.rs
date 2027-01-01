@@ -1,7 +1,6 @@
 use super::{
     api::{wishlist_list, wishlist_move_category},
-    grouping::sort_wishlist_items,
-    listing::WishlistListing,
+    listing::{WishlistListing, apply_wishlist_category},
 };
 use crate::models::{Member, WishlistData};
 use leptos::prelude::*;
@@ -117,27 +116,7 @@ fn WishlistLoaded(initial_data: WishlistData, current_member: Member) -> AnyView
             leptos::task::spawn_local(async move {
                 match wishlist_move_category(item_id, category_id).await {
                     Ok(()) => {
-                        let category = metadata_options
-                            .get_untracked()
-                            .categories
-                            .into_iter()
-                            .find(|category| Some(category.id) == category_id);
-                        items.update(|items| {
-                            let medley_id = items
-                                .iter()
-                                .find(|item| item.id == item_id)
-                                .and_then(|item| item.medley_id);
-                            for item in items.iter_mut().filter(|item| {
-                                item.id == item_id
-                                    || medley_id.is_some_and(|id| item.medley_id == Some(id))
-                            }) {
-                                item.song_category = category.clone();
-                                if item.medley_id.is_some() {
-                                    item.medley_category = category.clone();
-                                }
-                            }
-                            sort_wishlist_items(items);
-                        });
+                        apply_wishlist_category(items, metadata_options, item_id, category_id)
                     }
                     Err(message) => category_error.set(Some(message.to_string())),
                 }

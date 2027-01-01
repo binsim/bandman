@@ -1,23 +1,41 @@
+use crate::components::drag_drop::{
+    DragDropArea, DragItem, Draggable, Drop, DropTarget, Droppable, animate_reorder, item_tops,
+    move_to_index,
+};
 use crate::components::icons::PlusIcon;
 use crate::models::WishlistItem;
-use crate::pages::{
-    drag_session::{PointerDrag, listen_pointer_drag},
-    list_reorder::{
-        animate_reorder, bump_reorder_generation, clear_item_shifts, item_origin, item_tops,
-        move_to_index, update_dragged_preview,
-    },
-    wishlist::{
-        api::wishlist_create_with_metadata,
-        grouping::sort_wishlist_items,
-        song_fields::SongDetailFields,
-        song_suggest::{SuggestField, SuggestKind, resume_after_lookup},
-    },
+use crate::pages::wishlist::{
+    api::wishlist_create_with_metadata,
+    grouping::sort_wishlist_items,
+    song_fields::SongDetailFields,
+    song_suggest::{SuggestField, SuggestKind, resume_after_lookup},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
-const LIST_SELECTOR: &str = ".wishlist-medley-edit-list";
-const ITEM_ATTR: &str = "data-medley-edit-song-id";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MedleySongDrag(uuid::Uuid);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct MedleyList;
+
+impl DropTarget for MedleyList {
+    fn drop_key(&self) -> String {
+        "medley-list".to_string()
+    }
+}
+
+impl DragItem for MedleySongDrag {
+    type Target = MedleyList;
+
+    fn key(&self) -> String {
+        self.0.to_string()
+    }
+
+    fn decode_target(value: &str) -> Option<Self::Target> {
+        (value == "medley-list").then_some(MedleyList)
+    }
+}
 
 #[component]
 pub(super) fn MedleySongPicker(
@@ -48,59 +66,7 @@ pub(super) fn MedleySongPicker(
             })
             .collect::<Vec<_>>()
     });
-    let drag = RwSignal::new(Option::<PointerDrag<uuid::Uuid>>::None);
-    let finish_drag = move || {
-        bump_reorder_generation();
-        drag.set(None);
-        clear_item_shifts(LIST_SELECTOR, ITEM_ATTR);
-    };
-    listen_pointer_drag(
-        drag,
-        false,
-        move |current| {
-            let from = current.payload;
-            if let Some(to_index) = dragged_song_insert_index(current.y, from) {
-                let previous = item_tops(LIST_SELECTOR, ITEM_ATTR);
-                let before = selected_ids.get_untracked();
-                selected_ids.update(|ids| move_to_index(ids, from, to_index));
-                if selected_ids.get_untracked() != before {
-                    animate_reorder(previous, Some(&from.to_string()), ITEM_ATTR);
-                }
-            }
-            update_dragged_preview(
-                ITEM_ATTR,
-                &from.to_string(),
-                0,
-                current.y,
-                0,
-                current.grab_y,
-                false,
-            );
-            #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-            {
-                let generation = crate::pages::list_reorder::reorder_generation();
-                crate::pages::list_reorder::queue_microtask(move || {
-                    if crate::pages::list_reorder::reorder_generation() == generation
-                        && drag
-                            .get_untracked()
-                            .is_some_and(|drag| drag.payload == from)
-                    {
-                        update_dragged_preview(
-                            ITEM_ATTR,
-                            &from.to_string(),
-                            0,
-                            current.y,
-                            0,
-                            current.grab_y,
-                            false,
-                        );
-                    }
-                });
-            }
-        },
-        move |_, _, _| finish_drag(),
-        move |_| finish_drag(),
-    );
+    let snapshot_ids = StoredValue::new(None::<Vec<uuid::Uuid>>);
     let filtered_candidates = Memo::new(move |_| {
         let query = query.get().trim().to_lowercase();
         if query.is_empty() {
@@ -146,21 +112,43 @@ pub(super) fn MedleySongPicker(
                         <p class="muted wishlist-medley-edit-hint-desktop">{move || tr!("wishlist-medley-edit-hint")}</p>
                         <p class="muted wishlist-medley-edit-hint-mobile">{move || tr!("wishlist-medley-edit-hint-mobile")}</p>
                     </Show>
-                    <div
-                        class="wishlist-medley-edit-list"
-                        class:is-pointer-dragging=move || drag.get().is_some()
-                        data-testid="wishlist-song-picker-selected"
-                    >
-                        <For
-                            each=move || selected_songs.get()
-                            key=|item| item.id
-                            children=move |item| {
-                                view! {
-                                    <MedleyEditSongRow item drag selected_ids disabled />
-                                }
+                    <DragDropArea
+                        snapshot=move |_| {
+                            snapshot_ids.set_value(Some(selected_ids.get_untracked()));
+                        }
+                        restore=move |_| {
+                            if let Some(previous) = snapshot_ids.get_value() {
+                                selected_ids.set(previous);
                             }
-                        />
-                    </div>
+                        }
+                        on_preview=Callback::new(move |drop: Drop<MedleySongDrag>| {
+                            selected_ids.update(|ids| move_to_index(ids, drop.item.0, drop.index));
+                        })
+                        on_drop=Callback::new(move |drop: Drop<MedleySongDrag>| {
+                            selected_ids.update(|ids| move_to_index(ids, drop.item.0, drop.index));
+                            snapshot_ids.set_value(None);
+                        })
+                    >
+                        <Droppable target=MedleyList>
+                            <div
+                                class="wishlist-medley-edit-list"
+                                data-drop-list=""
+                                data-testid="wishlist-song-picker-selected"
+                            >
+                                <For
+                                    each=move || selected_songs.get()
+                                    key=|item| item.id
+                                    children=move |item| {
+                                        view! {
+                                            <Draggable item=MedleySongDrag(item.id) handle=true>
+                                                <MedleyEditSongRow item selected_ids disabled />
+                                            </Draggable>
+                                        }
+                                    }
+                                />
+                            </div>
+                        </Droppable>
+                    </DragDropArea>
                 </Show>
                 {move || {
                     new_song_title.get().map(|title| {
@@ -382,29 +370,9 @@ fn MedleyNewSongForm(
     }
 }
 
-fn dragged_song_insert_index(y: i32, dragging: uuid::Uuid) -> Option<usize> {
-    #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
-    {
-        let document = web_sys::window()?.document()?;
-        let list = document.query_selector(LIST_SELECTOR).ok().flatten()?;
-        Some(crate::pages::list_reorder::insert_index_in(
-            &list,
-            ITEM_ATTR,
-            y,
-            Some(&dragging.to_string()),
-        ))
-    }
-    #[cfg(not(all(feature = "hydrate", target_arch = "wasm32")))]
-    {
-        let _ = (y, dragging);
-        None
-    }
-}
-
 #[component]
 fn MedleyEditSongRow(
     item: WishlistItem,
-    drag: RwSignal<Option<PointerDrag<uuid::Uuid>>>,
     selected_ids: RwSignal<Vec<uuid::Uuid>>,
     disabled: Signal<bool>,
 ) -> impl IntoView {
@@ -415,9 +383,6 @@ fn MedleyEditSongRow(
     view! {
         <div
             class="wishlist-medley-edit-row"
-            class:is-pointer-dragging=move || {
-                drag.get().is_some_and(|drag| drag.payload == song_id)
-            }
             data-medley-edit-song-id=song_id.to_string()
             data-song-name=title.clone()
         >
@@ -427,29 +392,8 @@ fn MedleyEditSongRow(
                 aria-label=move || tr!("wishlist-medley-drag-song")
                 title=move || tr!("wishlist-medley-drag-song")
                 data-testid="medley-drag-song-handle"
+                data-drag-handle=""
                 disabled=move || disabled.get()
-                on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                    event.prevent_default();
-                    let pointer = (event.client_x(), event.client_y());
-                    let origin = item_origin(ITEM_ATTR, &song_id.to_string())
-                        .unwrap_or(pointer);
-                    bump_reorder_generation();
-                    drag.set(Some(PointerDrag::begin(
-                        song_id,
-                        &event,
-                        (pointer.0 - origin.0, pointer.1 - origin.1),
-                        true,
-                    )));
-                    update_dragged_preview(
-                        ITEM_ATTR,
-                        &song_id.to_string(),
-                        0,
-                        pointer.1,
-                        0,
-                        pointer.1 - origin.1,
-                        false,
-                    );
-                }
             >
                 "⋮⋮"
             </button>
@@ -469,7 +413,7 @@ fn MedleyEditSongRow(
                                 == Some(0)
                     }
                     on:click=move |_| {
-                        let previous = item_tops(LIST_SELECTOR, ITEM_ATTR);
+                        let previous = item_tops();
                         selected_ids.update(|ids| {
                             if let Some(index) = ids.iter().position(|id| *id == song_id)
                                 && index > 0
@@ -477,7 +421,7 @@ fn MedleyEditSongRow(
                                 move_to_index(ids, song_id, index - 1);
                             }
                         });
-                        animate_reorder(previous, None, ITEM_ATTR);
+                        animate_reorder(previous, None);
                     }
                 >
                     "↑"
@@ -494,7 +438,7 @@ fn MedleyEditSongRow(
                                 == selected_ids.get().len().checked_sub(1)
                     }
                     on:click=move |_| {
-                        let previous = item_tops(LIST_SELECTOR, ITEM_ATTR);
+                        let previous = item_tops();
                         selected_ids.update(|ids| {
                             if let Some(index) = ids.iter().position(|id| *id == song_id)
                                 && index + 1 < ids.len()
@@ -502,7 +446,7 @@ fn MedleyEditSongRow(
                                 move_to_index(ids, song_id, index + 1);
                             }
                         });
-                        animate_reorder(previous, None, ITEM_ATTR);
+                        animate_reorder(previous, None);
                     }
                 >
                     "↓"

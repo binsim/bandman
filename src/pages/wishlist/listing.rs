@@ -6,75 +6,40 @@ use super::{
     },
     medley::WishlistMedley,
 };
-#[cfg(feature = "hydrate")]
-use crate::pages::drag_session::listen_pointer_drag;
 use crate::{
-    models::{Member, SongMetadataOptions, WishlistItem},
-    pages::drag_session::{
-        PointerDrag, drag_disabled, follow_transform, pointer_target_is_interactive,
+    components::drag_drop::{
+        DragDropArea, DragItem, Draggable, Drop, DropTarget, Droppable, click_target_is_interactive,
     },
+    models::{Member, SongMetadataOptions, WishlistItem},
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
 
-#[derive(Clone, Copy)]
-pub(super) struct WishlistDrag {
-    pub(super) item_id: uuid::Uuid,
-    #[cfg_attr(not(feature = "hydrate"), allow(dead_code))]
-    source_category: Option<uuid::Uuid>,
-    #[cfg_attr(not(feature = "hydrate"), allow(dead_code))]
-    target_category: Option<Option<uuid::Uuid>>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct WishlistDrag(pub uuid::Uuid);
+
+impl DropTarget for Option<uuid::Uuid> {
+    fn drop_key(&self) -> String {
+        self.map(|id| id.to_string())
+            .unwrap_or_else(|| "uncategorized".to_string())
+    }
 }
 
-pub(super) type PointerDragState = PointerDrag<WishlistDrag>;
+impl DragItem for WishlistDrag {
+    type Target = Option<uuid::Uuid>;
 
-#[cfg(feature = "hydrate")]
-fn category_at_point(x: i32, y: i32) -> Option<Option<uuid::Uuid>> {
-    let document = web_sys::window()?.document()?;
-    let target = document.element_from_point(x as f32, y as f32)?;
-    let column = target.closest("[data-category-id]").ok()??;
-    let category_id = column.get_attribute("data-category-id")?;
-    Some(if category_id.is_empty() {
-        None
-    } else {
-        uuid::Uuid::parse_str(&category_id).ok()
-    })
-}
-
-pub(super) fn start_pointer_drag(
-    pointer_drag: RwSignal<Option<PointerDragState>>,
-    item_id: uuid::Uuid,
-    source_category: Option<uuid::Uuid>,
-    event: &leptos::ev::PointerEvent,
-) {
-    if drag_disabled() || pointer_target_is_interactive(event) {
-        return;
+    fn key(&self) -> String {
+        self.0.to_string()
     }
 
-    pointer_drag.set(Some(PointerDrag::begin(
-        WishlistDrag {
-            item_id,
-            source_category,
-            target_category: None,
-        },
-        event,
-        (0, 0),
-        false,
-    )));
-}
-
-pub(super) fn pointer_drag_transform(
-    pointer_drag: RwSignal<Option<PointerDragState>>,
-    item_id: uuid::Uuid,
-) -> Signal<String> {
-    Signal::derive(move || {
-        pointer_drag
-            .get()
-            .filter(|drag| drag.payload.item_id == item_id && drag.dragging)
-            .map(|drag| follow_transform(drag.x - drag.start_x, drag.y - drag.start_y))
-            .unwrap_or_else(|| "translate3d(0, 0, 0)".to_string())
-    })
+    fn decode_target(value: &str) -> Option<Self::Target> {
+        if value == "uncategorized" {
+            Some(None)
+        } else {
+            uuid::Uuid::parse_str(value).ok().map(Some)
+        }
+    }
 }
 
 #[component]
@@ -84,39 +49,13 @@ pub(super) fn WishlistListing(
     current_member: Member,
     show_needs_feedback: RwSignal<bool>,
     on_filter_changed: Callback<bool>,
-    #[cfg_attr(feature = "ssr", allow(unused_variables))] on_category_moved: Callback<(
-        uuid::Uuid,
-        Option<uuid::Uuid>,
-    )>,
+    on_category_moved: Callback<(uuid::Uuid, Option<uuid::Uuid>)>,
 ) -> AnyView {
     let metadata_options = expect_context::<RwSignal<SongMetadataOptions>>();
     let category_groups = Memo::new(move |_| {
         group_wishlist_items_by_category(visible_items.get(), metadata_options.get().categories)
     });
     let member_store = StoredValue::new(current_member);
-    let pointer_drag = RwSignal::new(None::<PointerDragState>);
-    provide_context(pointer_drag);
-    #[cfg(feature = "hydrate")]
-    {
-        listen_pointer_drag(
-            pointer_drag,
-            true,
-            move |mut drag| {
-                drag.payload.target_category = category_at_point(drag.x, drag.y);
-                pointer_drag.set(Some(drag));
-            },
-            move |drag, x, y| {
-                let target_category = category_at_point(x, y).or(drag.payload.target_category);
-                if drag.dragging
-                    && let Some(target_category) = target_category
-                    && target_category != drag.payload.source_category
-                {
-                    on_category_moved.run((drag.payload.item_id, target_category));
-                }
-            },
-            |_| {},
-        );
-    }
     view! {
         <section class="card wishlist-listing">
             <header class="wishlist-listing-header">
@@ -159,107 +98,149 @@ pub(super) fn WishlistListing(
             <Show when=move || !items.get().is_empty() && visible_items.get().is_empty()>
                 <p class="wishlist-empty">{move || tr!("wishlist-no-feedback-pending")}</p>
             </Show>
-            <div
-                class="wishlist-category-groups"
-                class:is-pointer-dragging=move || {
-                    pointer_drag.get().is_some_and(|drag| drag.dragging)
-                }
-            >
-                <For
-                    each=move || category_groups.get()
-                    key=WishlistCategoryGroup::key
-                    children=move |group| {
-                        let group_key = group.key();
-                        let category_name = group
-                            .category
-                            .as_ref()
-                            .map(|category| category.name.clone())
-                            .unwrap_or_else(|| tr!("wishlist-uncategorized"));
-                        let category_id = group.category.as_ref().map(|category| category.id);
-                        let category_target = category_id.map(|id| id.to_string()).unwrap_or_default();
-                        let group_entries = Memo::new(move |_| {
-                            category_groups
-                                .get()
-                                .into_iter()
-                                .find(|group| group.key() == group_key)
-                                .map(|group| group.entries)
-                                .unwrap_or_default()
-                        });
-                        let entry_count = Memo::new(move |_| group_entries.get().len());
-                        view! {
-                            <section
-                                class="wishlist-category-group"
-                                data-testid="wishlist-category-group"
-                                data-category-id=category_target
-                                class:is-pointer-drop-target=move || {
-                                    pointer_drag.get().is_some_and(|drag| {
-                                        drag.dragging
-                                            && drag.payload.target_category == Some(category_id)
-                                    })
-                                }
-                            >
-                                <div class="wishlist-category-header">
-                                    <h3>{category_name}</h3>
-                                    <span class="wishlist-category-count">{move || entry_count.get().to_string()}</span>
-                                </div>
-                                <div class="wishlist-items">
-                                    <Show
-                                        when=move || !group_entries.get().is_empty()
-                                        fallback=|| view! { <p class="wishlist-column-empty">{move || tr!("wishlist-column-empty")}</p> }
-                                    >
-                                        <For
-                                            each=move || group_entries.get()
-                                            key=WishlistDisplayEntry::key
-                                            children=move |entry| match entry {
-                                                WishlistDisplayEntry::Song(item) => view! {
-                                                    <div class="wishlist-medley-song">
-                                                        <WishlistRow
-                                                            item=*item
-                                                            current_member=member_store.read_value().clone()
-                                                        />
-                                                    </div>
-                                                }
-                                                .into_any(),
-                                                WishlistDisplayEntry::Medley { id } => view! {
-                                                    <WishlistMedley
-                                                        id
-                                                        items
-                                                    />
-                                                }
-                                                .into_any(),
-                                            }
-                                        />
-                                    </Show>
-                                </div>
-                                <div class="wishlist-category-actions">
-                                    <a
-                                        class="btn btn-ghost btn-sm wishlist-add-song-column"
-                                        href=match category_id {
-                                            Some(id) => format!("/song/new?category={id}"),
-                                            None => "/song/new".to_string(),
-                                        }
-                                        data-testid=format!("wishlist-add-song-category-{}", category_id.map(|id| id.to_string()).unwrap_or_else(|| "uncategorized".to_string()))
-                                    >
-                                        {move || tr!("wishlist-add-button")}
-                                    </a>
-                                </div>
-                            </section>
-                        }
+            <DragDropArea
+                on_drop=Callback::new(move |drop: Drop<WishlistDrag>| {
+                    let source = items
+                        .get_untracked()
+                        .iter()
+                        .find(|item| item.id == drop.item.0)
+                        .map(item_category_id);
+                    if source != Some(drop.target) {
+                        on_category_moved.run((drop.item.0, drop.target));
                     }
-                />
-            </div>
+                })
+            >
+                <div class="wishlist-category-groups">
+                    <For
+                        each=move || category_groups.get()
+                        key=WishlistCategoryGroup::key
+                        children=move |group| {
+                            let group_key = group.key();
+                            let category_name = group
+                                .category
+                                .as_ref()
+                                .map(|category| category.name.clone())
+                                .unwrap_or_else(|| tr!("wishlist-uncategorized"));
+                            let category_id = group.category.as_ref().map(|category| category.id);
+                            let category_target = category_id.map(|id| id.to_string()).unwrap_or_default();
+                            let group_entries = Memo::new(move |_| {
+                                category_groups
+                                    .get()
+                                    .into_iter()
+                                    .find(|group| group.key() == group_key)
+                                    .map(|group| group.entries)
+                                    .unwrap_or_default()
+                            });
+                            let entry_count = Memo::new(move |_| group_entries.get().len());
+                            view! {
+                                <Droppable target=category_id exact=true>
+                                    <section
+                                        class="wishlist-category-group"
+                                        data-testid="wishlist-category-group"
+                                        data-category-id=category_target
+                                    >
+                                        <div class="wishlist-category-header">
+                                            <h3>{category_name}</h3>
+                                            <span class="wishlist-category-count">{move || entry_count.get().to_string()}</span>
+                                        </div>
+                                        <div class="wishlist-items" data-drop-list="">
+                                            <Show
+                                                when=move || !group_entries.get().is_empty()
+                                                fallback=|| view! { <p class="wishlist-column-empty">{move || tr!("wishlist-column-empty")}</p> }
+                                            >
+                                                <For
+                                                    each=move || group_entries.get()
+                                                    key=WishlistDisplayEntry::key
+                                                    children=move |entry| match entry {
+                                                        WishlistDisplayEntry::Song(item) => {
+                                                            let item_id = item.id;
+                                                            view! {
+                                                                <div class="wishlist-medley-song">
+                                                                    <Draggable item=WishlistDrag(item_id)>
+                                                                        <WishlistRow
+                                                                            item=*item
+                                                                            current_member=member_store.read_value().clone()
+                                                                        />
+                                                                    </Draggable>
+                                                                </div>
+                                                            }
+                                                            .into_any()
+                                                        }
+                                                        WishlistDisplayEntry::Medley { id } => view! {
+                                                            <WishlistMedley
+                                                                id
+                                                                items
+                                                            />
+                                                        }
+                                                        .into_any(),
+                                                    }
+                                                />
+                                            </Show>
+                                        </div>
+                                        <div class="wishlist-category-actions">
+                                            <a
+                                                class="btn btn-ghost btn-sm wishlist-add-song-column"
+                                                href=match category_id {
+                                                    Some(id) => format!("/song/new?category={id}"),
+                                                    None => "/song/new".to_string(),
+                                                }
+                                                data-testid=format!("wishlist-add-song-category-{}", category_id.map(|id| id.to_string()).unwrap_or_else(|| "uncategorized".to_string()))
+                                            >
+                                                {move || tr!("wishlist-add-button")}
+                                            </a>
+                                        </div>
+                                    </section>
+                                </Droppable>
+                            }
+                        }
+                    />
+                </div>
+            </DragDropArea>
         </section>
     }
     .into_any()
+}
+
+pub(super) fn apply_wishlist_category(
+    items: RwSignal<Vec<WishlistItem>>,
+    metadata_options: RwSignal<SongMetadataOptions>,
+    item_id: uuid::Uuid,
+    category_id: Option<uuid::Uuid>,
+) {
+    let category = metadata_options
+        .get_untracked()
+        .categories
+        .into_iter()
+        .find(|category| Some(category.id) == category_id);
+    items.update(|items| {
+        let medley_id = items
+            .iter()
+            .find(|item| item.id == item_id)
+            .and_then(|item| item.medley_id);
+        for item in items.iter_mut().filter(|item| {
+            item.id == item_id || medley_id.is_some_and(|id| item.medley_id == Some(id))
+        }) {
+            item.song_category = category.clone();
+            if item.medley_id.is_some() {
+                item.medley_category = category.clone();
+            }
+        }
+        super::grouping::sort_wishlist_items(items);
+    });
+}
+
+fn item_category_id(item: &WishlistItem) -> Option<uuid::Uuid> {
+    if item.medley_id.is_some() {
+        item.medley_category.as_ref().map(|category| category.id)
+    } else {
+        item.song_category.as_ref().map(|category| category.id)
+    }
 }
 
 #[component]
 fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView {
     let item = RwSignal::new(item);
     let item_id = item.get_untracked().id;
-
-    let pointer_drag = expect_context::<RwSignal<Option<PointerDragState>>>();
-    let drag_transform = pointer_drag_transform(pointer_drag, item_id);
     let navigate = use_navigate();
     let member_id = current_member.id;
 
@@ -269,37 +250,9 @@ fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView {
             class:needs-feedback=move || {
                 !item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
             }
-            class:is-pointer-draggable=move || item.get().medley_id.is_none()
-            class:is-pointer-dragging=move || {
-                item.get().medley_id.is_none()
-                    && pointer_drag
-                        .get()
-                        .is_some_and(|drag| drag.payload.item_id == item_id && drag.dragging)
-            }
-            style:transform=move || {
-                if item.get().medley_id.is_none() {
-                    drag_transform.get()
-                } else {
-                    "translate3d(0, 0, 0)".to_string()
-                }
-            }
-            on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                let item = item.get_untracked();
-                if item.medley_id.is_some() {
-                    return;
-                }
-
-                start_pointer_drag(
-                    pointer_drag,
-                    item_id,
-                    item.song_category.map(|category| category.id),
-                    &event,
-                );
-            }
-            on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
                 event.stop_propagation();
-                if !crate::pages::drag_session::click_target_is_interactive(&event) {
+                if !click_target_is_interactive(&event) {
                     navigate(&format!("/song/{item_id}"), Default::default());
                 }
             }

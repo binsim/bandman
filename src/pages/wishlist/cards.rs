@@ -96,7 +96,11 @@ pub(crate) fn MedleyCardInner(songs: Signal<Vec<WishlistItem>>, href: String) ->
                 } else {
                     tr!("wishlist-medley-expand")
                 }
-                on:click=move |_| expanded.update(|expanded| *expanded = !*expanded)
+                on:click=move |_| {
+                    if !crate::components::drag_drop::click_follows_drag() {
+                        expanded.update(|expanded| *expanded = !*expanded);
+                    }
+                }
                 data-testid="medley-expand-button"
             >
                 <span aria-hidden="true">{move || if expanded.get() { "▾" } else { "▸" }}</span>

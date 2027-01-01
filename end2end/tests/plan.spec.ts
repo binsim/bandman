@@ -208,6 +208,82 @@ test("plan entries can be dragged between sections", async ({
   }
 });
 
+test("plan section drag keeps neighbors from jumping above their slot", async ({
+  page,
+  request,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Drag is disabled on small and touch screens");
+  const titles = [
+    `Plan song jump ${testRunId} prep`,
+    `Plan song jump ${testRunId} next a`,
+    `Plan song jump ${testRunId} next b`,
+  ];
+  const songs = [];
+  for (const title of titles) {
+    songs.push(await createSong(request, { title }));
+  }
+  try {
+    await addPlanEntry(request, { song: songs[0].id }, "preparing");
+    await addPlanEntry(request, { song: songs[1].id }, "next");
+    await addPlanEntry(request, { song: songs[2].id }, "next");
+    await gotoHydrated(page, "/plan");
+    const nextA = planEntry(page, titles[1]);
+    const nextB = planEntry(page, titles[2]);
+    const startA = await nextA.boundingBox();
+    const startB = await nextB.boundingBox();
+    expect(startA).not.toBeNull();
+    expect(startB).not.toBeNull();
+    const entryIds = [
+      (await nextA.getAttribute("data-plan-entry")) ?? "",
+      (await nextB.getAttribute("data-plan-entry")) ?? "",
+    ];
+    await page.evaluate((ids) => {
+      const state = window as Window & {
+        __planJumpMin?: number;
+        __planJumpRaf?: number;
+      };
+      const samples: number[] = [];
+      const tick = () => {
+        for (const id of ids) {
+          const item = document.querySelector(`[data-plan-entry="${id}"]`);
+          if (item) samples.push(item.getBoundingClientRect().top);
+        }
+        state.__planJumpMin = Math.min(...samples);
+        state.__planJumpRaf = requestAnimationFrame(tick);
+      };
+      tick();
+    }, entryIds);
+    await startPlanDrag(page, planEntry(page, titles[0]));
+    const nextBox = await planSection(page, "next").boundingBox();
+    expect(nextBox).not.toBeNull();
+    await page.mouse.move(nextBox!.x + nextBox!.width / 2, startA!.y + 8, {
+      steps: 16,
+    });
+    await expect(
+      planSection(page, "next").getByText(titles[0], { exact: true }),
+    ).toBeVisible();
+    await page.waitForTimeout(250);
+    const minTop = await page.evaluate(
+      () =>
+        (window as Window & { __planJumpMin?: number }).__planJumpMin ??
+        Number.POSITIVE_INFINITY,
+    );
+    expect(minTop).toBeGreaterThan(Math.min(startA!.y, startB!.y) - 12);
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+  } finally {
+    await page.evaluate(() => {
+      const state = window as Window & { __planJumpRaf?: number };
+      if (state.__planJumpRaf) cancelAnimationFrame(state.__planJumpRaf);
+    });
+    await deleteSongs(
+      request,
+      songs.map((song) => song.id),
+    );
+  }
+});
+
 test("two plan moves keep the same order after a reload", async ({
   page,
   request,
@@ -240,14 +316,16 @@ test("two plan moves keep the same order after a reload", async ({
       planEntry(page, before[2]),
       planEntry(page, before[0]),
     );
-    await expect.poll(visible).not.toEqual(before);
+    await expect.poll(visible).toEqual([before[2], before[0], before[1]]);
     const afterFirst = await visible();
     await dragPlanEntry(
       page,
       planEntry(page, afterFirst[0]),
       planEntry(page, afterFirst[2]),
     );
-    await expect.poll(visible).not.toEqual(afterFirst);
+    await expect
+      .poll(visible)
+      .toEqual([afterFirst[1], afterFirst[0], afterFirst[2]]);
     const afterMoves = await visible();
     await reloadHydrated(page);
     await expect.poll(visible).toEqual(afterMoves);

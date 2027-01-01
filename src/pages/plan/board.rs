@@ -2,7 +2,7 @@ use super::{
     add_dialog::PlanAddDialog,
     api::{plan_dispose_item, plan_list},
     drag::{
-        PlanDrag, create_move_queue, install_plan_drag, persist_move, reload_when_idle,
+        PlanDrag, PlanTarget, apply_local_move, create_move_queue, persist_move, reload_when_idle,
         request_remove,
     },
     entry::{PlanEntryActions, PlanEntryCard, entry_title, section_entries},
@@ -10,6 +10,7 @@ use super::{
 use crate::{
     components::{
         confirm_dialog::ConfirmDeleteDialog,
+        drag_drop::{DragDropArea, Draggable, Drop, Droppable, use_active_drag},
         icons::{PlusIcon, TrashIcon},
     },
     models::{PlanData, PlanEntry, PlanSection, ProgramEntryRef, WishlistItem},
@@ -80,14 +81,11 @@ fn PlanBoard(
     catalog: RwSignal<Vec<WishlistItem>>,
     reload: Callback<()>,
 ) -> impl IntoView {
-    let drag = RwSignal::new(Option::<PlanDrag>::None);
-    provide_context(drag);
     let save_error = RwSignal::new(Option::<String>::None);
     let adding = RwSignal::new(Option::<PlanSection>::None);
     let placing = RwSignal::new(Option::<uuid::Uuid>::None);
     let leaving = RwSignal::new(Option::<uuid::Uuid>::None);
-    let drop_section = RwSignal::new(Option::<PlanSection>::None);
-    provide_context(drop_section);
+    let snapshot_entries = StoredValue::new(None::<Vec<PlanEntry>>);
 
     let move_queue = create_move_queue(entries, save_error, reload);
     let reload = Callback::new(move |_| reload_when_idle(move_queue));
@@ -115,32 +113,61 @@ fn PlanBoard(
         }),
     });
 
-    install_plan_drag(
-        drag, entries, catalog, save_error, leaving, reload, move_queue,
-    );
-
     view! {
         <Show when=move || save_error.get().is_some()>
             <p class="form-error" role="alert">{move || save_error.get().unwrap_or_default()}</p>
         </Show>
-        <div
-            class="plan-board"
-            class:is-pointer-dragging=move || drag.get().is_some_and(|drag| drag.dragging)
-        >
-            {PlanSection::ALL.into_iter().map(|section| {
-                view! {
-                    <PlanSectionColumn
-                        section
-                        entries
-                        catalog
-                        save_error
-                        reload
-                        adding
-                    />
+        <DragDropArea
+            snapshot=move |_| {
+                snapshot_entries.set_value(Some(entries.get_untracked()));
+            }
+            restore=move |_| {
+                if let Some(previous) = snapshot_entries.get_value() {
+                    entries.set(previous);
                 }
-            }).collect_view()}
-        </div>
-        <PlanRemoveDrop drag/>
+            }
+            on_preview=Callback::new(move |drop: Drop<PlanDrag>| {
+                match drop.target {
+                    PlanTarget::Remove => {
+                        if let Some(previous) = snapshot_entries.get_value() {
+                            entries.set(previous);
+                        }
+                    }
+                    PlanTarget::Section(section) => {
+                        entries.update(|entries| {
+                            apply_local_move(entries, drop.item.0, section, drop.index);
+                        });
+                    }
+                }
+            })
+            on_drop=Callback::new(move |drop: Drop<PlanDrag>| {
+                snapshot_entries.set_value(None);
+                match drop.target {
+                    PlanTarget::Remove => {
+                        request_remove(drop.item.0, entries, catalog, leaving, save_error, reload);
+                    }
+                    PlanTarget::Section(section) => {
+                        persist_move(move_queue, drop.item.0, section, drop.index);
+                    }
+                }
+            })
+        >
+            <div class="plan-board">
+                {PlanSection::ALL.into_iter().map(|section| {
+                    view! {
+                        <PlanSectionColumn
+                            section
+                            entries
+                            catalog
+                            save_error
+                            reload
+                            adding
+                        />
+                    }
+                }).collect_view()}
+                <PlanRemoveDrop/>
+            </div>
+        </DragDropArea>
         <PlanAddDialog section=adding entries catalog reload/>
         <PlanLeaveHost leaving entries catalog reload/>
         <PlanPlaceDialog placing entries persist=Callback::new(move |(entry_id, section)| {
@@ -160,12 +187,11 @@ fn PlanSectionColumn(
     reload: Callback<()>,
     adding: RwSignal<Option<PlanSection>>,
 ) -> impl IntoView {
-    let drop_section = expect_context::<RwSignal<Option<PlanSection>>>();
     let items = Memo::new(move |_| section_entries(&entries.get(), section));
     view! {
+        <Droppable target=PlanTarget::Section(section)>
         <section
             class="plan-section card"
-            class:is-pointer-drop-target=move || drop_section.get() == Some(section)
             data-plan-section=section.as_str()
             data-testid="plan-section"
         >
@@ -182,7 +208,7 @@ fn PlanSectionColumn(
                     <PlusIcon />
                 </button>
             </header>
-            <div class="plan-section-entries">
+            <div class="plan-section-entries" data-drop-list="">
                 <Show when=move || items.get().is_empty()>
                     <p class="muted" data-testid="plan-section-empty">{move || tr!("plan-section-empty")}</p>
                 </Show>
@@ -190,32 +216,36 @@ fn PlanSectionColumn(
                     each=move || items.get()
                     key=|entry| entry.id
                     children=move |entry| {
+                        let entry_id = entry.id;
                         view! {
-                            <PlanEntryCard entry entries catalog save_error reload/>
+                            <Draggable item=PlanDrag(entry_id)>
+                                <PlanEntryCard entry entries catalog save_error reload/>
+                            </Draggable>
                         }
                     }
                 />
             </div>
         </section>
+        </Droppable>
     }
 }
 
 #[component]
-fn PlanRemoveDrop(drag: RwSignal<Option<PlanDrag>>) -> impl IntoView {
-    let remove_hot = use_context::<RwSignal<bool>>().unwrap_or_else(|| RwSignal::new(false));
+fn PlanRemoveDrop() -> impl IntoView {
+    let visible = move || use_active_drag::<PlanDrag>().is_some();
     view! {
         <Portal>
-            <div
-                class="plan-remove-drop"
-                class:is-visible=move || drag.get().is_some_and(|drag| drag.dragging)
-                class:is-active=move || remove_hot.get()
-                data-plan-remove
-                data-testid="plan-remove-drop"
-                title=move || tr!("plan-entry-remove-drop")
-                aria-label=move || tr!("plan-entry-remove")
-            >
-                <TrashIcon />
-            </div>
+            <Droppable target=PlanTarget::Remove exact=true>
+                <div
+                    class="plan-remove-drop"
+                    class:is-visible=visible
+                    data-testid="plan-remove-drop"
+                    title=move || tr!("plan-entry-remove-drop")
+                    aria-label=move || tr!("plan-entry-remove")
+                >
+                    <TrashIcon />
+                </div>
+            </Droppable>
         </Portal>
     }
 }

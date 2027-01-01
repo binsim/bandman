@@ -1,14 +1,12 @@
 use super::{
     api::program_rename_round,
-    drag::{
-        DropTarget, ProgramDrag, ProgramDragKind, category_key, drop_round_on_no_round,
-        drop_target_at, round_key, start_round_drag,
-    },
+    drag::{ProgramDragKind, ProgramTarget, category_key, round_key},
     entry::ProgramEntryRow,
     layout::{category_entries, category_rounds},
 };
 use crate::{
     components::{
+        drag_drop::{Draggable, Droppable, use_active_drag},
         icons::{ChevronDownIcon, ChevronUpIcon, TrashIcon},
         inline_edit::EditableField,
     },
@@ -27,40 +25,6 @@ pub(super) fn ProgramRoundSection(
     on_move_round: Callback<(uuid::Uuid, i32)>,
     on_dissolve_round: Callback<uuid::Uuid>,
 ) -> impl IntoView {
-    let drag = expect_context::<RwSignal<Option<ProgramDrag>>>();
-    let is_drop_target = move || {
-        drag.get().is_some_and(|drag| {
-            if !drag.dragging {
-                return false;
-            }
-            match drag.payload {
-                ProgramDragKind::Entry {
-                    entry,
-                    category_id: drag_category,
-                } => {
-                    drag_category == category_id
-                        && drop_target_at(drag.x, drag.y, category_id, entry).is_some_and(
-                            |target: DropTarget| !target.new_round && target.round_id == round_id,
-                        )
-                }
-                ProgramDragKind::Round {
-                    category_id: drag_category,
-                    ..
-                } => {
-                    round_id.is_none()
-                        && drag_category == category_id
-                        && drop_round_on_no_round(drag.x, drag.y, category_id)
-                }
-            }
-        })
-    };
-    let is_dragging = move || {
-        drag.get().is_some_and(|drag| {
-            drag.dragging
-                && matches!(drag.payload, ProgramDragKind::Round { round_id: dragged, .. } if Some(dragged) == round_id)
-        })
-    };
-    // Entries react to drops, which update `items` locally before saving.
     let entries = Memo::new(move |_| {
         category_entries(&items.get(), category_id)
             .into_iter()
@@ -68,114 +32,140 @@ pub(super) fn ProgramRoundSection(
             .collect::<Vec<_>>()
     });
     let is_empty = move || entries.get().is_empty();
-    // Empty "no round" stays available as a drop target while an entry or round is dragged.
-    let show_section = move || {
-        round_id.is_some()
-            || !is_empty()
-            || entry_dragging_in_category(drag, category_id)
-            || round_dragging_in_category(drag, category_id)
-    };
+    let show_section =
+        move || round_id.is_some() || !is_empty() || dragging_in_category(category_id);
 
     view! {
         <Show when=show_section>
-            <section
-                class="program-round"
-                class:is-unassigned=round_id.is_none()
-                class:is-pointer-drop-target=is_drop_target
-                class:is-pointer-dragging=is_dragging
-                data-program-round=round_key(round_id)
-                data-program-category=category_key(category_id)
-                data-testid="program-round"
-            >
-                <div class="program-round-body" data-reorder-preview="">
-                    {match round_id {
-                        Some(round_id) => view! {
-                            <ProgramRoundHeader
+            {move || match round_id {
+                Some(round_id) => view! {
+                    <Draggable item=ProgramDragKind::Round { round_id, category_id } handle=true>
+                        <Droppable target=ProgramTarget::Round { round_id, category_id }>
+                            <ProgramRoundBody
                                 category_id
-                                round_id
+                                round_id=Some(round_id)
+                                items
                                 rounds
+                                entries
                                 on_move_round
                                 on_dissolve_round
                             />
-                        }.into_any(),
-                        None => view! {
-                            <h3 class="program-round-title program-unassigned-title">{move || tr!("program-no-round")}</h3>
-                        }.into_any(),
-                    }}
-                    <div class="program-round-entries">
-                        <For
-                            each=move || entries.get()
-                            key=|(entry, songs)| {
-                                (
-                                    *entry,
-                                    songs
-                                        .iter()
-                                        .map(|song| (song.id, song.title.clone(), song.labels.len()))
-                                        .collect::<Vec<_>>(),
-                                )
-                            }
-                            children=move |(entry, songs)| {
-                                view! { <ProgramEntryRow entry category_id songs items rounds/> }
-                                    .into_any()
-                            }
+                        </Droppable>
+                    </Draggable>
+                }.into_any(),
+                None => view! {
+                    <Droppable target=ProgramTarget::NoRound { category_id }>
+                        <ProgramRoundBody
+                            category_id
+                            round_id=None
+                            items
+                            rounds
+                            entries
+                            on_move_round
+                            on_dissolve_round
                         />
-                        <Show when=is_empty>
-                            <p class="program-round-empty">{move || tr!("program-round-empty")}</p>
-                        </Show>
-                    </div>
-                </div>
-            </section>
+                    </Droppable>
+                }.into_any(),
+            }}
         </Show>
     }
 }
 
-fn entry_dragging_in_category(
-    drag: RwSignal<Option<ProgramDrag>>,
-    category_id: Option<uuid::Uuid>,
-) -> bool {
-    drag.get().is_some_and(|drag| {
-        drag.dragging
-            && matches!(drag.payload, ProgramDragKind::Entry { category_id: drag_category, .. } if drag_category == category_id)
-    })
+fn dragging_in_category(category_id: Option<uuid::Uuid>) -> bool {
+    match use_active_drag::<ProgramDragKind>() {
+        Some(ProgramDragKind::Entry {
+            category_id: drag_category,
+            ..
+        })
+        | Some(ProgramDragKind::Round {
+            category_id: drag_category,
+            ..
+        }) => drag_category == category_id,
+        None => false,
+    }
 }
 
-fn round_dragging_in_category(
-    drag: RwSignal<Option<ProgramDrag>>,
+#[component]
+fn ProgramRoundBody(
     category_id: Option<uuid::Uuid>,
-) -> bool {
-    drag.get().is_some_and(|drag| {
-        drag.dragging
-            && matches!(drag.payload, ProgramDragKind::Round { category_id: drag_category, .. } if drag_category == category_id)
-    })
+    round_id: Option<uuid::Uuid>,
+    items: RwSignal<Vec<WishlistItem>>,
+    rounds: RwSignal<Vec<ProgramRound>>,
+    entries: Memo<Vec<(crate::models::ProgramEntryRef, Vec<WishlistItem>)>>,
+    on_move_round: Callback<(uuid::Uuid, i32)>,
+    on_dissolve_round: Callback<uuid::Uuid>,
+) -> impl IntoView {
+    let is_empty = move || entries.get().is_empty();
+    view! {
+        <section
+            class="program-round"
+            class:is-unassigned=round_id.is_none()
+            data-program-round=round_key(round_id)
+            data-program-category=category_key(category_id)
+            data-testid="program-round"
+        >
+            <div class="program-round-body">
+                {match round_id {
+                    Some(round_id) => view! {
+                        <ProgramRoundHeader
+                            category_id
+                            round_id
+                            rounds
+                            on_move_round
+                            on_dissolve_round
+                        />
+                    }.into_any(),
+                    None => view! {
+                        <h3 class="program-round-title program-unassigned-title">{move || tr!("program-no-round")}</h3>
+                    }.into_any(),
+                }}
+                <div class="program-round-entries" data-drop-list="">
+                    <For
+                        each=move || entries.get()
+                        key=|(entry, songs)| {
+                            (
+                                *entry,
+                                songs
+                                    .iter()
+                                    .map(|song| (song.id, song.title.clone(), song.labels.len()))
+                                    .collect::<Vec<_>>(),
+                            )
+                        }
+                        children=move |(entry, songs)| {
+                            view! { <ProgramEntryRow entry category_id songs items rounds/> }
+                                .into_any()
+                        }
+                    />
+                    <Show when=is_empty>
+                        <p class="program-round-empty">{move || tr!("program-round-empty")}</p>
+                    </Show>
+                </div>
+            </div>
+        </section>
+    }
 }
 
 /// Drop area that creates a new round for the dragged entry.
 #[component]
 pub(super) fn ProgramNewRoundDrop(category_id: Option<uuid::Uuid>) -> impl IntoView {
-    let drag = expect_context::<RwSignal<Option<ProgramDrag>>>();
-    let is_drop_target = move || {
-        drag.get().is_some_and(|drag| {
-            drag.dragging
-                && matches!(
-                    drag.payload,
-                    ProgramDragKind::Entry { entry, category_id: drag_category }
-                        if drag_category == category_id
-                            && drop_target_at(drag.x, drag.y, category_id, entry)
-                                .is_some_and(|target: DropTarget| target.new_round)
-                )
-        })
+    let show_drop = move || {
+        matches!(
+            use_active_drag::<ProgramDragKind>(),
+            Some(ProgramDragKind::Entry { category_id: drag_category, .. })
+                if drag_category == category_id
+        )
     };
     view! {
-        <Show when=move || entry_dragging_in_category(drag, category_id)>
-            <div
-                class="program-new-round"
-                class:is-pointer-drop-target=is_drop_target
-                data-program-new-round="true"
-                data-program-category=category_key(category_id)
-                data-testid="program-new-round-drop"
-            >
-                {move || tr!("program-new-round-drop")}
-            </div>
+        <Show when=show_drop>
+            <Droppable target=ProgramTarget::NewRound { category_id } exact=true>
+                <div
+                    class="program-new-round"
+                    data-program-category=category_key(category_id)
+                    data-testid="program-new-round-drop"
+                >
+                    {move || tr!("program-new-round-drop")}
+                </div>
+            </Droppable>
         </Show>
     }
 }
@@ -188,7 +178,6 @@ fn ProgramRoundHeader(
     on_move_round: Callback<(uuid::Uuid, i32)>,
     on_dissolve_round: Callback<uuid::Uuid>,
 ) -> impl IntoView {
-    let drag = expect_context::<RwSignal<Option<ProgramDrag>>>();
     let suppress_round_edit = expect_context::<RwSignal<bool>>();
     let name = RwSignal::new(
         rounds
@@ -269,9 +258,7 @@ fn ProgramRoundHeader(
         <header
             class="program-round-header"
             aria-label=move || tr!("program-round-drag")
-            on:pointerdown=move |event| {
-                start_round_drag(drag, suppress_round_edit, round_id, category_id, &event)
-            }
+            data-drag-handle=""
         >
             <EditableField
                 editing

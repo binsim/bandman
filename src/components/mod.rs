@@ -1,5 +1,6 @@
 pub mod confirm_dialog;
 pub mod dismissible;
+pub mod drag_drop;
 pub mod icons;
 pub mod inline_edit;
 pub mod label_picker;

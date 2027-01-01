@@ -1,7 +1,5 @@
-use super::{
-    cards::MedleyCardInner,
-    listing::{pointer_drag_transform, start_pointer_drag},
-};
+use super::{cards::MedleyCardInner, listing::WishlistDrag};
+use crate::components::drag_drop::{Draggable, click_target_is_interactive};
 use crate::models::WishlistItem;
 use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
@@ -17,7 +15,6 @@ pub(super) fn WishlistMedley(id: uuid::Uuid, items: RwSignal<Vec<WishlistItem>>)
         songs.sort_by_key(|item| item.medley_position);
         songs
     });
-    let pointer_drag = expect_context::<RwSignal<Option<super::listing::PointerDragState>>>();
     let navigate = use_navigate();
     let medley_name = Memo::new(move |_| {
         songs
@@ -27,42 +24,27 @@ pub(super) fn WishlistMedley(id: uuid::Uuid, items: RwSignal<Vec<WishlistItem>>)
             .unwrap_or_default()
     });
     let representative_song_id = Memo::new(move |_| songs.get().first().map(|song| song.id));
-    let drag_transform = pointer_drag_transform(
-        pointer_drag,
-        representative_song_id.get_untracked().unwrap_or_default(),
-    );
     view! {
-        <section
-            class="wishlist-medley"
-            class:is-pointer-draggable=move || representative_song_id.get().is_some()
-            class:is-pointer-dragging=move || {
-                pointer_drag
-                    .get()
-                    .is_some_and(|drag| {
-                        representative_song_id.get() == Some(drag.payload.item_id) && drag.dragging
-                    })
+        {move || {
+            let song_id = representative_song_id.get().unwrap_or_default();
+            let navigate = navigate.clone();
+            view! {
+                <Draggable item=WishlistDrag(song_id)>
+                    <section
+                        class="wishlist-medley"
+                        on:click=move |event: leptos::ev::MouseEvent| {
+                            if !click_target_is_interactive(&event) {
+                                navigate(&format!("/medley/{id}"), Default::default());
+                            }
+                        }
+                        data-testid="wishlist-medley"
+                        data-medley-name=move || medley_name.get()
+                    >
+                        <MedleyCardInner songs=songs.into() href=format!("/medley/{id}")/>
+                    </section>
+                </Draggable>
             }
-            style:transform=move || drag_transform.get()
-            on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                if let Some(item_id) = representative_song_id.get_untracked() {
-                    let source_category = songs
-                        .get_untracked()
-                        .first()
-                        .and_then(|item| item.medley_category.as_ref().map(|category| category.id));
-                    start_pointer_drag(pointer_drag, item_id, source_category, &event);
-                }
-            }
-            on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
-            on:click=move |event: leptos::ev::MouseEvent| {
-                if !crate::pages::drag_session::click_target_is_interactive(&event) {
-                    navigate(&format!("/medley/{id}"), Default::default());
-                }
-            }
-            data-testid="wishlist-medley"
-            data-medley-name=move || medley_name
-        >
-            <MedleyCardInner songs=songs.into() href=format!("/medley/{id}")/>
-        </section>
+        }}
     }
     .into_any()
 }

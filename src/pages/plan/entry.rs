@@ -1,11 +1,10 @@
-use super::{
-    api::{plan_finish_entry, plan_set_note},
-    drag::{PlanDrag, start_entry_drag},
-};
+use super::api::{plan_finish_entry, plan_set_note};
 use crate::{
-    components::{icons::TrashIcon, order_buttons::OrderButtons},
+    components::{
+        drag_drop::click_target_is_interactive, icons::TrashIcon, order_buttons::OrderButtons,
+    },
     models::{PlanEntry, PlanSection, ProgramEntryRef, WishlistItem},
-    pages::{drag_session::click_target_is_interactive, wishlist::cards::CatalogEntryCard},
+    pages::wishlist::cards::CatalogEntryCard,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -27,7 +26,6 @@ pub(super) fn PlanEntryCard(
     save_error: RwSignal<Option<String>>,
     reload: Callback<()>,
 ) -> impl IntoView {
-    let drag = expect_context::<RwSignal<Option<PlanDrag>>>();
     let actions = expect_context::<PlanEntryActions>();
     let entry_id = entry.id;
     let kind = entry.kind;
@@ -136,17 +134,11 @@ pub(super) fn PlanEntryCard(
     view! {
         <article
             class="plan-entry"
-            class:is-pointer-draggable=true
-            class:is-pointer-dragging=move || {
-                drag.get().is_some_and(|drag| drag.dragging && drag.payload == entry_id)
-            }
             data-plan-entry=entry_id.to_string()
             data-testid="plan-entry"
             on:pointerdown=move |event| {
                 click_started_on_note.set(pointer_target_in_note(&event));
-                start_entry_drag(drag, entry_id, &event);
             }
-            on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
                 if click_target_is_interactive(&event) || click_started_on_note.get_untracked() {
                     click_started_on_note.set(false);
