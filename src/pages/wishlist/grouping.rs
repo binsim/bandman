@@ -191,6 +191,23 @@ mod tests {
     }
 
     #[test]
+    fn wishlist_items_sort_alphabetically_ignoring_case() {
+        let mut items = vec![
+            item("bravo", None, None, None),
+            item("Alpha", None, None, None),
+            item("charlie", None, None, None),
+        ];
+        sort_wishlist_items(&mut items);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Alpha", "bravo", "charlie"]
+        );
+    }
+
+    #[test]
     fn category_view_keeps_uncategorized_songs() {
         let groups = group_wishlist_items_by_category(
             vec![item("Uncategorized", None, None, None)],

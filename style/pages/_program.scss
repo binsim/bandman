@@ -9,15 +9,6 @@
   margin: 0;
 }
 
-.program-page .wishlist-category-groups.is-pointer-dragging {
-  overflow-x: auto;
-}
-
-.program-page .wishlist-category-groups.is-pointer-dragging .program-entry,
-.program-page .wishlist-category-groups.is-pointer-dragging .program-round {
-  will-change: transform;
-}
-
 .program-page .wishlist-category-groups.is-pointer-dragging .wishlist-category-group:has(.is-pointer-dragging) {
   position: relative;
   z-index: 20;
@@ -116,7 +107,7 @@
   }
 }
 
-@media (min-width: 701px) and (pointer: fine) {
+@media (min-width: 900px) and (pointer: fine) {
   .program-round-actions .program-round-move,
   .program-round-actions .program-round-delete {
     display: none;
@@ -146,7 +137,7 @@
   display: none;
 }
 
-@media (max-width: 700px), (pointer: coarse) {
+@media (max-width: 899px), (pointer: coarse) {
   .program-entry {
     display: flex;
     align-items: center;

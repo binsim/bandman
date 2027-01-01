@@ -622,19 +622,6 @@ body > main .wishlist-issue-sidebar-section header {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 30%, transparent);
 }
 
-.wishlist-category-groups.is-pointer-dragging {
-  overflow: visible;
-}
-
-body:has(.wishlist-category-groups.is-pointer-dragging),
-body:has(.wishlist-category-groups.is-pointer-dragging) * {
-  cursor: grabbing !important;
-}
-
-.wishlist-category-groups.is-pointer-dragging a {
-  pointer-events: none;
-}
-
 .wishlist-category-actions {
   display: flex;
   flex-wrap: wrap;
@@ -877,7 +864,6 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
   cursor: grabbing;
   opacity: 1;
   box-shadow: 0 12px 30px var(--color-shadow);
-  will-change: transform;
   animation: wishlist-drag-lift 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
@@ -1217,15 +1203,6 @@ body > main .wishlist-medley-header {
   user-select: none;
 }
 
-.wishlist-medley-edit-list.is-pointer-dragging .wishlist-medley-edit-row {
-  will-change: transform;
-}
-
-body:has(.wishlist-medley-edit-list.is-pointer-dragging),
-body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
-  cursor: grabbing !important;
-}
-
 .wishlist-medley-edit-row.is-pointer-dragging {
   position: relative;
   z-index: 10;
@@ -1233,7 +1210,6 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   cursor: grabbing;
   background: var(--color-surface-raised);
   box-shadow: 0 12px 30px var(--color-shadow);
-  will-change: transform;
   animation: wishlist-drag-lift 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
@@ -1652,6 +1628,24 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
   }
 }
 
+@media (max-width: 899px), (pointer: coarse) {
+  .wishlist-medley-drag-handle {
+    display: none;
+  }
+
+  .wishlist-medley-edit-row .wishlist-medley-order-controls {
+    display: flex;
+  }
+
+  .wishlist-medley-edit-hint-desktop {
+    display: none;
+  }
+
+  .wishlist-medley-edit-hint-mobile {
+    display: block;
+  }
+}
+
 @media (max-width: 700px) {
   .wishlist-listing-header {
     align-items: flex-start;
@@ -1691,25 +1685,9 @@ body:has(.wishlist-medley-edit-list.is-pointer-dragging) * {
     padding-block: var(--space-2);
   }
 
-  .wishlist-medley-edit-hint-desktop {
-    display: none;
-  }
-
-  .wishlist-medley-edit-hint-mobile {
-    display: block;
-  }
-
-  .wishlist-medley-drag-handle {
-    display: none;
-  }
-
   .wishlist-medley-edit-row {
     grid-template-columns: auto auto minmax(0, 1fr) auto;
     gap: var(--space-1);
-  }
-
-  .wishlist-medley-edit-row .wishlist-medley-order-controls {
-    display: flex;
   }
 
   .wishlist-medley-edit-row .btn {

@@ -68,6 +68,14 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(boardMedley.locator(".wishlist-medley-songs a")).toHaveCount(
       0,
     );
+    await boardMedley.locator(".wishlist-medley-toggle").click();
+    await expect(
+      boardMedley.locator(".wishlist-medley-songs [data-song-name]"),
+    ).toHaveCount(0);
+    await boardMedley.locator(".wishlist-medley-toggle").click();
+    await expect(
+      boardMedley.locator(".wishlist-medley-songs [data-song-name]"),
+    ).toHaveCount(2);
     await expect(boardMedley.getByTestId("wishlist-move-category")).toHaveCount(
       0,
     );
@@ -108,7 +116,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
       await page.mouse.move(startX + 24, startY, { steps: 2 });
       await expect(boardMedley).toHaveClass(/is-pointer-dragging/);
       await expect(categoryGroups).toHaveClass(/is-pointer-dragging/);
-      await expect(categoryGroups).toHaveCSS("overflow-y", "visible");
+      await expect(categoryGroups).toHaveCSS("overflow-x", "auto");
       await expect(firstSong).not.toHaveClass(/is-pointer-dragging/);
 
       const medleyMoving = await boardMedley.boundingBox();
@@ -127,9 +135,9 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
         { steps: 4 },
       );
       await expect(categoryGroups).toHaveClass(/is-pointer-dragging/);
-      await expect(categoryGroups).toHaveCSS("overflow-x", "visible");
-      await expect(categoryGroups).toHaveCSS("overflow-y", "visible");
+      await expect(categoryGroups).toHaveCSS("overflow-x", "auto");
       await expect(boardMedley).toHaveCSS("visibility", "visible");
+      await expect(boardMedley).toHaveCSS("position", "fixed");
       await expect(targetSongLink).toHaveCSS("pointer-events", "none");
 
       const dropPoint = await visibleColumnDropPoint(page, uncategorized);
@@ -472,4 +480,53 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(getSongRow(page, medleySongs[2].title)).toBeVisible();
     await expect(getSongRow(page, createdInMedley)).toBeVisible();
   });
+
+  if (role === "Member") {
+    test("phone medley can be reordered and recategorized @mobile", async ({
+      page,
+    }) => {
+      const { categoryId } = tools.fixtures();
+      await page.setViewportSize({ width: 390, height: 844 });
+      const firstTitle = `Medley phone A ${testRunId}`;
+      const secondTitle = `Medley phone B ${testRunId}`;
+      const medleyName = `Medley phone ${testRunId}`;
+      const first = await tools.createSong(page.request, { title: firstTitle });
+      const second = await tools.createSong(page.request, {
+        title: secondTitle,
+      });
+      await moveSongToCategory(page.request, first.id, categoryId);
+      await moveSongToCategory(page.request, second.id, categoryId);
+      const medleyId = await createMedley(
+        page.request,
+        [first.id, second.id],
+        medleyName,
+        categoryId,
+      );
+      try {
+        await gotoHydrated(page, `/medley/${medleyId}`);
+        await page.getByTestId("medley-edit-button").click();
+        const rows = page.locator(".wishlist-medley-edit-row h3");
+        await expect(rows).toHaveText([firstTitle, secondTitle]);
+        await page
+          .locator(".wishlist-medley-edit-row")
+          .filter({ hasText: secondTitle })
+          .getByTestId("medley-move-song-up")
+          .click();
+        await expect(rows).toHaveText([secondTitle, firstTitle]);
+        await page.getByTestId("medley-save-button").click();
+        await expect(
+          page.getByTestId("wishlist-medley-detail").locator("h3"),
+        ).toHaveText([secondTitle, firstTitle]);
+        await page.getByTestId("wishlist-detail-category").click();
+        await page.getByTestId("wishlist-move-category-uncategorized").click();
+        await expect(page.getByTestId("wishlist-detail-category")).toHaveText(
+          "Uncategorized",
+        );
+      } finally {
+        await page.request.post("/api/wishlist_disband_medley", {
+          form: { medley_id: medleyId },
+        });
+      }
+    });
+  }
 });

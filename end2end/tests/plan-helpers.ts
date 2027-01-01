@@ -101,26 +101,37 @@ export async function addPlanSpecial(
   return { id: entry.id, songId: entry.kind.Song };
 }
 
-async function settledBox(locator: Locator) {
+export async function settledBox(locator: Locator) {
   await expect(locator).toBeVisible();
-  let previous = await locator.boundingBox();
-  let stableCount = 0;
-  await expect
-    .poll(async () => {
-      const next = await locator.boundingBox();
+  const box = await locator.evaluate(async (element) => {
+    const read = () => {
+      const bounds = element.getBoundingClientRect();
+      return {
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+      };
+    };
+    let previous = read();
+    let stableCount = 0;
+    for (let frame = 0; frame < 12; frame++) {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+      const next = read();
       const stable =
-        previous !== null &&
-        next !== null &&
         Math.abs(previous.x - next.x) < 0.5 &&
         Math.abs(previous.y - next.y) < 0.5 &&
         Math.abs(previous.width - next.width) < 0.5 &&
         Math.abs(previous.height - next.height) < 0.5;
       previous = next;
       stableCount = stable ? stableCount + 1 : 0;
-      return stableCount >= 3;
-    })
-    .toBe(true);
-  return previous!;
+      if (stableCount >= 2) return previous;
+    }
+    return previous;
+  });
+  return box;
 }
 
 export async function dragPlanEntry(

@@ -6,6 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { ADMIN_FILE, gotoHydrated } from "./helpers";
+import { stubSongLookup } from "./song-lookup-stub";
 import {
   baseURL,
   createSong,
@@ -349,6 +350,7 @@ export function testWishlistRoles(
 
         test.beforeEach(async ({ page }) => {
           watchCreatedSongs(page, createdResponses);
+          await stubSongLookup(page);
           await gotoHydrated(page, "/wishlist");
           if (suite === "board") {
             Object.assign(fields, readAddSongFields(page));

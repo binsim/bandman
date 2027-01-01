@@ -1,12 +1,15 @@
 use super::{
-    drag::{ProgramDrag, ProgramDragKind, entry_key, start_entry_drag},
+    drag::{ProgramDragKind, entry_key},
     layout::{can_move_entry, category_rounds, entry_category, entry_round_id, item_matches_entry},
     listing::program_detail_href,
     listing::{PlaceTarget, ProgramEntryActions},
 };
-use crate::pages::drag_session::click_target_is_interactive;
 use crate::{
-    components::{icons::PlusIcon, order_buttons::OrderButtons},
+    components::{
+        drag_drop::{Draggable, click_target_is_interactive},
+        icons::PlusIcon,
+        order_buttons::OrderButtons,
+    },
     models::{ProgramEntryRef, ProgramRound, WishlistItem},
     pages::wishlist::add_dialog::WishlistAddDialog,
     pages::wishlist::cards::CatalogEntryCard,
@@ -24,38 +27,22 @@ pub(super) fn ProgramEntryRow(
     items: RwSignal<Vec<WishlistItem>>,
     rounds: RwSignal<Vec<ProgramRound>>,
 ) -> AnyView {
-    let drag = expect_context::<RwSignal<Option<ProgramDrag>>>();
     let actions = expect_context::<ProgramEntryActions>();
     let key = entry_key(entry);
     let is_medley = matches!(entry, ProgramEntryRef::Medley(_));
-    let is_dragging = {
-        let key = key.clone();
-        move || {
-            drag.get().is_some_and(|drag| {
-                drag.dragging
-                    && matches!(drag.payload, ProgramDragKind::Entry { entry, .. } if entry_key(entry) == key)
-            })
-        }
-    };
     let round_id = move || entry_round_id(&items.get(), entry);
     let can_move = move |delta: i32| can_move_entry(&items.get(), &rounds.get(), entry, delta);
     let navigate = use_navigate();
     let href = program_detail_href(entry);
 
     view! {
+        <Draggable item=ProgramDragKind::Entry { entry, category_id }>
         <div
             class="program-entry"
             class:wishlist-item=!is_medley
             class:wishlist-medley=is_medley
-            class:is-pointer-draggable=true
-            class:is-pointer-dragging=is_dragging
             data-program-entry=key
             data-testid="program-entry"
-            on:pointerdown=move |event| {
-                event.stop_propagation();
-                start_entry_drag(drag, entry, category_id, &event)
-            }
-            on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click={
                 let href = href.clone();
                 move |event: leptos::ev::MouseEvent| {
@@ -100,6 +87,7 @@ pub(super) fn ProgramEntryRow(
                 </Show>
             </div>
         </div>
+        </Draggable>
     }
     .into_any()
 }

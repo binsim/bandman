@@ -19,6 +19,7 @@ import {
   planAddCandidate,
   planEntry,
   planSection,
+  settledBox,
   startPlanDrag,
   type PlanSectionName,
 } from "./plan-helpers";
@@ -34,6 +35,7 @@ import {
   moveSongToCategory,
   testRunId,
 } from "./wishlist-fixtures";
+import { stubSongLookup } from "./song-lookup-stub";
 
 test.use({ storageState: ADMIN_FILE, baseURL });
 
@@ -41,6 +43,7 @@ test("songs and special wishes can be planned for rehearsal", async ({
   page,
   request,
 }) => {
+  await stubSongLookup(page);
   const songTitle = `Plan song ${testRunId}`;
   const specialTitle = `Plan special ${testRunId}`;
   const editedTitle = `Plan special edited ${testRunId}`;
@@ -208,6 +211,89 @@ test("plan entries can be dragged between sections", async ({
   }
 });
 
+test("plan section drag keeps neighbors from jumping above their slot", async ({
+  page,
+  request,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Drag is disabled on small and touch screens");
+  const titles = [
+    `Plan song jump ${testRunId}`,
+    `Plan song jump ${testRunId}a`,
+    `Plan song jump ${testRunId}b`,
+  ];
+  const songs = await Promise.all(
+    titles.map((title) => createSong(request, { title })),
+  );
+  try {
+    await addPlanEntry(request, { song: songs[0].id }, "preparing");
+    await addPlanEntry(request, { song: songs[1].id }, "next");
+    await addPlanEntry(request, { song: songs[2].id }, "next");
+    await gotoHydrated(page, "/plan");
+    const nextA = planEntry(page, titles[1]);
+    const nextB = planEntry(page, titles[2]);
+    const startA = await settledBox(nextA);
+    const startB = await settledBox(nextB);
+    const entryIds = [
+      (await nextA.getAttribute("data-plan-entry")) ?? "",
+      (await nextB.getAttribute("data-plan-entry")) ?? "",
+    ];
+    await page.evaluate((ids) => {
+      const state = window as Window & {
+        __planJumpMin?: number;
+        __planJumpRaf?: number;
+      };
+      const samples: number[] = [];
+      const tick = () => {
+        for (const id of ids) {
+          const item = document.querySelector(`[data-plan-entry="${id}"]`);
+          if (item) samples.push(item.getBoundingClientRect().top);
+        }
+        state.__planJumpMin = Math.min(...samples);
+        state.__planJumpRaf = requestAnimationFrame(tick);
+      };
+      tick();
+    }, entryIds);
+    await startPlanDrag(page, planEntry(page, titles[0]));
+    const nextBox = await planSection(page, "next").boundingBox();
+    expect(nextBox).not.toBeNull();
+    await page.mouse.move(nextBox!.x + nextBox!.width / 2, startA.y + 8, {
+      steps: 16,
+    });
+    await expect(
+      planSection(page, "next").getByText(titles[0], { exact: true }),
+    ).toBeVisible();
+    await page.waitForTimeout(250);
+    const minTop = await page.evaluate(
+      () =>
+        (window as Window & { __planJumpMin?: number }).__planJumpMin ??
+        Number.POSITIVE_INFINITY,
+    );
+    expect(minTop).toBeGreaterThan(Math.min(startA.y, startB.y) - 12);
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+    await expect(
+      planSection(page, "preparing").getByText(titles[0], { exact: true }),
+    ).toBeVisible();
+    await expect(
+      planSection(page, "next").getByText(titles[1], { exact: true }),
+    ).toBeVisible();
+    await expect(
+      planSection(page, "next").getByText(titles[2], { exact: true }),
+    ).toBeVisible();
+    await expect(page.locator("[data-drag-placeholder]")).toHaveCount(0);
+  } finally {
+    await page.evaluate(() => {
+      const state = window as Window & { __planJumpRaf?: number };
+      if (state.__planJumpRaf) cancelAnimationFrame(state.__planJumpRaf);
+    });
+    await deleteSongs(
+      request,
+      songs.map((song) => song.id),
+    );
+  }
+});
+
 test("two plan moves keep the same order after a reload", async ({
   page,
   request,
@@ -219,10 +305,9 @@ test("two plan moves keep the same order after a reload", async ({
     `Plan song reorder ${testRunId}b`,
     `Plan song reorder ${testRunId}c`,
   ];
-  const songs = [];
-  for (const title of titles) {
-    songs.push(await createSong(request, { title }));
-  }
+  const songs = await Promise.all(
+    titles.map((title) => createSong(request, { title })),
+  );
   try {
     for (const song of songs) {
       await addPlanEntry(request, { song: song.id }, "preparing");
@@ -240,14 +325,16 @@ test("two plan moves keep the same order after a reload", async ({
       planEntry(page, before[2]),
       planEntry(page, before[0]),
     );
-    await expect.poll(visible).not.toEqual(before);
+    await expect.poll(visible).toEqual([before[2], before[0], before[1]]);
     const afterFirst = await visible();
     await dragPlanEntry(
       page,
       planEntry(page, afterFirst[0]),
       planEntry(page, afterFirst[2]),
     );
-    await expect.poll(visible).not.toEqual(afterFirst);
+    await expect
+      .poll(visible)
+      .toEqual([afterFirst[1], afterFirst[0], afterFirst[2]]);
     const afterMoves = await visible();
     await reloadHydrated(page);
     await expect.poll(visible).toEqual(afterMoves);
@@ -464,12 +551,48 @@ test("plan entries can be removed by dropping them on the trash", async ({
   try {
     await addPlanEntry(request, { song: song.id }, "preparing");
     await gotoHydrated(page, "/plan");
-    await dragPlanEntry(
-      page,
-      planEntry(page, songTitle),
-      page.getByTestId("plan-remove-drop"),
-      "/api/plan_remove_entry",
+    const entry = planEntry(page, songTitle);
+    const startBox = await entry.boundingBox();
+    expect(startBox).not.toBeNull();
+    await startPlanDrag(page, entry);
+    const trash = page.getByTestId("plan-remove-drop");
+    await expect(trash).toBeVisible();
+    const startTrash = await trash.boundingBox();
+    expect(startTrash).not.toBeNull();
+    await page.mouse.move(
+      startTrash!.x + startTrash!.width / 2,
+      startTrash!.y + startTrash!.height / 2,
+      { steps: 12 },
     );
+    await expect(trash).toHaveClass(/is-approaching/);
+    await expect
+      .poll(async () => (await trash.boundingBox())?.width ?? 0)
+      .toBeGreaterThan(startTrash!.width + 40);
+    const trashBox = await trash.boundingBox();
+    expect(trashBox).not.toBeNull();
+    await page.mouse.move(
+      trashBox!.x + trashBox!.width / 2,
+      trashBox!.y + trashBox!.height / 2,
+    );
+    await expect(entry).toHaveClass(/is-pointer-removing/);
+    await expect
+      .poll(async () => (await entry.boundingBox())?.width ?? startBox!.width)
+      .toBeLessThan(startBox!.width * 0.8);
+    const removingBox = await entry.boundingBox();
+    expect(removingBox).not.toBeNull();
+    const pointerX = trashBox!.x + trashBox!.width / 2;
+    const pointerY = trashBox!.y + trashBox!.height / 2;
+    expect(pointerX).toBeGreaterThanOrEqual(removingBox!.x);
+    expect(pointerX).toBeLessThanOrEqual(removingBox!.x + removingBox!.width);
+    expect(pointerY).toBeGreaterThanOrEqual(removingBox!.y);
+    expect(pointerY).toBeLessThanOrEqual(removingBox!.y + removingBox!.height);
+    const [response] = await Promise.all([
+      page.waitForResponse((response) =>
+        response.url().includes("/api/plan_remove_entry"),
+      ),
+      page.mouse.up(),
+    ]);
+    expect(response.ok()).toBeTruthy();
     await expect(planEntry(page, songTitle)).toHaveCount(0);
   } finally {
     await deleteSongs(request, [song.id]);

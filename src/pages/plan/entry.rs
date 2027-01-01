@@ -1,11 +1,11 @@
-use super::{
-    api::{plan_finish_entry, plan_set_note},
-    drag::{PlanDrag, start_entry_drag},
-};
+use super::api::{plan_finish_entry, plan_set_note};
 use crate::{
-    components::{icons::TrashIcon, order_buttons::OrderButtons},
+    components::{
+        confirm_dialog::ConfirmDeleteDialog, drag_drop::click_target_is_interactive,
+        icons::TrashIcon, order_buttons::OrderButtons,
+    },
     models::{PlanEntry, PlanSection, ProgramEntryRef, WishlistItem},
-    pages::{drag_session::click_target_is_interactive, wishlist::cards::CatalogEntryCard},
+    pages::wishlist::cards::CatalogEntryCard,
 };
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -27,7 +27,6 @@ pub(super) fn PlanEntryCard(
     save_error: RwSignal<Option<String>>,
     reload: Callback<()>,
 ) -> impl IntoView {
-    let drag = expect_context::<RwSignal<Option<PlanDrag>>>();
     let actions = expect_context::<PlanEntryActions>();
     let entry_id = entry.id;
     let kind = entry.kind;
@@ -136,17 +135,11 @@ pub(super) fn PlanEntryCard(
     view! {
         <article
             class="plan-entry"
-            class:is-pointer-draggable=true
-            class:is-pointer-dragging=move || {
-                drag.get().is_some_and(|drag| drag.dragging && drag.payload == entry_id)
-            }
             data-plan-entry=entry_id.to_string()
             data-testid="plan-entry"
             on:pointerdown=move |event| {
                 click_started_on_note.set(pointer_target_in_note(&event));
-                start_entry_drag(drag, entry_id, &event);
             }
-            on:dragstart=move |event: leptos::ev::DragEvent| event.prevent_default()
             on:click=move |event: leptos::ev::MouseEvent| {
                 if click_target_is_interactive(&event) || click_started_on_note.get_untracked() {
                     click_started_on_note.set(false);
@@ -158,6 +151,7 @@ pub(super) fn PlanEntryCard(
             <CatalogEntryCard entry=kind songs=songs.into() href=detail_href(kind)/>
             <label
                 class="plan-entry-note"
+                data-no-drag=""
                 on:pointerdown=move |event| {
                     click_started_on_note.set(true);
                     event.stop_propagation();
@@ -238,19 +232,21 @@ pub(super) fn PlanEntryCard(
                     </button>
                 </Show>
             </div>
+            <div class="plan-entry-finish-dialog">
+                <ConfirmDeleteDialog
+                    open=confirming
+                    pending
+                    title=Signal::derive(move || tr!("plan-finish-title").to_string())
+                    message=Signal::derive(move || tr!("plan-finish-confirm").to_string())
+                    confirm_label=Signal::derive(move || tr!("plan-entry-finish").to_string())
+                    confirm_test_id="plan-confirm-finish"
+                    cancel_test_id="plan-cancel-finish"
+                    on_confirm=Callback::new(move |_| finish())
+                    popup_test_id="plan-finish-confirmation"
+                    dialog_test_id="plan-finish-dialog"
+                />
+            </div>
         </article>
-        <crate::components::confirm_dialog::ConfirmDeleteDialog
-            open=confirming
-            pending
-            title=Signal::derive(move || tr!("plan-finish-title").to_string())
-            message=Signal::derive(move || tr!("plan-finish-confirm").to_string())
-            confirm_label=Signal::derive(move || tr!("plan-entry-finish").to_string())
-            confirm_test_id="plan-confirm-finish"
-            cancel_test_id="plan-cancel-finish"
-            on_confirm=Callback::new(move |_| finish())
-            popup_test_id="plan-finish-confirmation"
-            dialog_test_id="plan-finish-dialog"
-        />
     }
 }
 

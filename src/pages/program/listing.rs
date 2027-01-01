@@ -1,7 +1,7 @@
 use super::api::{program_list, program_save_layout};
 use super::drag::{
-    ENTRY_ATTR, ProgramDrag, ROUND_ATTR, category_key, category_selector, commit_entry_change,
-    create_round_with_entry, dissolve_and_save, install_program_drag,
+    ProgramDragKind, ProgramTarget, commit_entry_change, create_round_with_entry,
+    dissolve_and_save, preview_drop,
 };
 use super::{
     layout::{
@@ -10,8 +10,8 @@ use super::{
     },
     round::{ProgramNewRoundDrop, ProgramRoundSection},
 };
+use crate::components::drag_drop::{DragDropArea, Drop, Droppable, animate_reorder, item_tops};
 use crate::models::{ProgramData, ProgramEntryRef, ProgramRound, WishlistItem};
-use crate::pages::list_reorder::{animate_reorder, item_tops};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -84,21 +84,15 @@ fn ProgramListing(
     categories: Vec<crate::models::SongCategory>,
     reload: Callback<()>,
 ) -> impl IntoView {
-    let drag = RwSignal::new(Option::<ProgramDrag>::None);
-    provide_context(drag);
     let suppress_round_edit = RwSignal::new(false);
     provide_context(suppress_round_edit);
+    let clear_round_edit = window_event_listener(leptos::ev::pointerdown, move |_| {
+        suppress_round_edit.set(false);
+    });
+    on_cleanup(move || clear_round_edit.remove());
     let save_error = RwSignal::new(Option::<String>::None);
     let save_category = queued_category_save(items, rounds, save_error, reload);
-    install_program_drag(
-        drag,
-        items,
-        rounds,
-        suppress_round_edit,
-        save_category,
-        save_error,
-        reload,
-    );
+    let snapshot = StoredValue::new(None::<(Vec<WishlistItem>, Vec<ProgramRound>)>);
 
     let on_move_round = Callback::new(move |(round_id, delta): (uuid::Uuid, i32)| {
         let mut category_id = None;
@@ -107,7 +101,7 @@ fn ProgramListing(
             .get_untracked()
             .iter()
             .find(|round| round.id == round_id)
-            .map(|round| item_tops(&category_selector(round.category_id), ROUND_ATTR))
+            .map(|_| item_tops())
             .unwrap_or_default();
         rounds.update(|rounds| {
             let Some(round) = rounds.iter().find(|round| round.id == round_id) else {
@@ -128,7 +122,7 @@ fn ProgramListing(
             moved = true;
         });
         if moved {
-            animate_reorder(previous, None, ROUND_ATTR);
+            animate_reorder(previous, None);
             save_category.run(category_id);
         }
     });
@@ -147,7 +141,7 @@ fn ProgramListing(
         let Some(category_id) = entry_category_id(&items.get_untracked(), entry) else {
             return;
         };
-        let previous = item_tops(&category_selector(category_id), ENTRY_ATTR);
+        let previous = item_tops();
         let mut moved = false;
         items.update(|items| {
             moved = move_entry_by(items, &rounds.get_untracked(), entry, delta);
@@ -180,7 +174,7 @@ fn ProgramListing(
                     PlaceTarget::NoRound => None,
                     PlaceTarget::NewRound => return,
                 };
-                let previous = item_tops(&category_selector(category_id), ENTRY_ATTR);
+                let previous = item_tops();
                 let mut moved = false;
                 items.update(|items| {
                     moved = place_entry(items, &rounds.get_untracked(), entry, round_id);
@@ -231,27 +225,109 @@ fn ProgramListing(
                 <p class="wishlist-empty" data-testid="program-empty">{move || tr!("program-empty")}</p>
             </Show>
             <super::entry::ProgramPlaceDialog items rounds/>
-            <div
-                class="wishlist-category-groups"
-                class:is-pointer-dragging=move || drag.get().is_some_and(|drag| drag.dragging)
-            >
-                {groups
-                    .into_iter()
-                    .map(|(category, name)| {
-                        let category_id = category.map(|category| category.id);
-                        view! {
-                            <ProgramCategory
-                                category_id
-                                name
-                                items
-                                rounds
-                                on_move_round
-                                on_dissolve_round
-                            />
+            <DragDropArea
+                snapshot=move |_| {
+                    snapshot.set_value(Some((items.get_untracked(), rounds.get_untracked())));
+                    suppress_round_edit.set(false);
+                }
+                restore=move |_| {
+                    if let Some((old_items, old_rounds)) = snapshot.get_value() {
+                        items.set(old_items);
+                        rounds.set(old_rounds);
+                    }
+                    suppress_round_edit.set(true);
+                }
+                on_preview=Callback::new(move |drop: Drop<ProgramDragKind>| {
+                    if matches!(
+                        (drop.item, drop.target),
+                        (
+                            ProgramDragKind::Round { .. },
+                            ProgramTarget::NoRound { .. }
+                        ) | (
+                            ProgramDragKind::Entry { .. },
+                            ProgramTarget::NewRound { .. }
+                        )
+                    ) {
+                        if let Some((old_items, old_rounds)) = snapshot.get_value() {
+                            items.set(old_items);
+                            rounds.set(old_rounds);
                         }
-                    })
-                    .collect_view()}
-            </div>
+                    } else {
+                        preview_drop(items, rounds, drop.item, drop.target, drop.index);
+                    }
+                })
+                on_drop=Callback::new(move |drop: Drop<ProgramDragKind>| {
+                    snapshot.set_value(None);
+                    match (drop.item, drop.target) {
+                        (
+                            ProgramDragKind::Round {
+                                round_id,
+                                category_id,
+                            },
+                            ProgramTarget::NoRound { .. },
+                        ) => {
+                            suppress_round_edit.set(true);
+                            dissolve_and_save(items, rounds, round_id, category_id, save_category);
+                        }
+                        (
+                            ProgramDragKind::Round { category_id, .. },
+                            ProgramTarget::Category { .. },
+                        ) => {
+                            suppress_round_edit.set(true);
+                            preview_drop(items, rounds, drop.item, drop.target, drop.index);
+                            save_category.run(category_id);
+                        }
+                        (
+                            ProgramDragKind::Entry { entry, category_id },
+                            ProgramTarget::NewRound { .. },
+                        ) => {
+                            create_round_with_entry(
+                                items,
+                                rounds,
+                                category_id,
+                                entry,
+                                save_category,
+                                save_error,
+                                reload,
+                            );
+                        }
+                        (
+                            ProgramDragKind::Entry { category_id, .. },
+                            ProgramTarget::Round { .. } | ProgramTarget::NoRound { .. },
+                        ) => {
+                            preview_drop(items, rounds, drop.item, drop.target, drop.index);
+                            rounds.update(|rounds| {
+                                super::layout::drop_empty_rounds(
+                                    &items.get_untracked(),
+                                    rounds,
+                                    category_id,
+                                );
+                            });
+                            save_category.run(category_id);
+                        }
+                        _ => {}
+                    }
+                })
+            >
+                <div class="wishlist-category-groups">
+                    {groups
+                        .into_iter()
+                        .map(|(category, name)| {
+                            let category_id = category.map(|category| category.id);
+                            view! {
+                                <ProgramCategory
+                                    category_id
+                                    name
+                                    items
+                                    rounds
+                                    on_move_round
+                                    on_dissolve_round
+                                />
+                            }
+                        })
+                        .collect_view()}
+                </div>
+            </DragDropArea>
         </section>
     }
 }
@@ -269,9 +345,10 @@ fn ProgramCategory(
     let rounds_in_category = Memo::new(move |_| category_rounds(&rounds.get(), category_id));
 
     view! {
+        <Droppable target=ProgramTarget::Category { category_id }>
         <section
             class="wishlist-category-group"
-            data-program-category=category_key(category_id)
+            data-program-category=super::drag::category_key(category_id)
             data-testid="program-category"
         >
             <div class="wishlist-category-header">
@@ -304,6 +381,7 @@ fn ProgramCategory(
                 on_dissolve_round
             />
         </section>
+        </Droppable>
     }
 }
 
