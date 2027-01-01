@@ -35,6 +35,7 @@ import {
   moveSongToCategory,
   testRunId,
 } from "./wishlist-fixtures";
+import { stubSongLookup } from "./song-lookup-stub";
 
 test.use({ storageState: ADMIN_FILE, baseURL });
 
@@ -42,6 +43,7 @@ test("songs and special wishes can be planned for rehearsal", async ({
   page,
   request,
 }) => {
+  await stubSongLookup(page);
   const songTitle = `Plan song ${testRunId}`;
   const specialTitle = `Plan special ${testRunId}`;
   const editedTitle = `Plan special edited ${testRunId}`;

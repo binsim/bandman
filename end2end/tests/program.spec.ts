@@ -18,6 +18,7 @@ import {
   moveSongToCategory,
   testRunId,
 } from "./wishlist-fixtures";
+import { stubSongLookup } from "./song-lookup-stub";
 
 test.use({ storageState: ADMIN_FILE, baseURL });
 
@@ -283,6 +284,7 @@ test("program cards open details and return to the program", async ({
   page,
   request,
 }) => {
+  await stubSongLookup(page);
   const songTitle = `Program song link ${testRunId}`;
   const editedTitle = `Program song link edited ${testRunId}`;
   const medleySongTitles = [

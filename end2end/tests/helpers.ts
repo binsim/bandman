@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import type { APIRequestContext, BrowserContext, Page } from "@playwright/test";
-import { stubSongLookup } from "./song-lookup-stub";
 
 export const ADMIN_FILE = "playwright/.auth/admin.json";
 export const PARTICIPANT_FILE = "playwright/.auth/participant.json";
@@ -29,13 +28,7 @@ export async function waitForHydration(page: Page): Promise<void> {
     .waitFor({ state: "attached" });
 }
 
-const stubbedPages = new WeakSet<Page>();
-
 export async function gotoHydrated(page: Page, path: string): Promise<void> {
-  if (!stubbedPages.has(page)) {
-    stubbedPages.add(page);
-    await stubSongLookup(page);
-  }
   await page.goto(path);
   await waitForHydration(page);
 }
