@@ -9,9 +9,12 @@ use super::{
 #[cfg(feature = "hydrate")]
 use crate::pages::drag_session::listen_pointer_drag;
 use crate::{
-    models::{Member, SongMetadataOptions, WishlistItem, WishlistStatus},
-    pages::drag_session::{
-        PointerDrag, drag_disabled, follow_transform, pointer_target_is_interactive,
+    models::{Member, SongMetadataOptions, WishlistItem},
+    pages::{
+        detail::StatusBadge,
+        drag_session::{
+            PointerDrag, drag_disabled, follow_transform, pointer_target_is_interactive,
+        },
     },
 };
 use leptos::prelude::*;
@@ -337,17 +340,15 @@ fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView {
                 <SongCardBody
                     item=item.get()
                     href=format!("/song/{item_id}")
+                    status=view! {
+                        <StatusBadge
+                            status=Signal::derive(move || item.get().status)
+                            on_plan=Signal::derive(move || item.get().on_plan)
+                            test_id="wishlist-card-status"
+                            compact=true
+                        />
+                    }.into_any()
                     extra=view! {
-                        <Show when=move || item.get().status == WishlistStatus::InProgress>
-                            <span class="badge wishlist-status-badge" data-testid="wishlist-status-in-progress">
-                                {move || tr!("wishlist-issue-in-progress")}
-                            </span>
-                        </Show>
-                        <Show when=move || item.get().status == WishlistStatus::Ready>
-                            <span class="badge wishlist-status-badge is-ready" data-testid="wishlist-status-ready">
-                                {move || tr!("wishlist-issue-ready")}
-                            </span>
-                        </Show>
                         <Show when=move || {
                             item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)
                         }>

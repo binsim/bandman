@@ -203,25 +203,29 @@ fn status_label(status: WishlistStatus, in_program: bool, on_plan: bool) -> Stri
 }
 
 #[component]
-pub(super) fn StatusBadge(
+pub(crate) fn StatusBadge(
     #[prop(into)] status: Signal<WishlistStatus>,
     #[prop(optional)] in_program: bool,
     #[prop(optional, into)] on_plan: Signal<bool>,
     #[prop(optional)] test_id: Option<&'static str>,
+    #[prop(optional)] compact: bool,
 ) -> impl IntoView {
     let stored = move || !in_program && !on_plan.get();
+    let label = move || status_label(status.get(), in_program, on_plan.get());
     view! {
         <span
             class="detail-state"
+            class:is-compact=compact
             class:is-in-progress=move || stored() && status.get() == WishlistStatus::InProgress
             class:is-ready=move || stored() && status.get() == WishlistStatus::Ready
             class:is-rejected=move || stored() && status.get() == WishlistStatus::Rejected
             class:is-in-program=in_program
             class:is-on-plan=move || !in_program && on_plan.get()
+            title=move || compact.then(label)
             data-testid=test_id.unwrap_or("")
         >
             <span aria-hidden="true"></span>
-            {move || status_label(status.get(), in_program, on_plan.get())}
+            <span class:sr-only=compact>{label}</span>
         </span>
     }
 }

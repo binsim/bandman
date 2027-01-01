@@ -236,15 +236,39 @@ button.detail-state {
   &.is-on-plan {
     background: #0f766e;
   }
-}
 
-.wishlist-status-badge {
-  background: color-mix(in srgb, #9a6700 16%, transparent);
-  color: #9a6700;
+  &.is-compact {
+    gap: 0;
+    padding: 0;
+    background: transparent;
+    color: #1a7f37;
 
-  &.is-ready {
-    background: color-mix(in srgb, #0550ae 16%, transparent);
-    color: #0550ae;
+    > span:first-child {
+      width: 0.7rem;
+      height: 0.7rem;
+      border: 0;
+      background: currentColor;
+    }
+
+    &.is-in-progress {
+      background: transparent;
+      color: #9a6700;
+    }
+
+    &.is-ready {
+      background: transparent;
+      color: #0550ae;
+    }
+
+    &.is-rejected {
+      background: transparent;
+      color: #cf222e;
+    }
+
+    &.is-on-plan {
+      background: transparent;
+      color: #0f766e;
+    }
   }
 }
 

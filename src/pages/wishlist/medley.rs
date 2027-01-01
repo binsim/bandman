@@ -2,9 +2,8 @@ use super::{
     cards::MedleyCardInner,
     listing::{pointer_drag_transform, start_pointer_drag},
 };
-use crate::models::WishlistItem;
+use crate::{models::WishlistItem, pages::detail::StatusBadge};
 use leptos::prelude::*;
-use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
 
 #[component]
@@ -62,27 +61,22 @@ pub(super) fn WishlistMedley(id: uuid::Uuid, items: RwSignal<Vec<WishlistItem>>)
             data-testid="wishlist-medley"
             data-medley-name=move || medley_name
         >
-            <MedleyCardInner songs=songs.into() href=format!("/medley/{id}")/>
-            <Show when=move || {
-                songs
-                    .get()
-                    .first()
-                    .is_some_and(|song| song.status == crate::models::WishlistStatus::InProgress)
-            }>
-                <span class="badge wishlist-status-badge" data-testid="wishlist-status-in-progress">
-                    {move || tr!("wishlist-issue-in-progress")}
-                </span>
-            </Show>
-            <Show when=move || {
-                songs
-                    .get()
-                    .first()
-                    .is_some_and(|song| song.status == crate::models::WishlistStatus::Ready)
-            }>
-                <span class="badge wishlist-status-badge is-ready" data-testid="wishlist-status-ready">
-                    {move || tr!("wishlist-issue-ready")}
-                </span>
-            </Show>
+            <MedleyCardInner
+                songs=songs.into()
+                href=format!("/medley/{id}")
+                status=view! {
+                    <StatusBadge
+                        status=Signal::derive(move || {
+                            songs.get().first().map(|song| song.status).unwrap_or_default()
+                        })
+                        on_plan=Signal::derive(move || {
+                            songs.get().first().is_some_and(|song| song.on_plan)
+                        })
+                        test_id="wishlist-card-status"
+                        compact=true
+                    />
+                }.into_any()
+            />
         </section>
     }
     .into_any()

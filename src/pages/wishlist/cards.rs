@@ -28,6 +28,7 @@ pub(crate) fn CatalogEntryCard(
 pub(crate) fn SongCardBody(
     item: WishlistItem,
     href: String,
+    #[prop(optional)] status: Option<AnyView>,
     #[prop(optional)] extra: Option<AnyView>,
 ) -> impl IntoView {
     let title = item.title.clone();
@@ -36,7 +37,8 @@ pub(crate) fn SongCardBody(
     let labels = item.labels.clone();
     view! {
         <div class="wishlist-song-summary">
-            <div>
+            <div class="wishlist-song-heading">
+                {status}
                 <h3>
                     <a
                         class="wishlist-item-title-link"
@@ -62,7 +64,11 @@ pub(crate) fn SongCardBody(
 
 /// Collapsible medley header and compact song list, matching the wishlist board.
 #[component]
-pub(crate) fn MedleyCardInner(songs: Signal<Vec<WishlistItem>>, href: String) -> impl IntoView {
+pub(crate) fn MedleyCardInner(
+    songs: Signal<Vec<WishlistItem>>,
+    href: String,
+    #[prop(optional)] status: Option<AnyView>,
+) -> impl IntoView {
     let expanded = RwSignal::new(true);
     let medley_name = Memo::new(move |_| {
         songs
@@ -102,11 +108,14 @@ pub(crate) fn MedleyCardInner(songs: Signal<Vec<WishlistItem>>, href: String) ->
                 <span aria-hidden="true">{move || if expanded.get() { "▾" } else { "▸" }}</span>
             </button>
             <div class="wishlist-medley-heading">
-                <h3>
-                    <a href=href data-testid="wishlist-open-medley-details">
-                        {move || medley_name.get()}
-                    </a>
-                </h3>
+                <div class="wishlist-song-heading">
+                    {status}
+                    <h3>
+                        <a href=href data-testid="wishlist-open-medley-details">
+                            {move || medley_name.get()}
+                        </a>
+                    </h3>
+                </div>
                 <span class="wishlist-medley-song-count">
                     {move || tr!("wishlist-medley-song-count", {"count" => song_count.get().to_string()})}
                 </span>

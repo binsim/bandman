@@ -245,6 +245,9 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
       "href",
       /\/song\//,
     );
+    await expect(line.getByTestId("wishlist-card-status")).toHaveText(
+      /Open|Offen/,
+    );
     await expect(line.getByTestId("wishliste-feedback-edit")).toHaveCount(0);
   });
 
@@ -323,13 +326,12 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(getSongRow(page, title)).toHaveCount(0);
     await page.getByTestId("filter-rejected").click();
     await expect(getSongRow(page, title)).toBeVisible();
+    await expect(
+      getSongRow(page, title).getByTestId("wishlist-card-status"),
+    ).toHaveAttribute("title", /Rejected|Abgelehnt/);
     await page.getByTestId("filter-all-songs").click();
     await expect(getSongRow(page, title)).toHaveCount(0);
 
-    const restored = await page.request.post("/api/wishlist_set_status", {
-      form: { item_id: song.id, status: "open" },
-    });
-    expect(restored.ok(), await restored.text()).toBeTruthy();
     await deleteSong(page.request, song.id);
   });
 });

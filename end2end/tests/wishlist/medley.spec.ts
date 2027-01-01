@@ -108,5 +108,10 @@ testWishlistRoles("medley", { heavyCross: false }, (tools) => {
     await expect(
       page.locator(`[data-medley-name="${roleMedleyName}"]`),
     ).toBeVisible();
+    await expect(
+      page
+        .locator(`[data-medley-name="${roleMedleyName}"]`)
+        .getByTestId("wishlist-card-status"),
+    ).toHaveText(/Open|Offen/);
   });
 });
