@@ -422,6 +422,7 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
       /Uncategorized|Ohne Kategorie/,
       categoryName,
     ]);
+    await expect(categoryEvent).toContainText(/changed the category|geändert/);
 
     await page.getByTestId("wishlist-delete").click();
     await page.getByTestId("wishlist-confirm-delete").click();
@@ -884,8 +885,11 @@ test.describe("discussion", () => {
       .click();
     await page.keyboard.press("Escape");
     await expect(panel.getByTestId("wishlist-discussion-event")).toContainText(
-      /added the label|hat das Label hinzugefügt/,
+      /added|hinzugefügt/,
     );
+    await expect(
+      panel.getByTestId("wishlist-discussion-event"),
+    ).not.toContainText(/the label|das Label|die Labels/);
     await expect(
       panel.getByTestId("wishlist-discussion-event").locator(".label-badge"),
     ).toBeVisible();

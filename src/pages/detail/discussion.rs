@@ -1052,25 +1052,29 @@ fn label_event_view(detail: &str) -> AnyView {
         .filter(|change| !change.added)
         .cloned()
         .collect::<Vec<_>>();
-    let added_text = match added.len() {
-        0 => None,
-        1 => Some(tr!("wishlist-event-label-added").to_string()),
-        _ => Some(tr!("wishlist-event-labels-added").to_string()),
-    };
-    let removed_text = match removed.len() {
-        0 => None,
-        1 => Some(tr!("wishlist-event-label-removed").to_string()),
-        _ => Some(tr!("wishlist-event-labels-removed").to_string()),
-    };
-    let mixed = !added.is_empty() && !removed.is_empty();
+    let has_added = !added.is_empty();
+    let has_removed = !removed.is_empty();
+    let mixed = has_added && has_removed;
     view! {
-        {added_text}
+        {has_added.then(|| tr!("wishlist-event-label-added"))}
         {added.into_iter().map(label_badge).collect_view()}
-        {mixed.then(|| tr!("wishlist-event-labels-and"))}
-        {removed_text}
+        {label_event_end(tr!("wishlist-event-label-added-end").to_string(), has_added)}
+        {mixed.then(|| format!(" {} ", tr!("wishlist-event-labels-and")))}
+        {has_removed.then(|| {
+            if mixed {
+                tr!("wishlist-event-label-removed-mixed")
+            } else {
+                tr!("wishlist-event-label-removed")
+            }
+        })}
         {removed.into_iter().map(label_badge).collect_view()}
+        {label_event_end(tr!("wishlist-event-label-removed-end").to_string(), has_removed)}
     }
     .into_any()
+}
+
+fn label_event_end(text: String, show: bool) -> Option<String> {
+    (show && !text.is_empty()).then_some(text)
 }
 
 fn label_badge(change: LabelChange) -> impl IntoView {
@@ -1101,11 +1105,20 @@ fn category_event_view(detail: &str) -> AnyView {
         {if changed_from {
             tr!("wishlist-event-category-from")
         } else {
-            tr!("wishlist-event-category")
+            tr!("wishlist-event-category-set")
         }}
         {from.map(|from| view! { <span class="category-badge">{from}</span> })}
         {changed_from.then(|| tr!("wishlist-event-category-to"))}
         <span class="category-badge">{to}</span>
+        {label_event_end(
+            if changed_from {
+                tr!("wishlist-event-category-changed")
+            } else {
+                tr!("wishlist-event-category-set-end")
+            }
+            .to_string(),
+            true,
+        )}
     }
     .into_any()
 }
