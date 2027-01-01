@@ -225,7 +225,11 @@ pub(crate) fn StatusBadge(
             data-testid=test_id.unwrap_or("")
         >
             <span aria-hidden="true"></span>
-            <span class:sr-only=compact>{label}</span>
+            {if compact {
+                view! { <span class="sr-only">{label}</span> }.into_any()
+            } else {
+                label.into_any()
+            }}
         </span>
     }
 }

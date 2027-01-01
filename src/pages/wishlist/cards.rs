@@ -1,5 +1,8 @@
 use super::metadata::SongMetadataBadges;
-use crate::models::{ProgramEntryRef, SongMetadataAssignment, WishlistItem};
+use crate::{
+    models::{ProgramEntryRef, SongMetadataAssignment, WishlistItem},
+    pages::detail::StatusBadge,
+};
 use leptos::prelude::*;
 use leptos_fluent::tr;
 
@@ -28,7 +31,7 @@ pub(crate) fn CatalogEntryCard(
 pub(crate) fn SongCardBody(
     item: WishlistItem,
     href: String,
-    #[prop(optional)] status: Option<AnyView>,
+    #[prop(optional)] show_status: bool,
     #[prop(optional)] extra: Option<AnyView>,
 ) -> impl IntoView {
     let title = item.title.clone();
@@ -38,7 +41,16 @@ pub(crate) fn SongCardBody(
     view! {
         <div class="wishlist-song-summary">
             <div class="wishlist-song-heading">
-                {status}
+                {show_status.then(|| {
+                    view! {
+                        <StatusBadge
+                            status=item.status
+                            on_plan=item.on_plan
+                            test_id="wishlist-card-status"
+                            compact=true
+                        />
+                    }
+                })}
                 <h3>
                     <a
                         class="wishlist-item-title-link"
@@ -67,28 +79,22 @@ pub(crate) fn SongCardBody(
 pub(crate) fn MedleyCardInner(
     songs: Signal<Vec<WishlistItem>>,
     href: String,
-    #[prop(optional)] status: Option<AnyView>,
+    #[prop(optional)] show_status: bool,
 ) -> impl IntoView {
     let expanded = RwSignal::new(true);
+    let first_song = Memo::new(move |_| songs.get().into_iter().next());
     let medley_name = Memo::new(move |_| {
-        songs
+        first_song
             .get()
-            .first()
-            .and_then(|item| item.medley_name.clone())
+            .and_then(|item| item.medley_name)
             .unwrap_or_default()
     });
-    let medley_metadata = Signal::derive(move || {
-        songs
+    let medley_metadata = Signal::derive(move || SongMetadataAssignment {
+        category: None,
+        labels: first_song
             .get()
-            .first()
-            .map(|item| SongMetadataAssignment {
-                category: None,
-                labels: item.medley_labels.clone(),
-            })
-            .unwrap_or(SongMetadataAssignment {
-                category: None,
-                labels: Vec::new(),
-            })
+            .map(|item| item.medley_labels)
+            .unwrap_or_default(),
     });
     let song_count = Memo::new(move |_| songs.get().len());
     view! {
@@ -109,7 +115,20 @@ pub(crate) fn MedleyCardInner(
             </button>
             <div class="wishlist-medley-heading">
                 <div class="wishlist-song-heading">
-                    {status}
+                    {show_status.then(|| {
+                        view! {
+                            <StatusBadge
+                                status=Signal::derive(move || {
+                                    first_song.get().map(|song| song.status).unwrap_or_default()
+                                })
+                                on_plan=Signal::derive(move || {
+                                    first_song.get().is_some_and(|song| song.on_plan)
+                                })
+                                test_id="wishlist-card-status"
+                                compact=true
+                            />
+                        }
+                    })}
                     <h3>
                         <a href=href data-testid="wishlist-open-medley-details">
                             {move || medley_name.get()}

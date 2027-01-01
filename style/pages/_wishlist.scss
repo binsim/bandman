@@ -323,16 +323,8 @@ body:has(.wishlist-category-groups.is-pointer-dragging) * {
   min-width: 0;
   width: 100%;
 
-  > div {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
   .wishlist-song-heading {
     flex-wrap: nowrap;
-    min-width: 0;
     width: 100%;
   }
 
@@ -599,10 +591,6 @@ body > main .wishlist-medley-header {
   gap: var(--space-1) var(--space-2);
   min-width: 0;
 
-  .wishlist-song-heading {
-    min-width: 0;
-  }
-
   h3 {
     flex: 1 1 auto;
     min-width: 0;
@@ -864,17 +852,10 @@ body > main .wishlist-medley-header {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .wishlist-song-summary {
-  > div {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2) var(--space-3);
-    min-width: 0;
-    flex: 1 1 auto;
-  }
-
   h3 {
     min-width: 0;
     max-width: 100%;
@@ -933,16 +914,14 @@ body > main .wishlist-medley-header {
     flex: 1 1 100%;
     max-width: none;
 
-    > div {
+    .wishlist-song-heading {
+      flex-wrap: wrap;
+    }
+
+    .wishlist-metadata-badges {
       flex-direction: column;
       align-items: flex-start;
       gap: var(--space-1);
-    }
-
-    .wishlist-song-heading {
-      flex-direction: row;
-      flex-wrap: wrap;
-      align-items: center;
     }
 
     .artist {
@@ -968,8 +947,8 @@ body > main .wishlist-medley-header {
   .wishlist-song-summary {
     max-width: none;
 
-    > div {
-      flex-direction: column;
+    .wishlist-song-heading {
+      flex-wrap: wrap;
     }
 
     .artist {

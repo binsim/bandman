@@ -200,17 +200,18 @@ button.detail-state {
 }
 
 .detail-state {
+  --detail-state-color: #1a7f37;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   padding: 0.3rem 0.7rem;
   border-radius: 999px;
-  background: #1a7f37;
+  background: var(--detail-state-color);
   color: white;
   font-size: 0.875rem;
   font-weight: 600;
 
-  > span {
+  > span:first-child {
     width: 0.45rem;
     height: 0.45rem;
     border: 1.5px solid currentColor;
@@ -218,56 +219,36 @@ button.detail-state {
   }
 
   &.is-in-progress {
-    background: #9a6700;
+    --detail-state-color: #9a6700;
   }
 
   &.is-ready {
-    background: #0550ae;
+    --detail-state-color: #0550ae;
   }
 
   &.is-rejected {
-    background: #cf222e;
+    --detail-state-color: #cf222e;
   }
 
   &.is-in-program {
-    background: #0969da;
+    --detail-state-color: #0969da;
   }
 
   &.is-on-plan {
-    background: #0f766e;
+    --detail-state-color: #0f766e;
   }
 
   &.is-compact {
     gap: 0;
     padding: 0;
-    background: transparent;
-    color: #1a7f37;
+    background: none;
+    color: var(--detail-state-color);
 
     > span:first-child {
       width: 0.7rem;
       height: 0.7rem;
       border: 0;
       background: currentColor;
-    }
-
-    &.is-in-progress {
-      background: transparent;
-      color: #9a6700;
-    }
-
-    &.is-ready {
-      background: transparent;
-      color: #0550ae;
-    }
-
-    &.is-rejected {
-      background: transparent;
-      color: #cf222e;
-    }
-
-    &.is-on-plan {
-      background: transparent;
-      color: #0f766e;
     }
   }
 }

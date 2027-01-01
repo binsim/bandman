@@ -10,11 +10,8 @@ use super::{
 use crate::pages::drag_session::listen_pointer_drag;
 use crate::{
     models::{Member, SongMetadataOptions, WishlistItem},
-    pages::{
-        detail::StatusBadge,
-        drag_session::{
-            PointerDrag, drag_disabled, follow_transform, pointer_target_is_interactive,
-        },
+    pages::drag_session::{
+        PointerDrag, drag_disabled, follow_transform, pointer_target_is_interactive,
     },
 };
 use leptos::prelude::*;
@@ -340,14 +337,7 @@ fn WishlistRow(item: WishlistItem, current_member: Member) -> AnyView {
                 <SongCardBody
                     item=item.get()
                     href=format!("/song/{item_id}")
-                    status=view! {
-                        <StatusBadge
-                            status=Signal::derive(move || item.get().status)
-                            on_plan=Signal::derive(move || item.get().on_plan)
-                            test_id="wishlist-card-status"
-                            compact=true
-                        />
-                    }.into_any()
+                    show_status=true
                     extra=view! {
                         <Show when=move || {
                             item.get().feedback.iter().any(|feedback| feedback.member_id == member_id)

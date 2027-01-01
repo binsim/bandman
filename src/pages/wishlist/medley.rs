@@ -2,7 +2,7 @@ use super::{
     cards::MedleyCardInner,
     listing::{pointer_drag_transform, start_pointer_drag},
 };
-use crate::{models::WishlistItem, pages::detail::StatusBadge};
+use crate::models::WishlistItem;
 use leptos::prelude::*;
 use leptos_router::hooks::use_navigate;
 
@@ -61,22 +61,7 @@ pub(super) fn WishlistMedley(id: uuid::Uuid, items: RwSignal<Vec<WishlistItem>>)
             data-testid="wishlist-medley"
             data-medley-name=move || medley_name
         >
-            <MedleyCardInner
-                songs=songs.into()
-                href=format!("/medley/{id}")
-                status=view! {
-                    <StatusBadge
-                        status=Signal::derive(move || {
-                            songs.get().first().map(|song| song.status).unwrap_or_default()
-                        })
-                        on_plan=Signal::derive(move || {
-                            songs.get().first().is_some_and(|song| song.on_plan)
-                        })
-                        test_id="wishlist-card-status"
-                        compact=true
-                    />
-                }.into_any()
-            />
+            <MedleyCardInner songs=songs.into() href=format!("/medley/{id}") show_status=true/>
         </section>
     }
     .into_any()
