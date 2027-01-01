@@ -100,6 +100,7 @@ web-sys = { version = "0.3", optional = true, features = [
     "Clipboard",
     "PointerEvent",
     "DomRect",
+    "CssStyleDeclaration",
     "FormData",
     "File",
     "FileList",

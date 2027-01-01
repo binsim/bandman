@@ -1,7 +1,4 @@
-use crate::components::{
-    dismissible::DismissibleLayer,
-    icons::{ChevronDownIcon, CommentsIcon},
-};
+use crate::components::{dismissible::DismissibleLayer, icons::ChevronDownIcon};
 use crate::models::WishlistStatus;
 use crate::pages::wishlist::api::wishlist_set_status;
 #[cfg(feature = "hydrate")]
@@ -72,41 +69,40 @@ pub(super) fn IssueHeading(
                         item_id
                         medley_id
                         on_status
+                        compact
                     />
                     <Show when=move || byline.get().is_some()>
                         <span class="detail-byline">{move || byline.get().unwrap_or_default()}</span>
                     </Show>
                 </div>
                 {children()}
-                <Show when=move || compact.get()>
-                    <OpenThreadsJump test_id="wishlist-issue-open-threads"/>
-                </Show>
+                <OpenThreadsJump/>
             </header>
         </div>
     }
 }
 
 #[component]
-pub(super) fn OpenThreadsJump(#[prop(into)] test_id: &'static str) -> impl IntoView {
+fn OpenThreadsJump() -> impl IntoView {
     let open_threads = expect_context::<OpenThreadCount>().0;
     view! {
         <Show when=move || open_threads.get() != 0>
             <button
                 class="discussion-open-threads-jump"
                 type="button"
-                data-testid=test_id
+                data-testid="wishlist-issue-open-threads"
                 aria-label=move || open_threads_label(open_threads.get())
                 title=move || open_threads_label(open_threads.get())
                 on:click=move |_| jump_to_open_thread()
             >
-                <CommentsIcon/>
-                <span>{move || open_threads.get().to_string()}</span>
+                <span class="discussion-open-threads-count">{move || open_threads.get().to_string()}</span>
+                <span class="discussion-open-threads-label">{move || open_threads_label(open_threads.get())}</span>
             </button>
         </Show>
     }
 }
 
-pub(super) fn open_threads_label(count: usize) -> String {
+fn open_threads_label(count: usize) -> String {
     if count == 1 {
         tr!("wishlist-open-thread-one").to_string()
     } else {
@@ -151,6 +147,7 @@ fn watch_heading_stuck(
                 }
             }
             if stuck.get_untracked() != next {
+                fade_heading_switch(&heading);
                 stuck.set(next);
             }
         };
@@ -208,27 +205,29 @@ pub(crate) fn StatusBadge(
     #[prop(optional)] in_program: bool,
     #[prop(optional, into)] on_plan: Signal<bool>,
     #[prop(optional)] test_id: Option<&'static str>,
-    #[prop(optional)] compact: bool,
+    #[prop(optional, into)] compact: Signal<bool>,
 ) -> impl IntoView {
     let stored = move || !in_program && !on_plan.get();
     let label = move || status_label(status.get(), in_program, on_plan.get());
     view! {
         <span
             class="detail-state"
-            class:is-compact=compact
+            class:is-compact=move || compact.get()
             class:is-in-progress=move || stored() && status.get() == WishlistStatus::InProgress
             class:is-ready=move || stored() && status.get() == WishlistStatus::Ready
             class:is-rejected=move || stored() && status.get() == WishlistStatus::Rejected
             class:is-in-program=in_program
             class:is-on-plan=move || !in_program && on_plan.get()
-            title=move || compact.then(label)
+            title=move || compact.get().then(label)
             data-testid=test_id.unwrap_or("")
         >
             <span aria-hidden="true"></span>
-            {if compact {
-                view! { <span class="sr-only">{label}</span> }.into_any()
-            } else {
-                label.into_any()
+            {move || {
+                if compact.get() {
+                    view! { <span class="sr-only">{label}</span> }.into_any()
+                } else {
+                    view! { <span class="detail-state-label">{label}</span> }.into_any()
+                }
             }}
         </span>
     }
@@ -245,6 +244,7 @@ pub(super) fn StatusControl(
     item_id: Option<uuid::Uuid>,
     medley_id: Option<uuid::Uuid>,
     on_status: Option<Callback<WishlistStatus>>,
+    #[prop(optional, into)] compact: Signal<bool>,
 ) -> impl IntoView {
     let on_plan_now = move || plan_only || on_plan.get();
     let editable = can_change && !in_program && !plan_only;
@@ -284,6 +284,7 @@ pub(super) fn StatusControl(
                         in_program
                         on_plan=Signal::derive(on_plan_now)
                         test_id="wishlist-issue-status"
+                        compact
                     />
                 }
             >
@@ -296,6 +297,7 @@ pub(super) fn StatusControl(
                     aria-haspopup="dialog"
                     aria-expanded=move || open.get().to_string()
                     aria-label=move || tr!("wishlist-issue-status-change")
+                    title=move || compact.get().then(|| status_label(status.get(), false, false))
                     data-testid="wishlist-issue-status"
                     disabled=move || pending.get()
                     on:click=move |event| {
@@ -304,7 +306,7 @@ pub(super) fn StatusControl(
                     }
                 >
                     <span aria-hidden="true"></span>
-                    {move || status_label(status.get(), false, false)}
+                    <span class="detail-state-label">{move || status_label(status.get(), false, false)}</span>
                     <ChevronDownIcon/>
                 </button>
                 <DismissibleLayer
@@ -346,4 +348,31 @@ pub(super) fn StatusControl(
             </Show>
         </div>
     }
+}
+
+#[cfg(feature = "hydrate")]
+fn fade_heading_switch(heading: &web_sys::HtmlElement) {
+    if heading_prefers_reduced_motion() {
+        return;
+    }
+    let _ = heading.set_attribute("data-switching", "");
+    let heading = heading.clone();
+    set_timeout(
+        move || {
+            let _ = heading.remove_attribute("data-switching");
+        },
+        std::time::Duration::from_millis(20),
+    );
+}
+
+#[cfg(feature = "hydrate")]
+fn heading_prefers_reduced_motion() -> bool {
+    web_sys::window()
+        .and_then(|window| {
+            window
+                .match_media("(prefers-reduced-motion: reduce)")
+                .ok()
+                .flatten()
+        })
+        .is_some_and(|media| media.matches())
 }

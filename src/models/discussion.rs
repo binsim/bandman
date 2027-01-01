@@ -32,6 +32,7 @@ pub struct DiscussionComment {
     pub edited_at: Option<DateTime<Utc>>,
     pub deleted: bool,
     pub attachments: Vec<DiscussionAttachment>,
+    pub revisions: Vec<crate::models::DescriptionRevision>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,7 +309,34 @@ pub async fn edit_comment(
     body: &str,
 ) -> Result<(), DiscussionError> {
     let body = validate_comment_body(body)?;
-    let updated = sqlx::query(
+    let current: Option<(Option<Uuid>, String, String)> = sqlx::query_as(
+        "SELECT author_id, body, author_name FROM wishlist_comments WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(comment_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((author_id, current_body, author_name)) = current else {
+        return Err(DiscussionError::NotFound);
+    };
+    if author_id != Some(member_id) {
+        return Err(DiscussionError::Forbidden);
+    }
+    if current_body == body {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO wishlist_comment_revisions (id, comment_id, actor_id, actor_name, body)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(comment_id)
+    .bind(member_id)
+    .bind(&author_name)
+    .bind(&current_body)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
         "UPDATE wishlist_comments
          SET body = $1, edited_at = NOW()
          WHERE id = $2 AND author_id = $3 AND deleted_at IS NULL",
@@ -316,20 +344,9 @@ pub async fn edit_comment(
     .bind(&body)
     .bind(comment_id)
     .bind(member_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
-    if updated.rows_affected() == 0 {
-        let exists: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wishlist_comments WHERE id = $1)")
-                .bind(comment_id)
-                .fetch_one(pool)
-                .await?;
-        return Err(if exists {
-            DiscussionError::Forbidden
-        } else {
-            DiscussionError::NotFound
-        });
-    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -338,7 +355,6 @@ pub async fn delete_comment(
     pool: &PgPool,
     comment_id: Uuid,
     member_id: Uuid,
-    is_admin: bool,
 ) -> Result<(), DiscussionError> {
     let row: Option<(Option<Uuid>, Option<Uuid>, Option<Uuid>)> = sqlx::query_as(
         "SELECT wishlist_item_id, medley_id, author_id FROM wishlist_comments WHERE id = $1",
@@ -349,7 +365,7 @@ pub async fn delete_comment(
     let Some((item_id, medley_id, author_id)) = row else {
         return Err(DiscussionError::NotFound);
     };
-    if !(is_admin || author_id == Some(member_id)) {
+    if author_id != Some(member_id) {
         return Err(DiscussionError::Forbidden);
     }
     let target = target_from_ids(item_id, medley_id)?;
@@ -884,6 +900,18 @@ async fn load_comments(
     .bind(medley_id)
     .fetch_all(pool)
     .await?;
+    let revisions = sqlx::query_as::<_, (Uuid, Uuid, String, String, DateTime<Utc>)>(
+        "SELECT revision.comment_id, revision.id, revision.actor_name, revision.body, revision.created_at
+         FROM wishlist_comment_revisions AS revision
+         JOIN wishlist_comments AS comment ON comment.id = revision.comment_id
+         WHERE comment.wishlist_item_id IS NOT DISTINCT FROM $1
+           AND comment.medley_id IS NOT DISTINCT FROM $2
+         ORDER BY revision.created_at DESC, revision.id DESC",
+    )
+    .bind(item_id)
+    .bind(medley_id)
+    .fetch_all(pool)
+    .await?;
 
     let parents_with_replies: std::collections::HashSet<Uuid> = rows
         .iter()
@@ -917,6 +945,18 @@ async fn load_comments(
                         file_name: file_name.clone(),
                         content_type: content_type.clone(),
                         size: *size,
+                    },
+                )
+                .collect(),
+            revisions: revisions
+                .iter()
+                .filter(|(comment_id, ..)| *comment_id == row.id)
+                .map(
+                    |(_, id, actor_name, body, created_at)| crate::models::DescriptionRevision {
+                        id: *id,
+                        actor_name: actor_name.clone(),
+                        body: body.clone(),
+                        created_at: *created_at,
                     },
                 )
                 .collect(),
@@ -1182,6 +1222,15 @@ mod tests {
         .unwrap();
         let thread = load_thread(&pool, target).await.unwrap();
         assert!(
+            thread
+                .comments
+                .iter()
+                .find(|comment| comment.id == parent)
+                .unwrap()
+                .edited_at
+                .is_none()
+        );
+        assert!(
             !thread
                 .comments
                 .iter()
@@ -1237,15 +1286,60 @@ mod tests {
             edit_comment(&pool, parent, other.id, "Nope").await,
             Err(DiscussionError::Forbidden)
         ));
+        assert!(matches!(
+            edit_comment(&pool, parent, admin.id, "Nope").await,
+            Err(DiscussionError::Forbidden)
+        ));
         edit_comment(&pool, parent, author.id, "Edited")
             .await
             .unwrap();
+        let edited_at = load_thread(&pool, target)
+            .await
+            .unwrap()
+            .comments
+            .iter()
+            .find(|comment| comment.id == parent)
+            .unwrap()
+            .edited_at;
+        assert!(edited_at.is_some());
+        assert_eq!(
+            load_thread(&pool, target)
+                .await
+                .unwrap()
+                .comments
+                .iter()
+                .find(|comment| comment.id == parent)
+                .unwrap()
+                .revisions
+                .iter()
+                .map(|revision| revision.body.as_str())
+                .collect::<Vec<_>>(),
+            ["Main comment"]
+        );
+        edit_comment(&pool, parent, author.id, "Edited")
+            .await
+            .unwrap();
+        assert_eq!(
+            load_thread(&pool, target)
+                .await
+                .unwrap()
+                .comments
+                .iter()
+                .find(|comment| comment.id == parent)
+                .unwrap()
+                .edited_at,
+            edited_at
+        );
         assert!(matches!(
-            delete_comment(&pool, parent, other.id, false).await,
+            delete_comment(&pool, parent, other.id).await,
+            Err(DiscussionError::Forbidden)
+        ));
+        assert!(matches!(
+            delete_comment(&pool, parent, admin.id).await,
             Err(DiscussionError::Forbidden)
         ));
 
-        delete_comment(&pool, parent, admin.id, true).await.unwrap();
+        delete_comment(&pool, parent, author.id).await.unwrap();
         let thread = load_thread(&pool, target).await.unwrap();
         let deleted = thread
             .comments
@@ -1255,10 +1349,8 @@ mod tests {
         assert!(deleted.deleted);
         assert!(thread.comments.iter().any(|comment| comment.id == reply));
 
-        delete_comment(&pool, reply, other.id, false).await.unwrap();
-        delete_comment(&pool, started, author.id, false)
-            .await
-            .unwrap();
+        delete_comment(&pool, reply, other.id).await.unwrap();
+        delete_comment(&pool, started, author.id).await.unwrap();
         let thread = load_thread(&pool, target).await.unwrap();
         assert!(thread.comments.is_empty());
     }
@@ -1368,9 +1460,7 @@ mod tests {
             comment_with_file(&pool, target, &admin, "score.pdf").await;
         assert!(file_exists(target, attachment_id));
 
-        delete_comment(&pool, comment_id, admin.id, true)
-            .await
-            .unwrap();
+        delete_comment(&pool, comment_id, admin.id).await.unwrap();
         assert!(!file_exists(target, attachment_id));
 
         let (_, attachment_id) = comment_with_file(&pool, target, &admin, "keep.pdf").await;

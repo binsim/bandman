@@ -65,37 +65,50 @@ pub(super) fn DescriptionPanel(
                 view! {
                     <Show when=move || can_edit || editing.get() || !description.get().is_empty() || edited>
                         <section
-                            class="detail-comment description-panel"
+                            class="description-panel"
                             class:is-empty=move || !show_body()
+                            class:is-editing=move || editing.get()
+                            aria-label=move || tr!("wishlist-description-title")
                             data-testid="wishlist-description-panel"
                         >
-                            <header class="detail-comment-header">
-                                <strong>{move || tr!("wishlist-description-title")}</strong>
-                                <Show when=move || edited>
-                                    <button
-                                        class="description-edited"
-                                        type="button"
-                                        data-testid="wishlist-description-edited"
-                                        aria-expanded=move || history_open.get().to_string()
-                                        on:click=move |_| history_open.update(|open| *open = !*open)
-                                    >
-                                        {move || tr!("wishlist-description-edited")}
-                                    </button>
-                                </Show>
-                                <Show when=move || can_edit && !editing.get()>
-                                    <EditIconButton
-                                        label=Signal::derive(move || tr!("wishlist-description-edit"))
-                                        test_id="wishlist-description-edit"
-                                        disabled=pending.into()
-                                        on_click=start_edit
-                                    />
-                                </Show>
-                            </header>
+                            <Show when=move || edited || (can_edit && !editing.get())>
+                                <div class="description-actions">
+                                    <Show when=move || edited>
+                                        <button
+                                            class="description-edited"
+                                            type="button"
+                                            data-testid="wishlist-description-edited"
+                                            aria-expanded=move || history_open.get().to_string()
+                                            on:click=move |_| history_open.update(|open| *open = !*open)
+                                        >
+                                            {move || tr!("wishlist-description-edited")}
+                                        </button>
+                                    </Show>
+                                    <Show when=move || can_edit && !editing.get()>
+                                        <EditIconButton
+                                            label=Signal::derive(move || tr!("wishlist-description-edit"))
+                                            test_id="wishlist-description-edit"
+                                            disabled=pending.into()
+                                            on_click=start_edit
+                                        />
+                                    </Show>
+                                </div>
+                            </Show>
                             <Show when=move || history_open.get() && edited>
                                 <RevisionHistory revisions=history.get_value() plain=false/>
                             </Show>
+                            <Show when=move || can_edit && !show_body()>
+                                <button
+                                    class="description-add"
+                                    type="button"
+                                    data-testid="wishlist-description-add"
+                                    on:click=move |_| start_edit.run(())
+                                >
+                                    {move || tr!("wishlist-description-add")}
+                                </button>
+                            </Show>
                             <Show when=show_body>
-                                <div class="detail-comment-body">
+                                <div class="description-body">
                                     <Show
                                         when=move || editing.get()
                                         fallback=move || view! {

@@ -1,14 +1,17 @@
+use super::description::RevisionHistory;
 #[cfg(feature = "hydrate")]
 use super::heading::OpenThreadCount;
-use super::heading::{OpenThreadsJump, StatusBadge};
+use super::heading::StatusBadge;
 use crate::components::avatar::member_avatar;
+use crate::components::confirm_dialog::ConfirmDeleteDialog;
 use crate::components::icons::{
     CheckIcon, ChevronDownIcon, CommentsIcon, DeleteIconButton, EditIconButton, LinkIcon,
+    ReopenIcon,
 };
 use crate::components::split_button::{SplitAction, SplitButton};
 use crate::models::{
-    DiscussionComment, DiscussionEvent, DiscussionThread, LabelChange, Member, MemberRole,
-    WishlistStatus, parse_label_changes,
+    DiscussionComment, DiscussionEvent, DiscussionThread, LabelChange, Member, WishlistStatus,
+    parse_label_changes,
 };
 use crate::pages::wishlist::api::wishlist_set_status;
 use chrono::{DateTime, Datelike, Utc};
@@ -77,11 +80,11 @@ pub(super) fn DiscussionPanel(
     let collapsed_threads = RwSignal::new(HashSet::<uuid::Uuid>::new());
     let expanded_gaps = RwSignal::new(HashSet::<uuid::Uuid>::new());
     view! {
-        <section class="discussion" data-testid="wishlist-discussion-panel">
-            <div class="discussion-heading">
-                <h2>{move || tr!("wishlist-discussion-title")}</h2>
-                <OpenThreadsJump test_id="wishlist-discussion-open-threads"/>
-            </div>
+        <section
+            class="discussion"
+            aria-label=move || tr!("wishlist-discussion-title")
+            data-testid="wishlist-discussion-panel"
+        >
             <div class="discussion-flow">
                 <Transition fallback=|| view! { <p class="muted">{move || tr!("wishlist-loading")}</p> }>
                     {move || match thread.get().or_else(|| last_thread.get()) {
@@ -349,6 +352,7 @@ pub(super) fn CommentForm(
     #[prop(optional)] on_success: Option<Callback<()>>,
     #[prop(optional)] show_resolve: bool,
     #[prop(optional)] resolved: bool,
+    #[prop(optional)] on_cancel: Option<Callback<()>>,
 ) -> impl IntoView {
     let body = RwSignal::new(String::new());
     let pending = RwSignal::new(false);
@@ -411,7 +415,7 @@ pub(super) fn CommentForm(
             pending.set(false);
         });
     };
-    let close_thread = move |_| {
+    let set_thread_status = move |_| {
         let Some(comment_id) = parent_id else {
             return;
         };
@@ -421,22 +425,23 @@ pub(super) fn CommentForm(
         pending.set(true);
         error.set(None);
         leptos::task::spawn_local(async move {
-            if let Err(message) = post_draft_and_mark(
-                item_id,
-                medley_id,
-                parent_id,
-                body,
-                status,
-                !in_program && !plan_only,
-                on_status,
-            )
-            .await
+            if !resolved
+                && let Err(message) = post_draft_and_mark(
+                    item_id,
+                    medley_id,
+                    parent_id,
+                    body,
+                    status,
+                    !in_program && !plan_only,
+                    on_status,
+                )
+                .await
             {
                 error.set(Some(message));
                 pending.set(false);
                 return;
             }
-            match wishlist_set_thread_resolved(comment_id, true).await {
+            match wishlist_set_thread_resolved(comment_id, !resolved).await {
                 Ok(()) => {
                     body.set(String::new());
                     reload.update(|value| *value += 1);
@@ -511,11 +516,36 @@ pub(super) fn CommentForm(
                         <button
                             class="btn btn-ghost btn-sm"
                             type="button"
-                            data-testid="wishlist-thread-resolve"
+                            data-testid=if resolved {
+                                "wishlist-thread-reopen"
+                            } else {
+                                "wishlist-thread-resolve"
+                            }
                             disabled=move || pending.get()
-                            on:click=close_thread
+                            on:click=set_thread_status
                         >
-                            {move || tr!("wishlist-thread-resolve")}
+                            {move || {
+                                if resolved {
+                                    tr!("wishlist-thread-reopen")
+                                } else {
+                                    tr!("wishlist-thread-resolve")
+                                }
+                            }}
+                        </button>
+                    </Show>
+                    <Show when=move || on_cancel.is_some()>
+                        <button
+                            class="btn btn-ghost btn-sm"
+                            type="button"
+                            data-testid="wishlist-comment-reply-close"
+                            disabled=move || pending.get()
+                            on:click=move |_| {
+                                if let Some(on_cancel) = on_cancel {
+                                    on_cancel.run(());
+                                }
+                            }
+                        >
+                            {move || tr!("admin-cancel")}
                         </button>
                     </Show>
                     <Show
@@ -523,13 +553,7 @@ pub(super) fn CommentForm(
                         fallback=move || view! {
                             <button class="btn btn-primary btn-sm" type="submit" data-testid="wishlist-discussion-submit"
                                 disabled=move || pending.get()>
-                                {move || {
-                                    if resolved {
-                                        tr!("wishlist-thread-reopen")
-                                    } else {
-                                        tr!("wishlist-comment-reply")
-                                    }
-                                }}
+                                {move || tr!("wishlist-comment-reply")}
                             </button>
                         }
                     >
@@ -710,15 +734,8 @@ fn CommentThread(
         }
     };
     let reply_open = RwSignal::new(false);
-    let show_reply_form = move || {
-        if deleted {
-            false
-        } else if is_thread {
-            replies_open() || !has_replies
-        } else {
-            reply_open.get()
-        }
-    };
+    let can_reply = move || !deleted && (!is_thread || replies_open() || !has_replies);
+    let show_reply_form = move || can_reply() && reply_open.get();
     let resolve_pending = RwSignal::new(false);
     let resolve_error = RwSignal::new(Option::<String>::None);
     let set_resolved = move |_| {
@@ -727,12 +744,22 @@ fn CommentThread(
         }
         resolve_pending.set(true);
         resolve_error.set(None);
+        let next_resolved = !resolved;
         leptos::task::spawn_local(async move {
-            match wishlist_set_thread_resolved(comment_id, true).await {
+            match wishlist_set_thread_resolved(comment_id, next_resolved).await {
                 Ok(()) => {
-                    expanded_threads.update(|ids| {
-                        ids.remove(&comment_id);
-                    });
+                    if next_resolved {
+                        expanded_threads.update(|ids| {
+                            ids.remove(&comment_id);
+                        });
+                    } else {
+                        expanded_threads.update(|ids| {
+                            ids.insert(comment_id);
+                        });
+                        collapsed_threads.update(|ids| {
+                            ids.remove(&comment_id);
+                        });
+                    }
                     reload.update(|value| *value += 1);
                 }
                 Err(message) => resolve_error.set(Some(message.to_string())),
@@ -758,12 +785,11 @@ fn CommentThread(
                     member=member.clone()
                     reload
                     resolved=is_thread && resolved
-                    can_resolve=is_thread && !resolved && !deleted
+                    open=is_thread && !resolved
+                    can_resolve=is_thread && !deleted
                     resolve_pending
                     on_resolve=Callback::new(set_resolved)
-                    show_reply=Signal::derive(move || {
-                        !is_thread && !deleted && !reply_open.get()
-                    })
+                    show_reply=Signal::derive(move || !is_thread && can_reply() && !reply_open.get())
                     on_reply=Callback::new(move |_| reply_open.set(true))
                 />
                 <Show when=move || has_replies>
@@ -812,6 +838,16 @@ fn CommentThread(
                         }).collect_view()}
                     </div>
                 </Show>
+                <Show when=move || is_thread && can_reply() && !reply_open.get()>
+                    <button
+                        class="discussion-thread-reply"
+                        type="button"
+                        data-testid="wishlist-comment-reply-open"
+                        on:click=move |_| reply_open.set(true)
+                    >
+                        {move || tr!("wishlist-comment-reply-placeholder")}
+                    </button>
+                </Show>
                 <Show when=show_reply_form>
                     <CommentForm
                         item_id
@@ -823,9 +859,11 @@ fn CommentThread(
                         in_program
                         plan_only
                         on_status
-                        show_resolve=is_thread && !resolved
+                        show_resolve=is_thread
                         resolved
+                        on_cancel=Callback::new(move |_| reply_open.set(false))
                         on_success=Callback::new(move |_| {
+                            reply_open.set(false);
                             expanded_threads.update(|ids| {
                                 ids.insert(comment_id);
                             });
@@ -867,6 +905,7 @@ fn CommentBody(
     member: Member,
     reload: RwSignal<u32>,
     #[prop(optional)] resolved: bool,
+    #[prop(optional)] open: bool,
     #[prop(optional)] nested: bool,
     #[prop(optional)] can_resolve: bool,
     #[prop(optional)] resolve_pending: Option<RwSignal<bool>>,
@@ -877,17 +916,36 @@ fn CommentBody(
     let comment_id = comment.id;
     let author = comment.author_name.clone();
     let avatar_name = author.clone();
+    let header_avatar_name = avatar_name.clone();
     let created_at = comment.created_at;
+    let edited = comment.edited_at.is_some();
+    let revisions = StoredValue::new(comment.revisions.clone());
+    let history_open = RwSignal::new(false);
     let html = comment.html.clone();
     let deleted = comment.deleted;
     let can_edit = comment.author_id == Some(member.id) && !deleted;
-    let can_delete =
-        (comment.author_id == Some(member.id) || member.role == MemberRole::Admin) && !deleted;
+    let can_delete = can_edit;
     let editing = RwSignal::new(false);
+    let original_body = StoredValue::new(comment.body.clone());
     let draft = RwSignal::new(comment.body.clone());
     let pending = RwSignal::new(false);
+    let confirming_delete = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     let attachments = comment.attachments.clone();
+    let delete_comment = move |_| {
+        pending.set(true);
+        error.set(None);
+        leptos::task::spawn_local(async move {
+            match wishlist_delete_comment(comment_id).await {
+                Ok(()) => {
+                    confirming_delete.set(false);
+                    reload.update(|value| *value += 1);
+                }
+                Err(message) => error.set(Some(message.to_string())),
+            }
+            pending.set(false);
+        });
+    };
 
     view! {
         <div class="discussion-comment-body" class:is-nested=nested>
@@ -896,13 +954,54 @@ fn CommentBody(
             </Show>
             <div>
                 <header class="detail-comment-header">
+                    <Show when=move || !nested>
+                        <span class="discussion-comment-avatar">
+                            {member_avatar(header_avatar_name.clone())}
+                        </span>
+                    </Show>
                     <strong>{author.clone()}</strong>
-                    <span class="discussion-comment-meta">
-                        {move || tr!("wishlist-commented")}
-                        <TimelineTime created_at/>
-                    </span>
+                    <TimelineTime created_at/>
+                    <Show when=move || edited && !deleted>
+                        {if revisions.get_value().is_empty() {
+                            view! {
+                                <span
+                                    class="discussion-comment-edited"
+                                    data-testid="wishlist-comment-edited"
+                                >
+                                    {move || tr!("wishlist-comment-edited")}
+                                </span>
+                            }
+                            .into_any()
+                        } else {
+                            view! {
+                                <button
+                                    class="discussion-comment-edited"
+                                    type="button"
+                                    data-testid="wishlist-comment-edited"
+                                    aria-expanded=move || history_open.get().to_string()
+                                    on:click=move |_| history_open.update(|open| *open = !*open)
+                                >
+                                    {move || tr!("wishlist-comment-edited")}
+                                </button>
+                            }
+                            .into_any()
+                        }}
+                    </Show>
+                    <Show when=move || open>
+                        <span
+                            class="discussion-thread-status is-open"
+                            data-testid="wishlist-thread-open"
+                        >
+                            {move || tr!("wishlist-thread-open")}
+                        </span>
+                    </Show>
                     <Show when=move || resolved>
-                        <span class="discussion-thread-resolved">{move || tr!("wishlist-thread-resolved")}</span>
+                        <span
+                            class="discussion-thread-status is-resolved"
+                            data-testid="wishlist-thread-resolved"
+                        >
+                            {move || tr!("wishlist-thread-resolved")}
+                        </span>
                     </Show>
                     <div class="discussion-comment-actions">
                         <Show when=move || show_reply.is_some_and(|show| show.get())>
@@ -925,9 +1024,25 @@ fn CommentBody(
                             <button
                                 class="icon-button"
                                 type="button"
-                                aria-label=move || tr!("wishlist-thread-resolve")
-                                title=move || tr!("wishlist-thread-resolve")
-                                data-testid="wishlist-thread-resolve"
+                                aria-label=move || {
+                                    if resolved {
+                                        tr!("wishlist-thread-reopen")
+                                    } else {
+                                        tr!("wishlist-thread-resolve")
+                                    }
+                                }
+                                title=move || {
+                                    if resolved {
+                                        tr!("wishlist-thread-reopen")
+                                    } else {
+                                        tr!("wishlist-thread-resolve")
+                                    }
+                                }
+                                data-testid=if resolved {
+                                    "wishlist-thread-reopen"
+                                } else {
+                                    "wishlist-thread-resolve"
+                                }
                                 disabled=move || resolve_pending.is_some_and(|pending| pending.get())
                                 on:click=move |_| {
                                     if let Some(on_resolve) = on_resolve {
@@ -935,7 +1050,11 @@ fn CommentBody(
                                     }
                                 }
                             >
-                                <CheckIcon/>
+                                {if resolved {
+                                    view! { <ReopenIcon/> }.into_any()
+                                } else {
+                                    view! { <CheckIcon/> }.into_any()
+                                }}
                             </button>
                         </Show>
                         <Show when=move || can_edit>
@@ -950,20 +1069,16 @@ fn CommentBody(
                                 label=Signal::derive(move || tr!("wishlist-delete"))
                                 test_id="wishlist-comment-delete"
                                 disabled=pending.into()
-                                on_click=Callback::new(move |_| {
-                                    pending.set(true);
-                                    leptos::task::spawn_local(async move {
-                                        match wishlist_delete_comment(comment_id).await {
-                                            Ok(()) => reload.update(|value| *value += 1),
-                                            Err(message) => error.set(Some(message.to_string())),
-                                        }
-                                        pending.set(false);
-                                    });
-                                })
+                                on_click=Callback::new(move |_| confirming_delete.set(true))
                             />
                         </Show>
                     </div>
                 </header>
+                <Show when=move || history_open.get() && !revisions.get_value().is_empty()>
+                    <div data-testid="wishlist-comment-history">
+                        <RevisionHistory revisions=revisions.get_value() plain=false/>
+                    </div>
+                </Show>
                 <Show
                     when=move || deleted
                     fallback=move || view! {
@@ -980,27 +1095,41 @@ fn CommentBody(
                                 on:input=move |event| draft.set(event_target_value(&event))
                                 data-testid="wishlist-comment-edit-body"
                             />
-                            <button
-                                class="btn btn-primary btn-sm"
-                                type="button"
-                                data-testid="wishlist-comment-save"
-                                disabled=move || pending.get()
-                                on:click=move |_| {
-                                    pending.set(true);
-                                    leptos::task::spawn_local(async move {
-                                        match wishlist_edit_comment(comment_id, draft.get()).await {
-                                            Ok(()) => {
-                                                editing.set(false);
-                                                reload.update(|value| *value += 1);
+                            <div class="discussion-actions">
+                                <button
+                                    class="btn btn-ghost btn-sm"
+                                    type="button"
+                                    data-testid="wishlist-comment-edit-cancel"
+                                    disabled=move || pending.get()
+                                    on:click=move |_| {
+                                        draft.set(original_body.get_value());
+                                        editing.set(false);
+                                    }
+                                >
+                                    {move || tr!("admin-cancel")}
+                                </button>
+                                <button
+                                    class="btn btn-primary btn-sm"
+                                    type="button"
+                                    data-testid="wishlist-comment-save"
+                                    disabled=move || pending.get()
+                                    on:click=move |_| {
+                                        pending.set(true);
+                                        leptos::task::spawn_local(async move {
+                                            match wishlist_edit_comment(comment_id, draft.get()).await {
+                                                Ok(()) => {
+                                                    editing.set(false);
+                                                    reload.update(|value| *value += 1);
+                                                }
+                                                Err(message) => error.set(Some(message.to_string())),
                                             }
-                                            Err(message) => error.set(Some(message.to_string())),
-                                        }
-                                        pending.set(false);
-                                    });
-                                }
-                            >
-                                {move || tr!("wishlist-comment-save")}
-                            </button>
+                                            pending.set(false);
+                                        });
+                                    }
+                                >
+                                    {move || tr!("wishlist-comment-save")}
+                                </button>
+                            </div>
                         </Show>
                     }
                 >
@@ -1019,6 +1148,16 @@ fn CommentBody(
                 <Show when=move || error.get().is_some()>
                     <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
                 </Show>
+                <ConfirmDeleteDialog
+                    open=confirming_delete
+                    pending
+                    title=Signal::derive(move || tr!("wishlist-comment-delete-title").to_string())
+                    message=Signal::derive(move || tr!("wishlist-comment-delete-confirm").to_string())
+                    on_confirm=Callback::new(delete_comment)
+                    dialog_test_id="wishlist-comment-delete-dialog"
+                    confirm_test_id="wishlist-comment-confirm-delete"
+                    cancel_test_id="wishlist-comment-cancel-delete"
+                />
             </div>
         </div>
     }
@@ -1042,7 +1181,10 @@ fn EventRow(event: DiscussionEvent) -> impl IntoView {
                         "category" => category_event_view(&event.detail),
                         "labels" => label_event_view(&event.detail),
                         "title" => title_event_view(&event.detail),
-                        _ => event_text(&event).into_any(),
+                        _ => event_copy(
+                            event_text(&event).into_any(),
+                            event_short_text(&event).into_any(),
+                        ),
                     }
                 }}
                 <TimelineTime created_at/>
@@ -1059,18 +1201,18 @@ pub(super) fn TimelineTime(
     let full = created_at.format("%d.%m.%Y, %H:%M").to_string();
     view! {
         <time
-            class="discussion-time"
+            class="discussion-time discussion-time-full"
+            datetime=created_at.to_rfc3339()
+            title=full.clone()
+        >
+            {move || timeline_time_text(created_at, plain, false)}
+        </time>
+        <time
+            class="discussion-time discussion-time-short"
             datetime=created_at.to_rfc3339()
             title=full
         >
-            {move || {
-                let label = timeline_time_label(created_at);
-                if plain {
-                    label
-                } else {
-                    format!("· {label}")
-                }
-            }}
+            {move || timeline_time_text(created_at, plain, true)}
         </time>
     }
 }
@@ -1104,26 +1246,72 @@ fn relative_time(created_at: DateTime<Utc>, now: DateTime<Utc>) -> RelativeTime 
     RelativeTime::Date
 }
 
-fn timeline_time_label(created_at: DateTime<Utc>) -> String {
+fn timeline_time_text(created_at: DateTime<Utc>, plain: bool, short: bool) -> String {
+    let label = timeline_time_label(created_at, short);
+    if plain { label } else { format!("· {label}") }
+}
+
+fn timeline_time_label(created_at: DateTime<Utc>, short: bool) -> String {
     match relative_time(created_at, Utc::now()) {
-        RelativeTime::JustNow => tr!("wishlist-time-just-now").to_string(),
-        RelativeTime::Minutes(1) => tr!("wishlist-time-minute").to_string(),
-        RelativeTime::Minutes(count) => {
-            tr!("wishlist-time-minutes", {"count" => count.to_string()}).to_string()
-        }
-        RelativeTime::Hours(1) => tr!("wishlist-time-hour").to_string(),
-        RelativeTime::Hours(count) => {
-            tr!("wishlist-time-hours", {"count" => count.to_string()}).to_string()
-        }
-        RelativeTime::Days(1) => tr!("wishlist-time-day").to_string(),
-        RelativeTime::Days(count) => {
-            tr!("wishlist-time-days", {"count" => count.to_string()}).to_string()
-        }
-        RelativeTime::Date => tr!(
-            "wishlist-time-on",
-            {"date" => short_date(created_at, Utc::now())}
+        RelativeTime::JustNow => tr!(if short {
+            "wishlist-time-just-now-short"
+        } else {
+            "wishlist-time-just-now"
+        })
+        .to_string(),
+        RelativeTime::Minutes(1) => tr!(if short {
+            "wishlist-time-minute-short"
+        } else {
+            "wishlist-time-minute"
+        })
+        .to_string(),
+        RelativeTime::Minutes(count) => tr!(
+            if short {
+                "wishlist-time-minutes-short"
+            } else {
+                "wishlist-time-minutes"
+            },
+            {"count" => count.to_string()}
         )
         .to_string(),
+        RelativeTime::Hours(1) => tr!(if short {
+            "wishlist-time-hour-short"
+        } else {
+            "wishlist-time-hour"
+        })
+        .to_string(),
+        RelativeTime::Hours(count) => tr!(
+            if short {
+                "wishlist-time-hours-short"
+            } else {
+                "wishlist-time-hours"
+            },
+            {"count" => count.to_string()}
+        )
+        .to_string(),
+        RelativeTime::Days(1) => tr!(if short {
+            "wishlist-time-day-short"
+        } else {
+            "wishlist-time-day"
+        })
+        .to_string(),
+        RelativeTime::Days(count) => tr!(
+            if short {
+                "wishlist-time-days-short"
+            } else {
+                "wishlist-time-days"
+            },
+            {"count" => count.to_string()}
+        )
+        .to_string(),
+        RelativeTime::Date => {
+            let date = short_date(created_at, Utc::now());
+            if short {
+                date
+            } else {
+                tr!("wishlist-time-on", {"date" => date}).to_string()
+            }
+        }
     }
 }
 
@@ -1175,32 +1363,49 @@ fn status_event_view(detail: &str) -> AnyView {
                 .unwrap_or(WishlistStatus::Open),
         ),
     };
-    view! {
-        {if from.is_some() {
-            tr!("wishlist-event-status-from")
-        } else {
-            tr!("wishlist-event-status")
-        }}
-        {from.map(|status| view! { <StatusBadge status/> })}
-        {from.is_some().then(|| tr!("wishlist-event-status-to"))}
-        <StatusBadge status=to/>
-        {label_event_end(
-            tr!("wishlist-event-status-changed").to_string(),
-            from.is_some(),
-        )}
-    }
-    .into_any()
+    event_copy(
+        view! {
+            {if from.is_some() {
+                tr!("wishlist-event-status-from")
+            } else {
+                tr!("wishlist-event-status")
+            }}
+            {from.map(|status| view! { <StatusBadge status/> })}
+            {from.is_some().then(|| tr!("wishlist-event-status-to"))}
+            <StatusBadge status=to/>
+            {label_event_end(
+                tr!("wishlist-event-status-changed").to_string(),
+                from.is_some(),
+            )}
+        }
+        .into_any(),
+        view! {
+            {from.map(|status| view! { <StatusBadge status/> })}
+            {from.is_some().then_some("→")}
+            <StatusBadge status=to/>
+        }
+        .into_any(),
+    )
 }
 
 fn title_event_view(detail: &str) -> AnyView {
     match detail.split_once('\n') {
-        Some((from, to)) => view! {
-            {tr!("wishlist-event-title-from", {"title" => from.to_string()})}
-            {tr!("wishlist-event-title-to", {"title" => to.to_string()})}
-            {label_event_end(tr!("wishlist-event-title-changed").to_string(), true)}
-        }
-        .into_any(),
-        None => tr!("wishlist-event-title", {"detail" => detail.to_string()}).into_any(),
+        Some((from, to)) => event_copy(
+            view! {
+                {tr!("wishlist-event-title-from", {"title" => from.to_string()})}
+                {tr!("wishlist-event-title-to", {"title" => to.to_string()})}
+                {label_event_end(tr!("wishlist-event-title-changed").to_string(), true)}
+            }
+            .into_any(),
+            view! {
+                {format!("„{from}“ → „{to}“")}
+            }
+            .into_any(),
+        ),
+        None => event_copy(
+            tr!("wishlist-event-title", {"detail" => detail.to_string()}).into_any(),
+            format!("„{detail}“").into_any(),
+        ),
     }
 }
 
@@ -1222,22 +1427,33 @@ fn label_event_view(detail: &str) -> AnyView {
     let has_added = !added.is_empty();
     let has_removed = !removed.is_empty();
     let mixed = has_added && has_removed;
-    view! {
-        {has_added.then(|| tr!("wishlist-event-label-added"))}
-        {added.into_iter().map(label_badge).collect_view()}
-        {label_event_end(tr!("wishlist-event-label-added-end").to_string(), has_added)}
-        {mixed.then(|| format!(" {} ", tr!("wishlist-event-labels-and")))}
-        {has_removed.then(|| {
-            if mixed {
-                tr!("wishlist-event-label-removed-mixed")
-            } else {
-                tr!("wishlist-event-label-removed")
-            }
-        })}
-        {removed.into_iter().map(label_badge).collect_view()}
-        {label_event_end(tr!("wishlist-event-label-removed-end").to_string(), has_removed)}
-    }
-    .into_any()
+    let added_badges = added.iter().cloned().map(label_badge).collect_view();
+    let removed_badges = removed.iter().cloned().map(label_badge).collect_view();
+    event_copy(
+        view! {
+            {has_added.then(|| tr!("wishlist-event-label-added"))}
+            {added.into_iter().map(label_badge).collect_view()}
+            {label_event_end(tr!("wishlist-event-label-added-end").to_string(), has_added)}
+            {mixed.then(|| format!(" {} ", tr!("wishlist-event-labels-and")))}
+            {has_removed.then(|| {
+                if mixed {
+                    tr!("wishlist-event-label-removed-mixed")
+                } else {
+                    tr!("wishlist-event-label-removed")
+                }
+            })}
+            {removed.into_iter().map(label_badge).collect_view()}
+            {label_event_end(tr!("wishlist-event-label-removed-end").to_string(), has_removed)}
+        }
+        .into_any(),
+        view! {
+            {has_added.then_some("+")}
+            {added_badges}
+            {has_removed.then_some("−")}
+            {removed_badges}
+        }
+        .into_any(),
+    )
 }
 
 fn label_event_end(text: String, show: bool) -> Option<String> {
@@ -1260,6 +1476,22 @@ fn event_text(event: &DiscussionEvent) -> String {
     }
 }
 
+fn event_short_text(event: &DiscussionEvent) -> String {
+    match event.kind.as_str() {
+        "medley_songs" => tr!("wishlist-event-medley-songs-short").to_string(),
+        "program" => tr!("wishlist-event-program-short").to_string(),
+        _ => event.detail.clone(),
+    }
+}
+
+fn event_copy(full: AnyView, short: AnyView) -> AnyView {
+    view! {
+        <span class="discussion-event-full">{full}</span>
+        <span class="discussion-event-short">{short}</span>
+    }
+    .into_any()
+}
+
 fn category_event_view(detail: &str) -> AnyView {
     let Some((from, to)) = parse_category_change(detail) else {
         return tr!("wishlist-event-category").into_any();
@@ -1267,26 +1499,36 @@ fn category_event_view(detail: &str) -> AnyView {
     let from = from.map(|name| category_label(&name));
     let to = category_label(&to);
     let changed_from = from.is_some();
-    view! {
-        {if changed_from {
-            tr!("wishlist-event-category-from")
-        } else {
-            tr!("wishlist-event-category-set")
-        }}
-        {from.map(|from| view! { <span class="category-badge">{from}</span> })}
-        {changed_from.then(|| tr!("wishlist-event-category-to"))}
-        <span class="category-badge">{to}</span>
-        {label_event_end(
-            if changed_from {
-                tr!("wishlist-event-category-changed")
+    let short_from = from.clone();
+    let short_to = to.clone();
+    event_copy(
+        view! {
+            {if changed_from {
+                tr!("wishlist-event-category-from")
             } else {
-                tr!("wishlist-event-category-set-end")
-            }
-            .to_string(),
-            true,
-        )}
-    }
-    .into_any()
+                tr!("wishlist-event-category-set")
+            }}
+            {from.map(|from| view! { <span class="category-badge">{from}</span> })}
+            {changed_from.then(|| tr!("wishlist-event-category-to"))}
+            <span class="category-badge">{to}</span>
+            {label_event_end(
+                if changed_from {
+                    tr!("wishlist-event-category-changed")
+                } else {
+                    tr!("wishlist-event-category-set-end")
+                }
+                .to_string(),
+                true,
+            )}
+        }
+        .into_any(),
+        view! {
+            {short_from.map(|from| view! { <span class="category-badge">{from}</span> })}
+            {changed_from.then_some("→")}
+            <span class="category-badge">{short_to}</span>
+        }
+        .into_any(),
+    )
 }
 
 fn parse_category_change(detail: &str) -> Option<(Option<String>, String)> {
@@ -1310,36 +1552,85 @@ fn song_info_event_view(detail: &str) -> AnyView {
     let field = field.to_string();
     let from = from.map(str::to_string);
     let to = to.to_string();
+    let short_name = song_info_short_name(&field);
     match (field.as_str(), from.as_deref(), to.is_empty()) {
-        ("link" | "tempo" | "key", Some(from), false) if !from.is_empty() => view! {
-            {song_info_text(&field, "from")}
-            {song_info_badge(&field, from.to_string())}
-            {song_info_text(&field, "to")}
-            {song_info_badge(&field, to)}
-            {label_event_end(song_info_text(&field, "changed"), true)}
-        }
-        .into_any(),
-        ("link" | "tempo" | "key", Some(_), false) => view! {
-            {song_info_text(&field, "set")}
-            {song_info_badge(&field, to)}
-            {label_event_end(song_info_text(&field, "set-end"), true)}
-        }
-        .into_any(),
-        ("link" | "tempo" | "key", None, false) => view! {
-            {song_info_text(&field, "legacy")}
-            {song_info_badge(&field, to)}
-        }
-        .into_any(),
-        ("link" | "tempo" | "key", Some(from), true) if !from.is_empty() => view! {
-            {song_info_text(&field, "cleared-from")}
-            {song_info_badge(&field, from.to_string())}
-            {label_event_end(song_info_text(&field, "cleared-end"), true)}
-        }
-        .into_any(),
-        ("link", _, true) => tr!("wishlist-event-song-info-link-cleared").into_any(),
-        ("tempo", _, true) => tr!("wishlist-event-song-info-tempo-cleared").into_any(),
-        ("key", _, true) => tr!("wishlist-event-song-info-key-cleared").into_any(),
+        ("link" | "tempo" | "key", Some(from), false) if !from.is_empty() => event_copy(
+            view! {
+                {song_info_text(&field, "from")}
+                {song_info_badge(&field, from.to_string())}
+                {song_info_text(&field, "to")}
+                {song_info_badge(&field, to.clone())}
+                {label_event_end(song_info_text(&field, "changed"), true)}
+            }
+            .into_any(),
+            view! {
+                {short_name}
+                {song_info_badge(&field, from.to_string())}
+                "→"
+                {song_info_badge(&field, to)}
+            }
+            .into_any(),
+        ),
+        ("link" | "tempo" | "key", Some(_), false) => event_copy(
+            view! {
+                {song_info_text(&field, "set")}
+                {song_info_badge(&field, to.clone())}
+                {label_event_end(song_info_text(&field, "set-end"), true)}
+            }
+            .into_any(),
+            view! {
+                {short_name}
+                {song_info_badge(&field, to)}
+            }
+            .into_any(),
+        ),
+        ("link" | "tempo" | "key", None, false) => event_copy(
+            view! {
+                {song_info_text(&field, "legacy")}
+                {song_info_badge(&field, to.clone())}
+            }
+            .into_any(),
+            view! {
+                {short_name}
+                {song_info_badge(&field, to)}
+            }
+            .into_any(),
+        ),
+        ("link" | "tempo" | "key", Some(from), true) if !from.is_empty() => event_copy(
+            view! {
+                {song_info_text(&field, "cleared-from")}
+                {song_info_badge(&field, from.to_string())}
+                {label_event_end(song_info_text(&field, "cleared-end"), true)}
+            }
+            .into_any(),
+            view! {
+                {short_name}
+                {song_info_badge(&field, from.to_string())}
+                {tr!("wishlist-event-removed-short")}
+            }
+            .into_any(),
+        ),
+        ("link", _, true) => event_copy(
+            tr!("wishlist-event-song-info-link-cleared").into_any(),
+            tr!("wishlist-event-link-short").into_any(),
+        ),
+        ("tempo", _, true) => event_copy(
+            tr!("wishlist-event-song-info-tempo-cleared").into_any(),
+            tr!("wishlist-event-tempo-short").into_any(),
+        ),
+        ("key", _, true) => event_copy(
+            tr!("wishlist-event-song-info-key-cleared").into_any(),
+            tr!("wishlist-event-key-short").into_any(),
+        ),
         _ => tr!("wishlist-event-song-info").into_any(),
+    }
+}
+
+fn song_info_short_name(field: &str) -> String {
+    match field {
+        "link" => tr!("wishlist-event-link-short").to_string(),
+        "tempo" => tr!("wishlist-event-tempo-short").to_string(),
+        _ => tr!("wishlist-event-key-short").to_string(),
     }
 }
 
@@ -1447,14 +1738,9 @@ pub(crate) async fn wishlist_edit_comment(
 pub(crate) async fn wishlist_delete_comment(comment_id: uuid::Uuid) -> Result<(), ServerFnError> {
     let pool = expect_context::<crate::state::AppState>().pool;
     let member = crate::auth::session::require_member().await?;
-    crate::models::discussion::delete_comment(
-        &pool,
-        comment_id,
-        member.id,
-        member.role == crate::models::MemberRole::Admin,
-    )
-    .await
-    .map_err(server_error)
+    crate::models::discussion::delete_comment(&pool, comment_id, member.id)
+        .await
+        .map_err(server_error)
 }
 
 #[server(WishlistSetThreadResolved, "/api")]
@@ -1657,6 +1943,7 @@ mod tests {
                 edited_at: None,
                 deleted: false,
                 attachments: Vec::new(),
+                revisions: Vec::new(),
             },
             replies: Vec::new(),
         }
