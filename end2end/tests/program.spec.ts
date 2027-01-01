@@ -192,11 +192,48 @@ test("songs can be arranged into program rounds", async ({ page, request }) => {
       rounds.nth(1).getByText(songTitle, { exact: true }),
     ).toBeVisible();
 
+    const otherCategory = page
+      .getByTestId("program-category")
+      .filter({ hasNotText: categoryName })
+      .first();
+    await otherCategory.scrollIntoViewIfNeeded();
+    const songEntry = entry(page, songTitle);
+    await songEntry.scrollIntoViewIfNeeded();
+    const songBox = await songEntry.boundingBox();
+    const otherBox = await otherCategory.boundingBox();
+    if (!songBox || !otherBox) {
+      throw new Error("Could not measure the program cross-category drag");
+    }
+    await page.mouse.move(
+      songBox.x + songBox.width / 2,
+      songBox.y + songBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      songBox.x + songBox.width / 2 + 20,
+      songBox.y + songBox.height / 2,
+      { steps: 4 },
+    );
+    await expect(songEntry).toHaveClass(/is-pointer-dragging/);
+    await page.mouse.move(otherBox.x + otherBox.width / 2, otherBox.y + 40, {
+      steps: 8,
+    });
+    await page.mouse.up();
+    await expect(
+      programCategory.getByText(songTitle, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      otherCategory.getByText(songTitle, { exact: true }),
+    ).toHaveCount(0);
+
     await dragTo(
       page,
       rounds.nth(0).locator(".program-round-header"),
       rounds.nth(1),
       24,
+      async () => {
+        await expect(programCategory).toHaveClass(/is-pointer-drop-target/);
+      },
     );
     await expect(
       rounds.nth(0).getByText(songTitle, { exact: true }),

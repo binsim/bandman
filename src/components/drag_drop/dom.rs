@@ -31,6 +31,13 @@ pub(super) fn query(selector: &str) -> Option<web_sys::Element> {
 }
 
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
+pub(super) fn drag_area() -> Option<web_sys::Element> {
+    query("[data-drag-id][popover]")
+        .and_then(|item| item.closest("[data-drag-area]").ok().flatten())
+        .or_else(|| query("[data-drag-area]"))
+}
+
+#[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
 pub(super) fn find_item(key: &str) -> Option<web_sys::Element> {
     query(&format!("[{DRAG_ID_ATTR}=\"{key}\"]"))
 }
@@ -70,7 +77,7 @@ pub(super) fn request_animation_frame(callback: impl FnOnce() + 'static) {
 pub(super) fn drop_at<P: DragItem>(item: &P, x: i32, y: i32) -> Option<(P::Target, usize)> {
     #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
     {
-        let area = query("[data-drag-area]")?;
+        let area = drag_area()?;
         let point = document()?.element_from_point(x as f32, y as f32);
         if let Some(hit) = point
             .as_ref()
@@ -224,9 +231,6 @@ fn nearest_drop<P: DragItem>(
 
     let mut best: Option<(i32, web_sys::Element, P::Target)> = None;
     for element in drop_elements(area) {
-        if element.has_attribute(DROP_EXACT_ATTR) {
-            continue;
-        }
         let Some(target) = decode_target::<P>(&element) else {
             continue;
         };
@@ -244,7 +248,10 @@ fn nearest_drop<P: DragItem>(
             best = Some((distance, element, target));
         }
     }
-    best.map(|(_, element, target)| (element, target, false))
+    best.map(|(_, element, target)| {
+        let exact = element.has_attribute(DROP_EXACT_ATTR);
+        (element, target, exact)
+    })
 }
 
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
@@ -393,6 +400,11 @@ fn place_placeholder(skip_id: &str, drop_key: Option<&str>, index: usize, height
         .into_iter()
         .filter(|item| item.get_attribute(DRAG_ID_ATTR).as_deref() != Some(skip_id))
         .collect();
+    let index = if container.has_attribute(DROP_EXACT_ATTR) {
+        items.len()
+    } else {
+        index
+    };
     if let Some(before) = items.get(index) {
         let slot = slot_element(before);
         if let Some(parent) = slot.parent_element() {
@@ -450,8 +462,8 @@ pub(super) fn scroll_area_toward(pointer_x: i32, pointer_y: i32) -> bool {
         use wasm_bindgen::JsCast;
 
         let mut scrolled = false;
-        if let Some(area) = query("[data-drag-area]")
-            .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+        if let Some(area) =
+            drag_area().and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
             && area.scroll_width() > area.client_width()
         {
             let bounds = area.get_bounding_client_rect();

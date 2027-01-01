@@ -141,12 +141,16 @@ fn PlanBoard(
                 }
             })
             on_drop=Callback::new(move |drop: Drop<PlanDrag>| {
-                snapshot_entries.set_value(None);
                 match drop.target {
                     PlanTarget::Remove => {
+                        if let Some(previous) = snapshot_entries.get_value() {
+                            entries.set(previous);
+                        }
+                        snapshot_entries.set_value(None);
                         request_remove(drop.item.0, entries, catalog, leaving, save_error, reload);
                     }
                     PlanTarget::Section(section) => {
+                        snapshot_entries.set_value(None);
                         persist_move(move_queue, drop.item.0, section, drop.index);
                     }
                 }

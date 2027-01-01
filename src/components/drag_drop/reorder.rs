@@ -2,7 +2,7 @@
 
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
 use super::dom::{
-    DRAG_ID_ATTR, find_item, for_each_element, query, queue_microtask, request_animation_frame,
+    DRAG_ID_ATTR, drag_area, find_item, for_each_element, queue_microtask, request_animation_frame,
 };
 
 pub fn move_to_index<T: PartialEq>(items: &mut Vec<T>, item: T, to_index: usize) {
@@ -104,7 +104,7 @@ pub fn animate_reorder(previous: Vec<(String, f64)>, dragging: Option<&str>) {
 
 #[cfg(all(feature = "hydrate", target_arch = "wasm32"))]
 fn drag_items() -> Vec<web_sys::Element> {
-    let Some(area) = query("[data-drag-area]") else {
+    let Some(area) = drag_area() else {
         return Vec::new();
     };
     let mut items = Vec::new();

@@ -171,7 +171,7 @@ fn pointer_target_is_interactive(_: &leptos::ev::PointerEvent) -> bool {
 fn pointer_target_is_interactive(event: &leptos::ev::PointerEvent) -> bool {
     target_closest(
         event.target(),
-        "button:not(.wishlist-medley-toggle):not([data-drag-handle]), input, select, textarea, [role='button']",
+        "button:not([data-drag-handle]):not([data-drag-through]), input, select, textarea, [role='button']",
     )
 }
 
@@ -195,7 +195,7 @@ pub fn click_target_is_interactive(event: &leptos::ev::MouseEvent) -> bool {
     click_suppressed()
         || target_closest(
             event.target(),
-            "a, button, input, select, textarea, [role='button'], .plan-entry-note",
+            "a, button, input, select, textarea, [role='button'], [data-no-drag]",
         )
 }
 

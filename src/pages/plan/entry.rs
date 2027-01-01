@@ -151,6 +151,7 @@ pub(super) fn PlanEntryCard(
             <CatalogEntryCard entry=kind songs=songs.into() href=detail_href(kind)/>
             <label
                 class="plan-entry-note"
+                data-no-drag=""
                 on:pointerdown=move |event| {
                     click_started_on_note.set(true);
                     event.stop_propagation();

@@ -246,6 +246,29 @@ test.describe("Wishlist layout", () => {
       await expectInCategory(page, song, "", "Uncategorized");
     });
 
+    test("desktop drag stays disabled at 899px", async ({ page }) => {
+      test.skip(test.info().project.name === "mobile");
+      const { categoryId } = requiredFixtures();
+      await page.setViewportSize({ width: 899, height: 800 });
+      const title = `Drag move narrow ${testRunId}`;
+      songs.push(await createSong(page.request, { title }));
+      await gotoHydrated(page, "/wishlist");
+      const song = getSongRow(page, title);
+      const card = song.getByTestId("wishlist-item");
+      const target = page.locator(`[data-category-id="${categoryId}"]`);
+      await card.scrollIntoViewIfNeeded();
+      const box = await card.boundingBox();
+      if (!box) throw new Error("Could not measure the wishlist song");
+      await page.mouse.move(box.x + 8, box.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 32, box.y + 8, { steps: 3 });
+      await expect(page.locator(".is-pointer-dragging")).toHaveCount(0);
+      await page.mouse.up();
+      await gotoHydrated(page, "/wishlist");
+      await expectInCategory(page, song, "", "Uncategorized");
+      await expect(target.getByText(title, { exact: true })).toHaveCount(0);
+    });
+
     test("desktop drag and drop moves a song between columns", async ({
       page,
     }) => {
@@ -315,13 +338,55 @@ test.describe("Wishlist layout", () => {
       await expect(card).toHaveCSS("visibility", "visible");
       await expect(card).toHaveCSS("position", "fixed");
       const dropPoint = await visibleColumnDropPoint(page, target);
+      const firstColumnBox = await page
+        .getByTestId("wishlist-category-group")
+        .nth(0)
+        .boundingBox();
+      const secondColumnBox = await page
+        .getByTestId("wishlist-category-group")
+        .nth(1)
+        .boundingBox();
+      if (!firstColumnBox || !secondColumnBox) {
+        throw new Error("Could not measure the wishlist column gap");
+      }
+      await page.mouse.move(
+        (firstColumnBox.x + firstColumnBox.width + secondColumnBox.x) / 2,
+        dropPoint.y,
+        { steps: 4 },
+      );
+      await expect(
+        page.locator(".wishlist-category-group.is-pointer-drop-target"),
+      ).toHaveCount(1);
       await page.mouse.move(dropPoint.x, dropPoint.y, { steps: 8 });
       await expect(target).toHaveClass(/is-pointer-drop-target/);
+      await page.route("**/api/wishlist_move_category", async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await route.continue();
+      });
       await page.mouse.up();
       await expect(categoryGroups).not.toHaveClass(/is-pointer-dragging/);
       await expect(page.getByTestId("topbar")).toHaveCSS("cursor", "auto");
       await expect(page).toHaveURL(/\/wishlist$/);
+      await expectInCategory(page, song, "", "Uncategorized");
       await expectInCategory(page, song, categoryId, categoryName);
+      await page.unroute("**/api/wishlist_move_category");
+      const categoryTitles = await target
+        .locator(
+          ".wishlist-medley-song > [data-song-name], .wishlist-items > [data-medley-name]",
+        )
+        .evaluateAll((elements) =>
+          elements.map(
+            (element) =>
+              element.getAttribute("data-song-name") ??
+              element.getAttribute("data-medley-name") ??
+              "",
+          ),
+        );
+      expect(categoryTitles).toEqual(
+        [...categoryTitles].sort((left, right) =>
+          left.toLowerCase().localeCompare(right.toLowerCase()),
+        ),
+      );
       await reloadHydrated(page);
       await expectInCategory(page, song, categoryId, categoryName);
       const cardBox = await card.boundingBox();

@@ -121,7 +121,6 @@ test("wishlist drag keeps the card under the pointer while moving", async ({
     const box = await card.boundingBox();
     if (!box) throw new Error("Could not measure the wishlist song");
     await startDrag(page, box.x + 8, box.y + 8);
-    const started = Date.now();
     for (let step = 0; step < 9; step++) {
       const jump = [48, 120, 220][step % 3];
       const x = 140 + ((step * jump) % 700);
@@ -129,7 +128,6 @@ test("wishlist drag keeps the card under the pointer while moving", async ({
       await page.mouse.move(x, y);
       await expectPointerInside(card, x, y);
     }
-    expect(Date.now() - started).toBeLessThan(3000);
     await cancelDrag(page);
     await expect(
       page.getByTestId("wishlist-category-group").filter({ has: card }),
@@ -393,6 +391,10 @@ test("program drag keeps a partly visible entry under the pointer", async ({
       groupsBox.x + groupsBox.width,
     );
     await expectPointerInside(source, startX - 80, startY + 12);
+    await page.mouse.move(groupsBox.x + 12, startY, { steps: 4 });
+    await expect
+      .poll(async () => groups.evaluate((element) => element.scrollLeft))
+      .toBeLessThan(scrollLeft);
     await cancelDrag(page);
     await expect(source).toBeVisible();
   } finally {

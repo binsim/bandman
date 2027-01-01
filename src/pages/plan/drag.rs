@@ -213,9 +213,9 @@ pub(super) fn request_remove(
 
 #[cfg(test)]
 mod tests {
-    use super::{PlanDrag, PlanTarget};
+    use super::{PlanDrag, PlanTarget, apply_local_move};
     use crate::components::drag_drop::{DragItem, DropTarget};
-    use crate::models::PlanSection;
+    use crate::models::{PlanEntry, PlanSection, ProgramEntryRef};
 
     #[test]
     fn plan_target_keys_round_trip() {
@@ -228,5 +228,54 @@ mod tests {
             assert_eq!(PlanDrag::decode_target(&target.drop_key()), Some(target));
         }
         assert!(PlanDrag(uuid::Uuid::nil()).accepts(&PlanTarget::Remove));
+    }
+
+    fn entry(id: u128, section: PlanSection, position: i32) -> PlanEntry {
+        PlanEntry {
+            id: uuid::Uuid::from_u128(id),
+            kind: ProgramEntryRef::Song(uuid::Uuid::from_u128(id)),
+            section,
+            position,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn apply_local_move_reorders_within_and_across_sections() {
+        let mut entries = vec![
+            entry(1, PlanSection::Preparing, 0),
+            entry(2, PlanSection::Preparing, 1),
+            entry(3, PlanSection::Next, 0),
+        ];
+
+        apply_local_move(
+            &mut entries,
+            uuid::Uuid::from_u128(1),
+            PlanSection::Preparing,
+            1,
+        );
+        let mut preparing: Vec<_> = entries
+            .iter()
+            .filter(|item| item.section == PlanSection::Preparing)
+            .map(|item| (item.position, item.id.as_u128()))
+            .collect();
+        preparing.sort_unstable();
+        assert_eq!(preparing, vec![(0, 2), (1, 1)]);
+
+        apply_local_move(&mut entries, uuid::Uuid::from_u128(1), PlanSection::Next, 0);
+        let mut next: Vec<_> = entries
+            .iter()
+            .filter(|item| item.section == PlanSection::Next)
+            .map(|item| (item.position, item.id.as_u128()))
+            .collect();
+        next.sort_unstable();
+        assert_eq!(next, vec![(0, 1), (1, 3)]);
+        assert_eq!(
+            entries
+                .iter()
+                .find(|item| item.id == uuid::Uuid::from_u128(2))
+                .map(|item| item.position),
+            Some(0)
+        );
     }
 }

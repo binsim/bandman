@@ -149,6 +149,7 @@ export async function dragTo(
   source: Locator,
   target: Locator,
   startOffsetX?: number,
+  whileDragging?: () => Promise<void>,
 ): Promise<void> {
   await expect(source).toBeVisible();
   await source.evaluate((element) => element.scrollIntoView({ block: "end" }));
@@ -167,6 +168,7 @@ export async function dragTo(
       steps: 4,
     },
   );
+  if (whileDragging) await whileDragging();
   await expect(target).toBeVisible();
   const dropTarget = (await target.elementHandle())!;
   await dropTarget.evaluate((element) =>

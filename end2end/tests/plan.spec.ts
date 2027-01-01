@@ -576,6 +576,14 @@ test("plan entries can be removed by dropping them on the trash", async ({
     await expect
       .poll(async () => (await entry.boundingBox())?.width ?? startBox!.width)
       .toBeLessThan(startBox!.width * 0.8);
+    const removingBox = await entry.boundingBox();
+    expect(removingBox).not.toBeNull();
+    const pointerX = trashBox!.x + trashBox!.width / 2;
+    const pointerY = trashBox!.y + trashBox!.height / 2;
+    expect(pointerX).toBeGreaterThanOrEqual(removingBox!.x);
+    expect(pointerX).toBeLessThanOrEqual(removingBox!.x + removingBox!.width);
+    expect(pointerY).toBeGreaterThanOrEqual(removingBox!.y);
+    expect(pointerY).toBeLessThanOrEqual(removingBox!.y + removingBox!.height);
     const [response] = await Promise.all([
       page.waitForResponse((response) =>
         response.url().includes("/api/plan_remove_entry"),
