@@ -56,6 +56,25 @@ CREATE TABLE wishlist_files (
     CHECK (num_nonnulls(wishlist_item_id, medley_id) = 1)
 );
 
+CREATE TABLE wishlist_description_revisions (
+    id UUID PRIMARY KEY,
+    wishlist_item_id UUID REFERENCES wishlist_items(id) ON DELETE CASCADE,
+    medley_id UUID REFERENCES wishlist_medleys(id) ON DELETE CASCADE,
+    actor_id UUID REFERENCES members(id) ON DELETE SET NULL,
+    actor_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CHECK (num_nonnulls(wishlist_item_id, medley_id) = 1)
+);
+
+CREATE TABLE wishlist_medley_transitions (
+    medley_id UUID NOT NULL REFERENCES wishlist_medleys(id) ON DELETE CASCADE,
+    from_item_id UUID NOT NULL REFERENCES wishlist_items(id) ON DELETE CASCADE,
+    to_item_id UUID REFERENCES wishlist_items(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    CHECK (to_item_id IS NULL OR from_item_id <> to_item_id)
+);
+
 CREATE INDEX wishlist_comments_item_id_idx ON wishlist_comments (wishlist_item_id);
 CREATE INDEX wishlist_comments_medley_id_idx ON wishlist_comments (medley_id);
 CREATE INDEX wishlist_comments_parent_id_idx ON wishlist_comments (parent_id);
@@ -64,3 +83,17 @@ CREATE INDEX wishlist_events_item_id_idx ON wishlist_events (wishlist_item_id);
 CREATE INDEX wishlist_events_medley_id_idx ON wishlist_events (medley_id);
 CREATE INDEX wishlist_files_item_id_idx ON wishlist_files (wishlist_item_id);
 CREATE INDEX wishlist_files_medley_id_idx ON wishlist_files (medley_id);
+CREATE INDEX wishlist_description_revisions_item_id_idx
+    ON wishlist_description_revisions (wishlist_item_id);
+CREATE INDEX wishlist_description_revisions_medley_id_idx
+    ON wishlist_description_revisions (medley_id);
+
+CREATE UNIQUE INDEX wishlist_medley_transitions_pair_key
+    ON wishlist_medley_transitions (medley_id, from_item_id, to_item_id)
+    WHERE to_item_id IS NOT NULL;
+
+CREATE UNIQUE INDEX wishlist_medley_transitions_end_key
+    ON wishlist_medley_transitions (medley_id, from_item_id)
+    WHERE to_item_id IS NULL;
+
+DELETE FROM wishlist_events WHERE kind = 'description';
