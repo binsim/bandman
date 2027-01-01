@@ -284,7 +284,16 @@ pub async fn mark_open_in_progress(
     };
     match advanced {
         Ok(true) => {
-            record_status_event(pool, target, actor_id, actor_name, "open", "in_progress").await;
+            record_change_event(
+                pool,
+                target,
+                actor_id,
+                actor_name,
+                "status",
+                "open",
+                "in_progress",
+            )
+            .await;
         }
         Ok(false) => {}
         Err(error) => tracing::warn!(%error, "Could not move open work to in progress"),
@@ -433,41 +442,37 @@ pub async fn record_event(
     }
 }
 
-/// Keeps only the newest status change when the same person edits it again quickly.
+/// Keeps only the newest change when the same person edits the same field again quickly.
 #[cfg(feature = "ssr")]
-pub async fn record_status_event(
+pub async fn record_change_event(
     pool: &PgPool,
     target: ProgramEntryRef,
     actor_id: Uuid,
     actor_name: &str,
+    kind: &str,
     previous: &str,
     next: &str,
 ) {
     if previous == next {
         return;
     }
+    let Some((event_kind, detail)) = change_event_detail(kind, previous, next) else {
+        return;
+    };
     let Some(target) = history_target(pool, target).await else {
         return;
     };
-    let merged = match replace_recent_status_event(pool, target, actor_id, next).await {
+    let merged = match replace_recent_change_event(pool, target, actor_id, kind, next).await {
         Ok(merged) => merged,
         Err(error) => {
-            tracing::warn!(%error, "Could not check recent status events");
+            tracing::warn!(%error, "Could not check recent change events");
             false
         }
     };
     if merged {
         return;
     }
-    record_event(
-        pool,
-        target,
-        actor_id,
-        actor_name,
-        "status",
-        &format!("{previous}\n{next}"),
-    )
-    .await;
+    record_event(pool, target, actor_id, actor_name, event_kind, &detail).await;
 }
 
 /// Groups a recent label burst and drops a quick opposite toggle.
@@ -582,11 +587,7 @@ async fn update_recent_label_event(
         return Ok(false);
     };
     let mut recent = parse_label_changes(&last.detail);
-    if last.kind != "labels"
-        || last.actor_id != Some(actor_id)
-        || recent.is_empty()
-        || Utc::now() - last.created_at > chrono::Duration::minutes(5)
-    {
+    if !is_recent_own_event(&last, actor_id, "labels") || recent.is_empty() {
         return Ok(false);
     }
     if let Some(index) = recent
@@ -613,34 +614,82 @@ async fn update_recent_label_event(
 }
 
 #[cfg(feature = "ssr")]
-async fn replace_recent_status_event(
+fn is_recent_own_event(last: &LatestEvent, actor_id: Uuid, kind: &str) -> bool {
+    last.kind == kind
+        && last.actor_id == Some(actor_id)
+        && Utc::now() - last.created_at <= chrono::Duration::minutes(5)
+}
+
+#[cfg(feature = "ssr")]
+fn change_event_detail(kind: &str, from: &str, to: &str) -> Option<(&'static str, String)> {
+    Some(match kind {
+        "status" => ("status", format!("{from}\n{to}")),
+        "title" => ("title", format!("{from}\n{to}")),
+        "category" => ("category", format!("{from}\n{to}\n")),
+        "key" | "tempo" | "link" => ("song_info", format!("{kind}\n{from}\n{to}")),
+        _ => return None,
+    })
+}
+
+#[cfg(feature = "ssr")]
+fn change_burst_from<'a>(kind: &str, last_kind: &str, detail: &'a str) -> Option<&'a str> {
+    match kind {
+        "status" | "title" if last_kind == kind => detail.split_once('\n').map(|(from, _)| from),
+        "category" if last_kind == "category" => detail
+            .strip_suffix('\n')
+            .and_then(|body| body.split_once('\n'))
+            .map(|(from, _)| from),
+        "key" | "tempo" | "link" if last_kind == "song_info" => detail
+            .strip_prefix(kind)
+            .and_then(|rest| rest.strip_prefix('\n'))
+            .and_then(|rest| rest.split_once('\n'))
+            .map(|(from, _)| from),
+        _ => None,
+    }
+}
+
+#[cfg(feature = "ssr")]
+async fn replace_recent_change_event(
     pool: &PgPool,
     target: ProgramEntryRef,
     actor_id: Uuid,
+    kind: &str,
     next: &str,
 ) -> Result<bool, sqlx::Error> {
     let Some(last) = latest_event(pool, target).await? else {
         return Ok(false);
     };
-    if last.kind != "status"
-        || last.actor_id != Some(actor_id)
-        || Utc::now() - last.created_at > chrono::Duration::minutes(5)
-    {
+    let event_kind = match kind {
+        "key" | "tempo" | "link" => "song_info",
+        "status" | "title" | "category" => kind,
+        _ => return Ok(false),
+    };
+    if !is_recent_own_event(&last, actor_id, event_kind) {
         return Ok(false);
     }
-    let next_detail = match last.detail.split_once('\n') {
-        Some((burst_from, _)) if burst_from == next => {
-            sqlx::query("DELETE FROM wishlist_events WHERE id = $1")
-                .bind(last.id)
-                .execute(pool)
-                .await?;
-            return Ok(true);
-        }
-        Some((burst_from, _)) => format!("{burst_from}\n{next}"),
-        None => next.to_string(),
+    if kind == "status" && !last.detail.contains('\n') {
+        sqlx::query("UPDATE wishlist_events SET detail = $1, created_at = NOW() WHERE id = $2")
+            .bind(next)
+            .bind(last.id)
+            .execute(pool)
+            .await?;
+        return Ok(true);
+    }
+    let Some(burst_from) = change_burst_from(kind, &last.kind, &last.detail) else {
+        return Ok(false);
+    };
+    if burst_from == next {
+        sqlx::query("DELETE FROM wishlist_events WHERE id = $1")
+            .bind(last.id)
+            .execute(pool)
+            .await?;
+        return Ok(true);
+    }
+    let Some((_, detail)) = change_event_detail(kind, burst_from, next) else {
+        return Ok(false);
     };
     sqlx::query("UPDATE wishlist_events SET detail = $1, created_at = NOW() WHERE id = $2")
-        .bind(next_detail)
+        .bind(detail)
         .bind(last.id)
         .execute(pool)
         .await?;
@@ -1469,20 +1518,22 @@ mod tests {
         let author = member(&pool, "Status editor").await;
         let item = song(&pool, "Status history song", &author).await;
         let target = ProgramEntryRef::Song(item.id);
-        record_status_event(
+        record_change_event(
             &pool,
             target,
             author.id,
             &author.name,
+            "status",
             "open",
             "in_progress",
         )
         .await;
-        record_status_event(
+        record_change_event(
             &pool,
             target,
             author.id,
             &author.name,
+            "status",
             "in_progress",
             "ready",
         )
@@ -1491,7 +1542,145 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].detail, "open\nready");
 
-        record_status_event(&pool, target, author.id, &author.name, "ready", "open").await;
+        record_change_event(
+            &pool,
+            target,
+            author.id,
+            &author.name,
+            "status",
+            "ready",
+            "open",
+        )
+        .await;
         assert!(load_thread(&pool, target).await.unwrap().events.is_empty());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn quick_field_changes_keep_only_the_newest(pool: PgPool) {
+        let author = member(&pool, "Field editor").await;
+        let other = member(&pool, "Other field editor").await;
+        let item = song(&pool, "Field history song", &author).await;
+        let target = ProgramEntryRef::Song(item.id);
+
+        record_change_event(&pool, target, author.id, &author.name, "key", "", "C").await;
+        record_change_event(&pool, target, author.id, &author.name, "key", "C", "G").await;
+        let events = load_thread(&pool, target).await.unwrap().events;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].detail, "key\n\nG");
+
+        record_change_event(&pool, target, author.id, &author.name, "key", "G", "Gm").await;
+        record_change_event(&pool, target, author.id, &author.name, "key", "Gm", "").await;
+        assert!(load_thread(&pool, target).await.unwrap().events.is_empty());
+
+        record_change_event(&pool, target, author.id, &author.name, "tempo", "", "120").await;
+        record_change_event(
+            &pool,
+            target,
+            author.id,
+            &author.name,
+            "tempo",
+            "120",
+            "128",
+        )
+        .await;
+        let events = load_thread(&pool, target).await.unwrap().events;
+        assert_eq!(events[0].detail, "tempo\n\n128");
+
+        record_change_event(
+            &pool,
+            target,
+            author.id,
+            &author.name,
+            "link",
+            "",
+            "https://a.example",
+        )
+        .await;
+        record_change_event(
+            &pool,
+            target,
+            author.id,
+            &author.name,
+            "link",
+            "https://a.example",
+            "https://b.example",
+        )
+        .await;
+        let events = load_thread(&pool, target).await.unwrap().events;
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1].detail, "link\n\nhttps://b.example");
+
+        record_change_event(
+            &pool,
+            target,
+            author.id,
+            &author.name,
+            "title",
+            "Old",
+            "New",
+        )
+        .await;
+        record_change_event(
+            &pool,
+            target,
+            author.id,
+            &author.name,
+            "title",
+            "New",
+            "Newest",
+        )
+        .await;
+        let events = load_thread(&pool, target).await.unwrap().events;
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[2].detail, "Old\nNewest");
+
+        record_change_event(
+            &pool,
+            target,
+            author.id,
+            &author.name,
+            "category",
+            "",
+            "Party",
+        )
+        .await;
+        record_change_event(
+            &pool,
+            target,
+            author.id,
+            &author.name,
+            "category",
+            "Party",
+            "Ballad",
+        )
+        .await;
+        let events = load_thread(&pool, target).await.unwrap().events;
+        assert_eq!(events.len(), 4);
+        assert_eq!(events[3].detail, "\nBallad\n");
+
+        record_change_event(
+            &pool,
+            target,
+            author.id,
+            &author.name,
+            "category",
+            "Ballad",
+            "",
+        )
+        .await;
+        assert_eq!(load_thread(&pool, target).await.unwrap().events.len(), 3);
+
+        record_change_event(&pool, target, author.id, &author.name, "key", "C", "G").await;
+        record_change_event(&pool, target, other.id, &other.name, "key", "G", "D").await;
+        assert_eq!(load_thread(&pool, target).await.unwrap().events.len(), 5);
+
+        sqlx::query(
+            "UPDATE wishlist_events SET created_at = NOW() - INTERVAL '6 minutes' WHERE detail LIKE 'key%'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        record_change_event(&pool, target, author.id, &author.name, "key", "D", "E").await;
+        assert_eq!(load_thread(&pool, target).await.unwrap().events.len(), 6);
     }
 }

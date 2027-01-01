@@ -236,18 +236,18 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
         ? {
             title: "Master of Puppets",
             artist: "Metallica",
-            key: "E minor",
+            key: "Em",
           }
         : role === "Member"
           ? {
               title: "Schrei nach Liebe",
               artist: "Die Ärzte",
-              key: "D minor",
+              key: "Dm",
             }
           : {
               title: "Atemlos durch die Nacht",
               artist: "Helene Fischer",
-              key: "B major",
+              key: "B",
             };
     const song = await tools.createSong(page.request, {
       title: lookupSong.title,
@@ -280,7 +280,8 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
       .getByTestId("wishlist-link")
       .fill("https://example.com/song");
     await songInformation.getByTestId("wishlist-tempo").fill("128");
-    await songInformation.getByTestId("wishlist-key").selectOption("C major");
+    await songInformation.getByTestId("wishlist-key").selectOption("C");
+    await songInformation.getByTestId("wishlist-key-major").click();
     await songInformation.getByTestId("wishlist-tempo").press("Enter");
 
     await expect(
@@ -290,7 +291,7 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
       /128.*BPM/,
     );
     await expect(songInformation.getByTestId("wishlist-song-key")).toHaveText(
-      "C major",
+      "C",
     );
     const tempoBox = await songInformation
       .getByTestId("wishlist-song-tempo")
@@ -793,6 +794,17 @@ test.describe("discussion", () => {
     await expect(panel.getByTestId("wishlist-discussion-event")).toContainText(
       /changed the title from|hat den Titel von/,
     );
+    await page.getByTestId("wishlist-detail-edit").click();
+    await page.getByTestId("add-song-name").fill(`${renamed} 2`);
+    await page.getByTestId("add-song-name").press("Enter");
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /changed the title from|hat den Titel von/ }),
+    ).toHaveCount(1);
+    await expect(panel.getByTestId("wishlist-discussion-event")).toContainText(
+      `${renamed} 2`,
+    );
     await expect(
       panel.getByTestId("wishlist-discussion-event").locator("time"),
     ).toHaveAttribute("title", /\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}/);
@@ -822,6 +834,70 @@ test.describe("discussion", () => {
       .click();
     await songInformation.getByTestId("wishlist-tempo").fill("128");
     await songInformation.getByTestId("wishlist-tempo").press("Enter");
+    await expect(songInformation.getByTestId("wishlist-song-tempo")).toHaveText(
+      /128.*BPM/,
+    );
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /set the tempo to|hat das Tempo auf/ }),
+    ).toHaveCount(1);
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /set the tempo to|hat das Tempo auf/ })
+        .locator(".badge.music-detail"),
+    ).toHaveText([/128.*BPM/]);
+    await expect(panel).not.toContainText(
+      /changed the tempo from|hat das Tempo von/,
+    );
+
+    await songInformation.getByTestId("wishlist-song-information-add").click();
+    await songInformation.getByTestId("wishlist-key").selectOption("C");
+    await songInformation.getByTestId("wishlist-key-major").click();
+    await songInformation.getByTestId("wishlist-key").press("Enter");
+    await expect(panel).toContainText(/set the key to|hat die Tonart auf/);
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /set the key to|hat die Tonart auf/ })
+        .locator(".badge.music-detail"),
+    ).toHaveText(["C"]);
+
+    await songInformation
+      .getByTestId("wishlist-song-key")
+      .locator("xpath=ancestor::*[contains(@class,'editable-field-view')]")
+      .click();
+    await songInformation.getByTestId("wishlist-key").selectOption("G");
+    await songInformation.getByTestId("wishlist-key-minor").click();
+    await songInformation.getByTestId("wishlist-key").press("Enter");
+    await expect(songInformation.getByTestId("wishlist-song-key")).toHaveText(
+      "Gm",
+    );
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /set the key to|hat die Tonart auf/ }),
+    ).toHaveCount(1);
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /set the key to|hat die Tonart auf/ })
+        .locator(".badge.music-detail"),
+    ).toHaveText(["Gm"]);
+    await expect(panel).not.toContainText(
+      /changed the key from|hat die Tonart von/,
+    );
+
+    await songInformation
+      .getByTestId("wishlist-song-tempo")
+      .locator("xpath=ancestor::*[contains(@class,'editable-field-view')]")
+      .click();
+    await songInformation.getByTestId("wishlist-tempo").fill("130");
+    await songInformation.getByTestId("wishlist-tempo").press("Enter");
+    await expect(songInformation.getByTestId("wishlist-song-tempo")).toHaveText(
+      /130.*BPM/,
+    );
     await expect(panel).toContainText(
       /changed the tempo from|hat das Tempo von/,
     );
@@ -830,24 +906,59 @@ test.describe("discussion", () => {
         .getByTestId("wishlist-discussion-event")
         .filter({ hasText: /changed the tempo from|hat das Tempo von/ })
         .locator(".badge.music-detail"),
-    ).toHaveText([/120.*BPM/, /128.*BPM/]);
-
-    await songInformation.getByTestId("wishlist-song-information-add").click();
-    await songInformation.getByTestId("wishlist-key").selectOption("C major");
-    await songInformation.getByTestId("wishlist-key").press("Enter");
-    await expect(panel).toContainText(/set the key to|hat die Tonart auf/);
-    await expect(panel).toContainText("C major");
+    ).toHaveText([/128.*BPM/, /130.*BPM/]);
 
     await songInformation
       .getByTestId("wishlist-song-key")
       .locator("xpath=ancestor::*[contains(@class,'editable-field-view')]")
       .click();
-    await songInformation.getByTestId("wishlist-key").selectOption("G major");
+    await songInformation.getByTestId("wishlist-key").selectOption("D");
+    await songInformation.getByTestId("wishlist-key-major").click();
     await songInformation.getByTestId("wishlist-key").press("Enter");
     await expect(panel).toContainText(
       /changed the key from|hat die Tonart von/,
     );
-    await expect(panel).toContainText("G major");
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /changed the key from|hat die Tonart von/ })
+        .locator(".badge.music-detail"),
+    ).toHaveText(["Gm", "D"]);
+
+    await songInformation
+      .getByTestId("wishlist-song-key")
+      .locator("xpath=ancestor::*[contains(@class,'editable-field-view')]")
+      .click();
+    await songInformation.getByTestId("wishlist-key-minor").click();
+    await songInformation.getByTestId("wishlist-key").press("Enter");
+    await expect(songInformation.getByTestId("wishlist-song-key")).toHaveText(
+      "Dm",
+    );
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /changed the key from|hat die Tonart von/ }),
+    ).toHaveCount(1);
+    await expect(
+      panel
+        .getByTestId("wishlist-discussion-event")
+        .filter({ hasText: /changed the key from|hat die Tonart von/ })
+        .locator(".badge.music-detail"),
+    ).toHaveText(["Gm", "Dm"]);
+
+    await songInformation
+      .getByTestId("wishlist-song-key")
+      .locator("xpath=ancestor::*[contains(@class,'editable-field-view')]")
+      .click();
+    await songInformation.getByTestId("wishlist-key").selectOption("G");
+    await songInformation.getByTestId("wishlist-key-minor").click();
+    await songInformation.getByTestId("wishlist-key").press("Enter");
+    await expect(songInformation.getByTestId("wishlist-song-key")).toHaveText(
+      "Gm",
+    );
+    await expect(panel).not.toContainText(
+      /changed the key from|hat die Tonart von/,
+    );
 
     await deleteSong(page.request, song.id);
   });

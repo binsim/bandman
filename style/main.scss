@@ -338,6 +338,37 @@ select {
   font: inherit;
 }
 
+.key-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: stretch;
+  width: 100%;
+}
+
+.key-mode {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+
+  button {
+    border: 0;
+    border-radius: 0;
+    height: 100%;
+    padding: 0 0.55rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    background: var(--color-surface-raised);
+    color: var(--color-text-muted);
+
+    &.is-active {
+      background: var(--color-accent-soft);
+      color: var(--color-accent);
+    }
+  }
+}
+
 .form-error {
   color: var(--color-danger);
   font-size: 0.9rem;

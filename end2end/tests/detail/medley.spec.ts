@@ -316,15 +316,14 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await medleyEditButton.click();
     await expect(songEditForm).toBeVisible();
     await songEditForm.getByTestId("wishlist-tempo").fill("110");
-    await songEditForm.getByTestId("wishlist-key").selectOption("C major");
+    await songEditForm.getByTestId("wishlist-key").selectOption("C");
+    await songEditForm.getByTestId("wishlist-key-major").click();
     await songEditForm.getByTestId("wishlist-tempo").press("Enter");
     await medleySaveButton.click();
     await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
       /110.*BPM/,
     );
-    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText(
-      "C major",
-    );
+    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText("C");
     await expect(songInfo.getByTestId("wishlist-feedback-popup")).toBeVisible();
 
     await medleyEditButton.click();
@@ -337,9 +336,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(songInfo.getByTestId("wishlist-song-tempo")).toHaveText(
       /110.*BPM/,
     );
-    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText(
-      "C major",
-    );
+    await expect(songInfo.getByTestId("wishlist-song-key")).toHaveText("C");
     await expect(songInfo.getByTestId("wishlist-feedback-popup")).toBeVisible();
 
     const originalSongTitle = medleySongs[0].title;

@@ -29,8 +29,8 @@ pub(super) fn suggest_query_ready(value: &str) -> bool {
 fn musical_key_from_pitch(key: i32, mode: i32) -> Option<String> {
     let note = LOOKUP_NOTES.get(usize::try_from(key).ok()?)?;
     match mode {
-        0 => Some(format!("{note} minor")),
-        1 => Some(format!("{note} major")),
+        0 => Some(format!("{note}m")),
+        1 => Some((*note).to_string()),
         _ => None,
     }
 }
@@ -199,12 +199,12 @@ mod tests {
     #[cfg(feature = "ssr")]
     #[test]
     fn maps_pitch_and_mode_to_wishlist_keys() {
-        assert_eq!(musical_key_from_pitch(4, 0).as_deref(), Some("E minor"));
-        assert_eq!(musical_key_from_pitch(11, 1).as_deref(), Some("B major"));
-        assert_eq!(musical_key_from_pitch(2, 0).as_deref(), Some("D minor"));
-        assert_eq!(musical_key_from_pitch(1, 1).as_deref(), Some("Db major"));
-        assert_eq!(musical_key_from_pitch(6, 1).as_deref(), Some("Gb major"));
-        assert_eq!(musical_key_from_pitch(10, 0).as_deref(), Some("Bb minor"));
+        assert_eq!(musical_key_from_pitch(4, 0).as_deref(), Some("Em"));
+        assert_eq!(musical_key_from_pitch(11, 1).as_deref(), Some("B"));
+        assert_eq!(musical_key_from_pitch(2, 0).as_deref(), Some("Dm"));
+        assert_eq!(musical_key_from_pitch(1, 1).as_deref(), Some("Db"));
+        assert_eq!(musical_key_from_pitch(6, 1).as_deref(), Some("Gb"));
+        assert_eq!(musical_key_from_pitch(10, 0).as_deref(), Some("Bbm"));
         assert_eq!(musical_key_from_pitch(-1, 0), None);
         assert_eq!(musical_key_from_pitch(4, 2), None);
     }

@@ -1,4 +1,5 @@
 use crate::auth::{current_member, logout};
+use crate::components::avatar::member_avatar;
 use crate::components::language::LanguageSwitcher;
 use crate::components::theme::ThemeToggle;
 use crate::models::{Member, MemberRole};
@@ -140,7 +141,7 @@ fn UserIcon(member: Member, menu_open: RwSignal<bool>, nav_open: RwSignal<bool>)
 
     view! {
         <div class="user-icon-container" on:click=|ev| ev.stop_propagation()>
-        <button class="user-icon btn-ghost" data-testid="user-icon" on:click=move |_| { nav_open.set(false); menu_open.update(|open| *open = !*open); }>{get_user_icon_content(&member.name)}
+        <button class="user-icon btn-ghost" data-testid="user-icon" on:click=move |_| { nav_open.set(false); menu_open.update(|open| *open = !*open); }>{member_avatar(member.name.clone())}
         </button>
         <Show when=move || menu_open.get()>
             <div class="user-card" data-testid="user-card">
@@ -169,38 +170,4 @@ fn UserIcon(member: Member, menu_open: RwSignal<bool>, nav_open: RwSignal<bool>)
             </Show>
         </div>
     }.into_any()
-}
-
-fn get_user_icon_content(member_name: &str) -> String {
-    let mut split = member_name.split_whitespace();
-    let mut result_string;
-    if let Some(first_word) = split.next()
-        && let Some(first_char) = first_word.chars().next()
-    {
-        result_string = String::from(first_char);
-    } else {
-        return "".to_string();
-    }
-
-    if let Some(second) = split.next()
-        && let Some(first_char) = second.chars().next()
-    {
-        result_string.push(first_char);
-    }
-    result_string
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn user_without_spaces_has_one_digit() {
-        assert_eq!(get_user_icon_content("Admin"), "A");
-    }
-
-    #[test]
-    fn user_with_space_has_two_digits() {
-        assert_eq!(get_user_icon_content("Admin Admin"), "AA");
-    }
 }

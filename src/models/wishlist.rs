@@ -16,16 +16,16 @@ const MUSICAL_NOTES: &[&str] = &[
     "Cb",
 ];
 
+pub fn wishlist_musical_notes() -> &'static [&'static str] {
+    MUSICAL_NOTES
+}
+
 pub fn wishlist_musical_keys() -> &'static [String] {
     static KEYS: OnceLock<Vec<String>> = OnceLock::new();
     KEYS.get_or_init(|| {
-        ["major", "minor"]
-            .into_iter()
-            .flat_map(|mode| {
-                MUSICAL_NOTES
-                    .iter()
-                    .map(move |note| format!("{note} {mode}"))
-            })
+        MUSICAL_NOTES
+            .iter()
+            .flat_map(|note| [(*note).to_string(), format!("{note}m")])
             .collect()
     })
 }
@@ -2327,18 +2327,12 @@ mod tests {
             Some("https://example.com/song".into())
         );
         assert_eq!(validate_tempo(Some(120)).unwrap(), Some(120));
+        assert_eq!(validate_musical_key(Some(" G ")).unwrap(), Some("G".into()));
         assert_eq!(
-            validate_musical_key(Some(" G major ")).unwrap(),
-            Some("G major".into())
+            validate_musical_key(Some("Dbm")).unwrap(),
+            Some("Dbm".into())
         );
-        assert_eq!(
-            validate_musical_key(Some("Db minor")).unwrap(),
-            Some("Db minor".into())
-        );
-        assert_eq!(
-            validate_musical_key(Some("Bb major")).unwrap(),
-            Some("Bb major".into())
-        );
+        assert_eq!(validate_musical_key(Some("Bb")).unwrap(), Some("Bb".into()));
         assert_eq!(
             validate_targets(&["Party".into(), "party".into(), "Slow dance".into()]).unwrap(),
             vec!["Party", "Slow dance"]
@@ -2372,7 +2366,7 @@ mod tests {
             Err(WishlistError::InvalidTempo)
         ));
         assert!(matches!(
-            validate_musical_key(Some("H major")),
+            validate_musical_key(Some("H")),
             Err(WishlistError::InvalidMusicalKey)
         ));
         assert!(matches!(
@@ -2399,7 +2393,7 @@ mod tests {
                 link: Some("https://example.com/song"),
                 link_title: Some("Example song"),
                 tempo: Some(124),
-                musical_key: Some("G major"),
+                musical_key: Some("G"),
             },
             &["party".into(), "slow-dance".into()],
             WishlistCategory::Medley,
@@ -2413,7 +2407,7 @@ mod tests {
         assert_eq!(item.artist.as_deref(), Some("Artist"));
         assert_eq!(item.link_title.as_deref(), Some("Example song"));
         assert_eq!(item.tempo, Some(124));
-        assert_eq!(item.musical_key.as_deref(), Some("G major"));
+        assert_eq!(item.musical_key.as_deref(), Some("G"));
         assert_eq!(item.targets, ["party", "slow-dance"]);
         assert_eq!(item.category, WishlistCategory::Medley);
         assert!(
@@ -2430,7 +2424,7 @@ mod tests {
             .find(|listed| listed.id == item.id)
             .expect("created song should be listed");
         assert_eq!(listed.tempo, Some(124));
-        assert_eq!(listed.musical_key.as_deref(), Some("G major"));
+        assert_eq!(listed.musical_key.as_deref(), Some("G"));
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -3111,7 +3105,7 @@ mod tests {
             Some("https://example.com/updated"),
             Some("Updated link title"),
             Some(98),
-            Some("A minor"),
+            Some("Am"),
         )
         .await
         .expect("song information should be updated");
@@ -3120,7 +3114,7 @@ mod tests {
         assert_eq!(updated.link.as_deref(), Some("https://example.com/updated"));
         assert_eq!(updated.link_title.as_deref(), Some("Updated link title"));
         assert_eq!(updated.tempo, Some(98));
-        assert_eq!(updated.musical_key.as_deref(), Some("A minor"));
+        assert_eq!(updated.musical_key.as_deref(), Some("Am"));
 
         let admin_updated = WishlistItem::update_song_title(
             &pool,
@@ -3140,7 +3134,7 @@ mod tests {
             Some("https://example.com/info"),
             Some("Info link"),
             Some(110),
-            Some("C major"),
+            Some("C"),
         )
         .await
         .expect("song information should be updatable");
@@ -3150,7 +3144,7 @@ mod tests {
             Some("https://example.com/info")
         );
         assert_eq!(info_updated.tempo, Some(110));
-        assert_eq!(info_updated.musical_key.as_deref(), Some("C major"));
+        assert_eq!(info_updated.musical_key.as_deref(), Some("C"));
 
         assert!(matches!(
             WishlistItem::update_song_title(

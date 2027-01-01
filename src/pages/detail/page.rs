@@ -8,11 +8,19 @@ use leptos_fluent::tr;
 use leptos_router::hooks::{use_location, use_params_map, use_query_map};
 
 /// Where the back link, delete, and disband should return to.
-pub(super) fn detail_return() -> (&'static str, String) {
+pub(super) fn detail_return() -> (&'static str, &'static str) {
     match from_page().as_deref() {
-        Some("plan") => ("/plan", tr!("plan-back").to_string()),
-        Some("program") => ("/", tr!("program-back").to_string()),
-        _ => ("/wishlist", tr!("wishlist-back-to-board").to_string()),
+        Some("plan") => ("/plan", "plan"),
+        Some("program") => ("/", "program"),
+        _ => ("/wishlist", "wishlist"),
+    }
+}
+
+pub(super) fn detail_back_label(from: &str) -> String {
+    match from {
+        "plan" => tr!("plan-back").to_string(),
+        "program" => tr!("program-back").to_string(),
+        _ => tr!("wishlist-back-to-board").to_string(),
     }
 }
 

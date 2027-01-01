@@ -103,11 +103,12 @@ pub(crate) async fn wishlist_set_status(
         }
     }
     .map_err(server_error)?;
-    discussion::record_status_event(
+    discussion::record_change_event(
         &pool,
         target,
         member.id,
         &member.name,
+        "status",
         &previous,
         &saved.to_string(),
     )
@@ -334,12 +335,14 @@ pub(crate) async fn wishlist_move_category(
         .category
         .map(|category| category.name)
         .unwrap_or_default();
-    note_event(
+    discussion::record_change_event(
         &pool,
-        &member,
         ProgramEntryRef::Song(item_id),
+        member.id,
+        &member.name,
         "category",
-        &format!("{previous}\n{category_name}\n"),
+        &previous,
+        &category_name,
     )
     .await;
     Ok(())
@@ -479,16 +482,16 @@ pub(crate) async fn wishlist_rename_medley(
         .await
         .map_err(server_error)?;
     let name = name.trim();
-    if previous != name {
-        note_event(
-            &pool,
-            &member,
-            ProgramEntryRef::Medley(medley_id),
-            "title",
-            &format!("{previous}\n{name}"),
-        )
-        .await;
-    }
+    discussion::record_change_event(
+        &pool,
+        ProgramEntryRef::Medley(medley_id),
+        member.id,
+        &member.name,
+        "title",
+        &previous,
+        name,
+    )
+    .await;
     Ok(())
 }
 
@@ -636,62 +639,43 @@ pub(crate) async fn wishlist_update_song_information(
     )
     .await
     .map_err(server_error)?;
-    let details = song_info_change_details(
-        previous_link.as_deref(),
-        previous_tempo,
-        previous_key.as_deref(),
-        &updated,
-    );
-    if !details.is_empty() {
-        for detail in details {
-            note_event(
-                &pool,
-                &member,
-                ProgramEntryRef::Song(item_id),
-                "song_info",
-                &detail,
-            )
-            .await;
-        }
-    }
+    let target = ProgramEntryRef::Song(item_id);
+    discussion::record_change_event(
+        &pool,
+        target,
+        member.id,
+        &member.name,
+        "link",
+        previous_link.as_deref().unwrap_or(""),
+        updated.link.as_deref().unwrap_or(""),
+    )
+    .await;
+    discussion::record_change_event(
+        &pool,
+        target,
+        member.id,
+        &member.name,
+        "tempo",
+        &previous_tempo
+            .map(|value| value.to_string())
+            .unwrap_or_default(),
+        &updated
+            .tempo
+            .map(|value| value.to_string())
+            .unwrap_or_default(),
+    )
+    .await;
+    discussion::record_change_event(
+        &pool,
+        target,
+        member.id,
+        &member.name,
+        "key",
+        previous_key.as_deref().unwrap_or(""),
+        updated.musical_key.as_deref().unwrap_or(""),
+    )
+    .await;
     Ok(updated)
-}
-
-#[cfg(feature = "ssr")]
-fn song_info_change_details(
-    previous_link: Option<&str>,
-    previous_tempo: Option<i32>,
-    previous_key: Option<&str>,
-    updated: &WishlistItem,
-) -> Vec<String> {
-    let mut details = Vec::new();
-    if previous_link != updated.link.as_deref() {
-        details.push(format!(
-            "link\n{}\n{}",
-            previous_link.unwrap_or_default(),
-            updated.link.as_deref().unwrap_or_default()
-        ));
-    }
-    if previous_tempo != updated.tempo {
-        details.push(format!(
-            "tempo\n{}\n{}",
-            previous_tempo
-                .map(|value| value.to_string())
-                .unwrap_or_default(),
-            updated
-                .tempo
-                .map(|value| value.to_string())
-                .unwrap_or_default()
-        ));
-    }
-    if previous_key != updated.musical_key.as_deref() {
-        details.push(format!(
-            "key\n{}\n{}",
-            previous_key.unwrap_or_default(),
-            updated.musical_key.as_deref().unwrap_or_default()
-        ));
-    }
-    details
 }
 
 #[server(WishlistUpdateSongTitle, "/api")]
@@ -718,16 +702,16 @@ pub(crate) async fn wishlist_update_song_title(
     )
     .await
     .map_err(server_error)?;
-    if previous != updated.title {
-        note_event(
-            &pool,
-            &member,
-            ProgramEntryRef::Song(item_id),
-            "title",
-            &format!("{previous}\n{}", updated.title),
-        )
-        .await;
-    }
+    discussion::record_change_event(
+        &pool,
+        ProgramEntryRef::Song(item_id),
+        member.id,
+        &member.name,
+        "title",
+        &previous,
+        &updated.title,
+    )
+    .await;
     Ok(updated)
 }
 

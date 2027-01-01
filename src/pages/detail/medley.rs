@@ -8,7 +8,7 @@ use super::feedback::FeedbackControl;
 use super::files::FilesPanel;
 use super::heading::IssueHeading;
 use super::medley_editor::MedleySongsEditor;
-use super::page::{detail_query, detail_return};
+use super::page::{detail_back_label, detail_query, detail_return};
 use super::song_information::MedleySongInfo;
 use super::song_picker::MedleySongPicker;
 use crate::pages::wishlist::api::{
@@ -80,7 +80,7 @@ pub(super) fn MedleyCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -
     let duplicate_name =
         Memo::new(move |_| medley_name_taken(&items.get(), &draft_name.get(), None));
     let navigate = use_navigate();
-    let (back_href, back_label) = detail_return();
+    let (back_href, back_from) = detail_return();
     let query = detail_query();
     let name_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
@@ -139,7 +139,7 @@ pub(super) fn MedleyCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -
     });
     view! {
         <div class="medley-create" data-testid="wishlist-medley-create">
-            <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
+            <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{move || detail_back_label(back_from)}</a>
             <header class="detail-heading">
                 <div class="detail-state-line">
                     <span class="detail-state" data-testid="wishlist-issue-open">
@@ -253,7 +253,7 @@ pub(super) fn ExistingMedleyDetail(
     let editing_songs = RwSignal::new(false);
     let confirm_disband = RwSignal::new(false);
     let navigate = use_navigate();
-    let (back_href, back_label) = detail_return();
+    let (back_href, back_from) = detail_return();
     let member_store = StoredValue::new(member.clone());
     let discussion_member = member.clone();
     let label_ids = RwSignal::new(
@@ -330,7 +330,7 @@ pub(super) fn ExistingMedleyDetail(
     });
 
     view! {
-        <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
+        <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{move || detail_back_label(back_from)}</a>
         <Show when=move || error.get().is_some()>
             <p class="form-error" role="alert">{move || error.get().unwrap_or_default()}</p>
         </Show>

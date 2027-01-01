@@ -8,7 +8,7 @@ use crate::{
     models::WishlistItem,
     pages::wishlist::{
         api::{wishlist_update_song_information, wishlist_update_song_title},
-        song_fields::{SongDetailFields, musical_key_options},
+        song_fields::{MusicalKeyPicker, SongDetailFields},
         song_lookup::{
             apply_lookup_to_fields, lookup_error_text, lookup_query_ready,
             wishlist_lookup_song_features,
@@ -296,19 +296,7 @@ pub(super) fn SongInformationPanel(
                                 <span class="badge music-detail" data-testid="wishlist-song-key">{move || item.get().musical_key}</span>
                             }.into_any())
                         >
-                            <select
-                                class="input"
-                                data-testid="wishlist-key"
-                                prop:value=move || musical_key.get()
-                                on:change=move |event| {
-                                    musical_key.set(event_target_value(&event));
-                                    save_fields.run(());
-                                }
-                                disabled=move || pending.get()
-                            >
-                                <option value="">{move || tr!("wishlist-key-unknown")}</option>
-                                {musical_key_options()}
-                            </select>
+                            <MusicalKeyPicker musical_key disabled=pending.into()/>
                         </EditableField>
                     </Show>
                     <Show when=move || can_edit && missing_features.get() && !adding.get()>

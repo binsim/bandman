@@ -7,7 +7,7 @@ use super::discussion::DiscussionPanel;
 use super::feedback::FeedbackControl;
 use super::files::FilesPanel;
 use super::heading::IssueHeading;
-use super::page::{detail_query, detail_return};
+use super::page::{detail_back_label, detail_query, detail_return};
 use super::song_information::{SongInformationPanel, SongTitleEditor};
 use crate::components::{confirm_dialog::ConfirmDeleteDialog, inline_edit::focus_first_field};
 use crate::models::{Member, MemberRole, SongMetadataOptions, WishlistItem, WishlistStatus};
@@ -80,7 +80,7 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
         }
     });
     let navigate = use_navigate();
-    let (back_href, back_label) = detail_return();
+    let (back_href, back_from) = detail_return();
     let query = detail_query();
     let create_song = Callback::new({
         let navigate = navigate.clone();
@@ -138,7 +138,7 @@ pub(super) fn SongCreate(items: RwSignal<Vec<WishlistItem>>, member: Member) -> 
     });
     view! {
         <div class="song-create" data-testid="wishlist-song-create">
-            <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
+            <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{move || detail_back_label(back_from)}</a>
             <header class="detail-heading">
                 <div class="detail-state-line">
                     <span class="detail-state" data-testid="wishlist-issue-open">
@@ -278,7 +278,7 @@ pub(super) fn ExistingSongDetail(
             }
         });
     });
-    let (back_href, back_label) = detail_return();
+    let (back_href, back_from) = detail_return();
     let query = detail_query();
     let on_deleted = Callback::new({
         let navigate = navigate.clone();
@@ -316,7 +316,7 @@ pub(super) fn ExistingSongDetail(
     };
 
     view! {
-        <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{back_label}</a>
+        <a class="detail-back" href=back_href data-testid="wishlist-detail-back">{move || detail_back_label(back_from)}</a>
         <IssueHeading
             status
             in_program

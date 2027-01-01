@@ -98,4 +98,5 @@ pub use song_metadata::{
 pub use wishlist::{
     DescriptionRevision, MedleyTransition, WishlistCategory, WishlistData, WishlistFeedback,
     WishlistItem, WishlistSongDetails, WishlistStatus, wishlist_musical_keys,
+    wishlist_musical_notes,
 };

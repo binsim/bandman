@@ -1,7 +1,7 @@
-use super::chrome::member_avatar;
 #[cfg(feature = "hydrate")]
 use super::heading::OpenThreadCount;
 use super::heading::{OpenThreadsJump, StatusBadge};
+use crate::components::avatar::member_avatar;
 use crate::components::icons::{
     CheckIcon, ChevronDownIcon, CommentsIcon, DeleteIconButton, EditIconButton, LinkIcon,
 };
@@ -256,7 +256,7 @@ fn DiscussionGapToggle(
                 }
             >
                 <span class="discussion-hidden-tear" aria-hidden="true"></span>
-                {if expanded {
+                {move || if expanded {
                     tr!("wishlist-discussion-hidden-hide").to_string()
                 } else {
                     tr!("wishlist-discussion-hidden", {"count" => count.to_string()}).to_string()
@@ -1027,20 +1027,25 @@ fn CommentBody(
 #[component]
 fn EventRow(event: DiscussionEvent) -> impl IntoView {
     let name = event.actor_name.clone();
+    let created_at = event.created_at;
+    let event = StoredValue::new(event);
     view! {
         <div class="detail-timeline-row discussion-event" data-testid="wishlist-discussion-event">
-            {member_avatar(event.actor_name.clone())}
+            {member_avatar(name.clone())}
             <p>
                 <strong>{name}</strong>
-                {match event.kind.as_str() {
-                    "status" => status_event_view(&event.detail),
-                    "song_info" => song_info_event_view(&event.detail),
-                    "category" => category_event_view(&event.detail),
-                    "labels" => label_event_view(&event.detail),
-                    "title" => title_event_view(&event.detail),
-                    _ => event_text(&event).into_any(),
+                {move || {
+                    let event = event.get_value();
+                    match event.kind.as_str() {
+                        "status" => status_event_view(&event.detail),
+                        "song_info" => song_info_event_view(&event.detail),
+                        "category" => category_event_view(&event.detail),
+                        "labels" => label_event_view(&event.detail),
+                        "title" => title_event_view(&event.detail),
+                        _ => event_text(&event).into_any(),
+                    }
                 }}
-                <TimelineTime created_at=event.created_at/>
+                <TimelineTime created_at/>
             </p>
         </div>
     }

@@ -14,44 +14,6 @@ use leptos::prelude::*;
 use leptos_fluent::tr;
 use leptos_router::hooks::use_navigate;
 
-pub(super) fn member_initial(name: &str) -> String {
-    name.chars()
-        .next()
-        .unwrap_or('B')
-        .to_uppercase()
-        .to_string()
-}
-
-pub(super) fn member_avatar(name: String) -> impl IntoView {
-    let initial = member_initial(&name);
-    let style = member_avatar_style(&name);
-    view! {
-        <span class="detail-avatar" style=style aria-hidden="true">{initial}</span>
-    }
-}
-
-pub(super) fn member_avatar_style(name: &str) -> String {
-    const COLORS: &[&str] = &[
-        "#2563EB", "#15803D", "#C2410C", "#BE123C", "#7E22CE", "#0F766E", "#A16207", "#0369A1",
-    ];
-    let hash = name.bytes().fold(0u32, |hash, byte| {
-        hash.wrapping_mul(31).wrapping_add(u32::from(byte))
-    });
-    format!("--avatar-color: {}", COLORS[hash as usize % COLORS.len()])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::member_avatar_style;
-
-    #[test]
-    fn avatar_color_stays_stable_for_the_same_name() {
-        let style = member_avatar_style("Admin");
-        assert_eq!(style, member_avatar_style("Admin"));
-        assert!(style.starts_with("--avatar-color: #"));
-    }
-}
-
 pub(super) fn apply_saved_song(item: RwSignal<WishlistItem>, mut updated: WishlistItem) {
     let existing = item.get_untracked();
     updated.medley_id = existing.medley_id;

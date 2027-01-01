@@ -63,10 +63,13 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     await expect(tools.fields.tempoInput).not.toHaveValue("", {
       timeout: 25000,
     });
-    await expect(tools.fields.musicalKeyInput).not.toHaveValue("", {
+    await expect(tools.fields.musicalKeyInput).toHaveValue("E", {
       timeout: 25000,
     });
-    await expect(tools.fields.musicalKeyInput).toHaveValue("E minor");
+    await expect(page.getByTestId("wishlist-key-minor")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   test("Add song suggests titles and artists", async ({ page }) => {
@@ -217,7 +220,7 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
       artist: "Gossip",
       link: "https://www.youtube.com/watch?v=tjc36rR4Mq0",
       tempo: "120",
-      musical_key: "C major",
+      musical_key: "C",
     });
     await gotoHydrated(page, "/wishlist");
     const line = getSongRow(page, title);
@@ -233,9 +236,7 @@ testWishlistRoles("board", { heavyCross: true }, (tools) => {
     ).toBe(true);
     await expect(line.getByText("Gossip")).toBeVisible();
     await expect(line.getByText("⁨120⁩ BPM")).toHaveCount(0);
-    await expect(
-      line.locator("span").filter({ hasText: "C major" }),
-    ).toHaveCount(0);
+    await expect(line.getByText("C", { exact: true })).toHaveCount(0);
     await expect(line.getByRole("link", { name: "Heavy Cross" })).toHaveCount(
       0,
     );

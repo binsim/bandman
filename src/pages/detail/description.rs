@@ -1,5 +1,5 @@
-use super::chrome::member_avatar;
 use super::discussion::{TimelineTime, mark_open_started, render_comment};
+use crate::components::avatar::member_avatar;
 use crate::components::icons::EditIconButton;
 use crate::models::{DescriptionRevision, WishlistStatus};
 use crate::pages::wishlist::api::{wishlist_description_revisions, wishlist_update_description};

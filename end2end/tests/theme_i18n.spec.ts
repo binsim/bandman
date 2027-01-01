@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { MEMBER_FILE, gotoHydrated, reloadHydrated } from "./helpers";
+import { createSong, deleteSong, testRunId } from "./wishlist-fixtures";
 
 const USER_ICON = "user-icon";
 const THEME_TOGGLE = "theme-toggle";
@@ -37,6 +38,40 @@ test.describe("theme and language", () => {
     await page.getByTestId("lang-en").click();
     await expect(page.locator("h1")).toHaveText("Program");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  });
+
+  test("updates the detail back link after switching language", async ({
+    page,
+  }) => {
+    const song = await createSong(page.request, {
+      title: `Back link ${testRunId}`,
+      musical_key: "Em",
+    });
+    await gotoHydrated(page, `/song/${song.id}`);
+    await expect(page.getByTestId("wishlist-detail-back")).toHaveText(
+      "Back to wishlist",
+    );
+    await page.getByTestId("wishlist-issue-status").click();
+    await page.getByTestId("wishlist-issue-status-in-progress").click();
+    const history = page.getByTestId("wishlist-discussion-event").first();
+    await expect(history).toContainText("changed the status");
+
+    await page.getByTestId(USER_ICON).click();
+    await page.getByTestId("lang-de").click();
+    await expect(page.getByTestId("wishlist-detail-back")).toHaveText(
+      "Zurück zur Wunschliste",
+    );
+    await expect(history).toContainText("hat den Status");
+    await expect(page.getByTestId("wishlist-song-key")).toHaveText("Em");
+
+    await page.getByTestId("lang-en").click();
+    await expect(page.getByTestId("wishlist-detail-back")).toHaveText(
+      "Back to wishlist",
+    );
+    await expect(history).toContainText("changed the status");
+    await expect(page.getByTestId("wishlist-song-key")).toHaveText("Em");
+
+    await deleteSong(page.request, song.id);
   });
 
   test("keeps the selected language across route loads and reloads", async ({
