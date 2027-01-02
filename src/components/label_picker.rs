@@ -80,7 +80,8 @@ pub fn LabelPicker(
                     data-testid="wishlist-labels-none"
                     on:click=move |_| open.set(true)
                 >
-                    {move || tr!("wishlist-labels-none")}
+                    <span class="labels-none-full">{move || tr!("wishlist-labels-none")}</span>
+                    <span class="labels-none-short">{move || tr!("wishlist-labels-none-short")}</span>
                 </button>
             </Show>
             <DismissibleLayer

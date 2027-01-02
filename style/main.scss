@@ -183,6 +183,7 @@ label.btn {
 .split-button {
   position: relative;
   display: inline-flex;
+  align-items: stretch;
 }
 
 .split-button-primary.has-menu {
@@ -191,6 +192,7 @@ label.btn {
 }
 
 .split-button-toggle {
+  align-self: stretch;
   padding-left: 0.4rem;
   padding-right: 0.4rem;
   border-top-left-radius: 0;

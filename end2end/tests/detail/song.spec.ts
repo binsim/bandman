@@ -98,9 +98,15 @@ testWishlistRoles("detail", { heavyCross: false }, (tools) => {
     await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
       /Ready|Probenbereit/,
     );
+    await expect(page.getByTestId("wishlist-issue-close")).toHaveText(
+      /^(Reject|Ablehnen)$/,
+    );
     await page.getByTestId("wishlist-issue-close").click();
     await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
       /Rejected|Abgelehnt/,
+    );
+    await expect(page.getByTestId("wishlist-issue-reopen")).toHaveText(
+      /^(Reopen|Wieder öffnen)$/,
     );
     await page.getByTestId("wishlist-issue-reopen").click();
     await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
@@ -555,6 +561,9 @@ test.describe("discussion", () => {
       /Open|Offen/,
     );
     await composer.getByTestId("wishlist-discussion-input").fill("Hello band");
+    await expect(page.getByTestId("wishlist-issue-close")).toHaveText(
+      /Comment and reject|Kommentieren und ablehnen/,
+    );
     await composer.getByTestId("wishlist-discussion-submit").click();
     const comment = panel.getByTestId("wishlist-discussion-comment").first();
     await expect(comment).toContainText("Hello band");
@@ -695,6 +704,11 @@ test.describe("discussion", () => {
       page.getByTestId("wishlist-issue-open-threads"),
     ).toHaveAttribute("aria-label", /2.*open threads|2.*offene Threads/);
     await expect(page.getByTestId("wishlist-issue-close")).toBeEnabled();
+    await expect(page.getByTestId("wishlist-move-to-program")).toBeDisabled();
+    await expect(page.getByTestId("wishlist-finish-more")).toBeDisabled();
+    await expect(page.getByTestId("wishlist-finish-blocked")).toContainText(
+      /All threads must be resolved|Alle Threads müssen geschlossen sein/,
+    );
     await emptyThread
       .getByTestId("wishlist-discussion-input")
       .fill("Closing note");
@@ -749,6 +763,14 @@ test.describe("discussion", () => {
     await expect(page.getByTestId("wishlist-issue-open-threads")).toHaveCount(
       0,
     );
+    await expect(page.getByTestId("wishlist-move-to-program")).toBeEnabled();
+    await expect(page.getByTestId("wishlist-finish-more")).toBeEnabled();
+    await page.getByTestId("wishlist-finish-more").click();
+    await expect(
+      page.getByTestId("wishlist-create-medley-from-song"),
+    ).toBeEnabled();
+    await page.getByTestId("wishlist-finish-more").click();
+    await expect(page.getByTestId("wishlist-finish-blocked")).toHaveCount(0);
 
     await filesPanel
       .getByTestId("wishlist-files-input")
@@ -779,6 +801,49 @@ test.describe("discussion", () => {
     await thread.getByTestId("wishlist-comment-delete").first().click();
     await page.getByTestId("wishlist-comment-confirm-delete").click();
     await expect(panel).toContainText(/Comment deleted|Kommentar gelöscht/);
+
+    await deleteSong(page.request, song.id);
+  });
+
+  test("commenting can reject and reopen a song", async ({ page }) => {
+    const title = `Reject comment song ${testRunId}`;
+    const song = await createSong(page.request, { title });
+    await gotoHydrated(page, `/song/${song.id}`);
+    const panel = page.getByTestId("wishlist-discussion-panel");
+    const composer = panel.locator("form.discussion-form").last();
+
+    await composer
+      .getByTestId("wishlist-discussion-input")
+      .fill("Passt nicht ins Programm");
+    await expect(page.getByTestId("wishlist-issue-close")).toHaveText(
+      /Comment and reject|Kommentieren und ablehnen/,
+    );
+    await page.getByTestId("wishlist-issue-close").click();
+    await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+      /Rejected|Abgelehnt/,
+    );
+    await expect(panel).toContainText("Passt nicht ins Programm");
+    await expect(composer.getByTestId("wishlist-discussion-input")).toHaveValue(
+      "",
+    );
+    await expect(page.getByTestId("wishlist-issue-reopen")).toHaveText(
+      /^(Reopen|Wieder öffnen)$/,
+    );
+
+    await composer
+      .getByTestId("wishlist-discussion-input")
+      .fill("Doch nochmal prüfen");
+    await expect(page.getByTestId("wishlist-issue-reopen")).toHaveText(
+      /Comment and reopen|Kommentieren und wieder öffnen/,
+    );
+    await page.getByTestId("wishlist-issue-reopen").click();
+    await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+      /Open|Offen|In progress|In Bearbeitung/,
+    );
+    await expect(panel).toContainText("Doch nochmal prüfen");
+    await expect(composer.getByTestId("wishlist-discussion-input")).toHaveValue(
+      "",
+    );
 
     await deleteSong(page.request, song.id);
   });

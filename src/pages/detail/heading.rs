@@ -22,14 +22,19 @@ pub(super) fn IssueHeading(
     in_program: bool,
     plan_only: bool,
     on_plan: Signal<bool>,
+    #[prop(optional)] in_medley: bool,
     can_change: bool,
     item_id: Option<uuid::Uuid>,
     medley_id: Option<uuid::Uuid>,
     on_status: Option<Callback<WishlistStatus>>,
     byline: Signal<Option<String>>,
+    medley_href: Option<String>,
+    medley_name: Option<String>,
     editing: RwSignal<bool>,
     children: Children,
 ) -> impl IntoView {
+    let medley_href = StoredValue::new(medley_href);
+    let medley_name = StoredValue::new(medley_name);
     let slot = NodeRef::<leptos::html::Div>::new();
     let heading = NodeRef::<leptos::html::Header>::new();
     let stuck = RwSignal::new(false);
@@ -65,6 +70,7 @@ pub(super) fn IssueHeading(
                         in_program
                         plan_only
                         on_plan
+                        in_medley
                         can_change
                         item_id
                         medley_id
@@ -73,6 +79,17 @@ pub(super) fn IssueHeading(
                     />
                     <Show when=move || byline.get().is_some()>
                         <span class="detail-byline">{move || byline.get().unwrap_or_default()}</span>
+                    </Show>
+                    <Show when=move || {
+                        medley_href.get_value().is_some() && medley_name.get_value().is_some()
+                    }>
+                        <a
+                            class="detail-byline detail-medley-link"
+                            href=medley_href.get_value().unwrap_or_default()
+                            data-testid="wishlist-issue-medley"
+                        >
+                            {medley_name.get_value().unwrap_or_default()}
+                        </a>
                     </Show>
                 </div>
                 {children()}
@@ -184,11 +201,18 @@ fn jump_to_open_thread() {
     }
 }
 
-fn status_label(status: WishlistStatus, in_program: bool, on_plan: bool) -> String {
+fn status_label(
+    status: WishlistStatus,
+    in_program: bool,
+    on_plan: bool,
+    in_medley: bool,
+) -> String {
     if in_program {
         tr!("wishlist-issue-in-program").to_string()
     } else if on_plan {
         tr!("wishlist-issue-on-plan").to_string()
+    } else if in_medley {
+        tr!("wishlist-issue-in-medley").to_string()
     } else {
         match status {
             WishlistStatus::Open => tr!("wishlist-issue-open").to_string(),
@@ -204,11 +228,12 @@ pub(crate) fn StatusBadge(
     #[prop(into)] status: Signal<WishlistStatus>,
     #[prop(optional)] in_program: bool,
     #[prop(optional, into)] on_plan: Signal<bool>,
+    #[prop(optional)] in_medley: bool,
     #[prop(optional)] test_id: Option<&'static str>,
     #[prop(optional, into)] compact: Signal<bool>,
 ) -> impl IntoView {
-    let stored = move || !in_program && !on_plan.get();
-    let label = move || status_label(status.get(), in_program, on_plan.get());
+    let stored = move || !in_program && !on_plan.get() && !in_medley;
+    let label = move || status_label(status.get(), in_program, on_plan.get(), in_medley);
     view! {
         <span
             class="detail-state"
@@ -218,6 +243,7 @@ pub(crate) fn StatusBadge(
             class:is-rejected=move || stored() && status.get() == WishlistStatus::Rejected
             class:is-in-program=in_program
             class:is-on-plan=move || !in_program && on_plan.get()
+            class:is-in-medley=move || !in_program && !on_plan.get() && in_medley
             title=move || compact.get().then(label)
             data-testid=test_id.unwrap_or("")
         >
@@ -240,6 +266,7 @@ pub(super) fn StatusControl(
     in_program: bool,
     plan_only: bool,
     on_plan: Signal<bool>,
+    #[prop(optional)] in_medley: bool,
     can_change: bool,
     item_id: Option<uuid::Uuid>,
     medley_id: Option<uuid::Uuid>,
@@ -247,7 +274,7 @@ pub(super) fn StatusControl(
     #[prop(optional, into)] compact: Signal<bool>,
 ) -> impl IntoView {
     let on_plan_now = move || plan_only || on_plan.get();
-    let editable = can_change && !in_program && !plan_only;
+    let editable = can_change && !in_program && !plan_only && !in_medley;
     let open = RwSignal::new(false);
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
@@ -283,6 +310,7 @@ pub(super) fn StatusControl(
                         status
                         in_program
                         on_plan=Signal::derive(on_plan_now)
+                        in_medley
                         test_id="wishlist-issue-status"
                         compact
                     />
@@ -297,7 +325,7 @@ pub(super) fn StatusControl(
                     aria-haspopup="dialog"
                     aria-expanded=move || open.get().to_string()
                     aria-label=move || tr!("wishlist-issue-status-change")
-                    title=move || compact.get().then(|| status_label(status.get(), false, false))
+                    title=move || compact.get().then(|| status_label(status.get(), false, false, false))
                     data-testid="wishlist-issue-status"
                     disabled=move || pending.get()
                     on:click=move |event| {
@@ -306,7 +334,7 @@ pub(super) fn StatusControl(
                     }
                 >
                     <span aria-hidden="true"></span>
-                    <span class="detail-state-label">{move || status_label(status.get(), false, false)}</span>
+                    <span class="detail-state-label">{move || status_label(status.get(), false, false, false)}</span>
                     <ChevronDownIcon/>
                 </button>
                 <DismissibleLayer
@@ -335,7 +363,7 @@ pub(super) fn StatusControl(
                                     aria-pressed=move || (status.get() == value).to_string()
                                     on:click=move |_| choose_status(value)
                                 >
-                                    {move || status_label(value, false, false)}
+                                    {move || status_label(value, false, false, false)}
                                 </button>
                             }
                         })

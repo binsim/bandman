@@ -35,6 +35,7 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
     await expect(source).toBeVisible();
 
     await openSongDetails(page, source);
+    await page.getByTestId("wishlist-finish-more").click();
     await page.getByTestId("wishlist-create-medley-from-song").click();
     await expect(page.getByTestId("wishlist-medley-create")).toBeVisible();
     const medleyName = `Details medley ${role} ${testRunId}`;
@@ -66,6 +67,15 @@ testWishlistRoles("medleys", { heavyCross: true }, (tools) => {
       page.getByTestId("wishlist-song-information-panel"),
     ).toHaveCount(0);
     await expect(page.getByTestId("wishlist-medley-song-info")).toHaveCount(2);
+    await gotoHydrated(page, `/song/${sourceSong.id}`);
+    await expect(page.getByTestId("wishlist-issue-status")).toHaveText(
+      /In a medley|Im Medley/,
+    );
+    await expect(page.getByTestId("wishlist-issue-medley")).toHaveText(
+      medleyName,
+    );
+    await page.getByTestId("wishlist-issue-medley").click();
+    await expect(page.getByTestId("wishlist-medley-detail")).toBeVisible();
     await page.getByRole("link", { name: "Back to wishlist" }).click();
     const boardMedley = page.locator(`[data-medley-name="${medleyName}"]`);
     await expectInCategory(page, boardMedley, categoryId, categoryName);

@@ -40,6 +40,7 @@ pub(super) fn FeedbackControl(
     items: RwSignal<Vec<WishlistItem>>,
     current_member: Member,
     #[prop(optional)] expandable: bool,
+    #[prop(optional)] collapse_others: bool,
 ) -> impl IntoView {
     let initial_item = item.get_untracked();
     let is_medley = initial_item.medley_id.is_some();
@@ -105,7 +106,11 @@ pub(super) fn FeedbackControl(
     });
 
     view! {
-        <div class="feedback-inline" data-testid="wishlist-feedback-popup">
+        <div
+            class="feedback-inline"
+            class:is-collapsed=move || collapse_others && !reviews_open.get()
+            data-testid="wishlist-feedback-popup"
+        >
             <ul
                 class="review-list"
                 class:is-compact=expandable
@@ -143,6 +148,22 @@ pub(super) fn FeedbackControl(
                     />
                 </li>
             </ul>
+            <Show when=move || collapse_others && !other_reviews.get().is_empty()>
+                <button
+                    class="reviews-toggle"
+                    type="button"
+                    aria-expanded=move || reviews_open.get().to_string()
+                    data-testid="wishlist-reviews-toggle"
+                    on:click=move |_| reviews_open.update(|open| *open = !*open)
+                >
+                    {move || {
+                        tr!(
+                            "wishlist-medley-reviews-toggle",
+                            {"count" => other_reviews.get().len().to_string()}
+                        )
+                    }}
+                </button>
+            </Show>
             <Show when=move || expandable && !other_reviews.get().is_empty()>
                 <button
                     class="medley-reviews-toggle"

@@ -239,10 +239,11 @@ pub(super) fn SongInformationPanel(
                                         href=href
                                         target="_blank"
                                         rel="noopener noreferrer"
+                                        aria-label=move || item.get().link_title.clone().unwrap_or_else(|| tr!("wishlist-open-link").to_string())
                                         on:click=move |event| event.stop_propagation()
                                     >
                                         <LinkIcon />
-                                        {move || item.get().link_title.clone().unwrap_or_else(|| tr!("wishlist-open-link").to_string())}
+                                        <span class="song-link-label">{move || item.get().link_title.clone().unwrap_or_else(|| tr!("wishlist-open-link").to_string())}</span>
                                     </a>
                                 }.into_any()
                             })

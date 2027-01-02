@@ -210,6 +210,8 @@ pub enum WishlistError {
     StatusForbidden,
     #[error("Rejected songs cannot be added to a medley")]
     RejectedSong,
+    #[error("Resolve open threads before adding a song to a medley")]
+    OpenThreads,
     #[error("You do not have permission to delete this song")]
     DeleteForbidden,
     #[error("You do not have permission to edit this song")]
@@ -2196,6 +2198,16 @@ async fn check_medley_songs(
     }
     if existing.iter().any(|(_, _, status)| status == "rejected") {
         return Err(WishlistError::RejectedSong);
+    }
+    for (item_id, _, _) in &existing {
+        if crate::models::discussion::has_open_threads(
+            &mut *connection,
+            crate::models::ProgramEntryRef::Song(*item_id),
+        )
+        .await?
+        {
+            return Err(WishlistError::OpenThreads);
+        }
     }
     Ok(())
 }
@@ -4260,6 +4272,62 @@ mod tests {
             )
             .await,
             Err(WishlistError::RejectedSong)
+        ));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn songs_with_open_threads_cannot_join_a_medley(pool: PgPool) {
+        let admin = Member::find_active_by_name(&pool, "Admin")
+            .await
+            .unwrap()
+            .unwrap();
+        let first = WishlistItem::create(
+            &pool,
+            &format!("Open thread medley song {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            admin.id,
+            &admin.name,
+        )
+        .await
+        .unwrap();
+        let second = WishlistItem::create(
+            &pool,
+            &format!("Ready medley song {}", Uuid::new_v4()),
+            None,
+            None,
+            None,
+            &[],
+            WishlistCategory::Song,
+            admin.id,
+            &admin.name,
+        )
+        .await
+        .unwrap();
+        crate::models::discussion::create_comment(
+            &pool,
+            crate::models::ProgramEntryRef::Song(first.id),
+            None,
+            admin.id,
+            &admin.name,
+            "Please check this",
+            &[],
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(matches!(
+            WishlistItem::create_medley(
+                &pool,
+                &[first.id, second.id],
+                &format!("Threaded medley {}", Uuid::new_v4()),
+                admin.id
+            )
+            .await,
+            Err(WishlistError::OpenThreads)
         ));
     }
 }

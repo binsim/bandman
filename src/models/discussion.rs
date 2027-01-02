@@ -548,6 +548,35 @@ pub async fn medley_id_for_song(pool: &PgPool, item_id: Uuid) -> Result<Option<U
         .await
 }
 
+/// True when the song or medley still has an unresolved thread.
+#[cfg(feature = "ssr")]
+pub async fn has_open_threads<'e, E>(
+    executor: E,
+    target: ProgramEntryRef,
+) -> Result<bool, sqlx::Error>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Postgres>,
+{
+    let (item_id, medley_id) = match target {
+        ProgramEntryRef::Song(id) => (Some(id), None),
+        ProgramEntryRef::Medley(id) => (None, Some(id)),
+    };
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM wishlist_comments
+            WHERE parent_id IS NULL
+              AND thread = TRUE
+              AND resolved = FALSE
+              AND wishlist_item_id IS NOT DISTINCT FROM $1
+              AND medley_id IS NOT DISTINCT FROM $2
+        )",
+    )
+    .bind(item_id)
+    .bind(medley_id)
+    .fetch_one(executor)
+    .await
+}
+
 #[cfg(feature = "ssr")]
 pub async fn load_attachment(
     pool: &PgPool,

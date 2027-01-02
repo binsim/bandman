@@ -4,6 +4,7 @@ use crate::components::{
     icons::GearIcon,
     label_picker::{LabelOption, LabelPicker},
     option_picker::{OptionPicker, SelectOption},
+    split_button::{SplitAction, SplitButton},
 };
 use crate::models::{SongCategory, SongLabel, SongMetadataOptions, WishlistItem};
 use crate::pages::wishlist::api::{
@@ -41,19 +42,31 @@ pub(super) fn MoveToProgramButton(
     name: Signal<String>,
     is_medley: bool,
     id: uuid::Uuid,
+    #[prop(optional, into)] disabled: Signal<bool>,
+    medley_href: Option<String>,
 ) -> impl IntoView {
     let pending = RwSignal::new(false);
     let error = RwSignal::new(Option::<String>::None);
     let confirming = RwSignal::new(false);
     let navigate = use_navigate();
     let return_path = program_return_path();
+    let medley_href = StoredValue::new(medley_href);
+    let blocked = Signal::derive(move || pending.get() || disabled.get());
+    let open_confirm = move || {
+        if blocked.get_untracked() {
+            return;
+        }
+        error.set(None);
+        confirming.set(true);
+    };
+    let confirm_navigate = navigate.clone();
     let on_confirm = Callback::new(move |_: ()| {
         if pending.get_untracked() {
             return;
         }
         pending.set(true);
         error.set(None);
-        let navigate = navigate.clone();
+        let navigate = confirm_navigate.clone();
         leptos::task::spawn_local(async move {
             let result = if is_medley {
                 wishlist_move_medley_to_program(id).await
@@ -68,20 +81,48 @@ pub(super) fn MoveToProgramButton(
         });
     });
     view! {
-        <section class="detail-sidebar-section program-panel">
-            <button
-                class="btn btn-primary btn-sm program-button"
-                type="button"
-                data-testid="wishlist-move-to-program"
-                disabled=move || pending.get()
-                on:click=move |_| {
-                    error.set(None);
-                    confirming.set(true);
-                }
-            >
-                {move || tr!("wishlist-move-to-program")}
-            </button>
-        </section>
+        <Show
+            when=move || medley_href.get_value().is_some()
+            fallback=move || view! {
+                <button
+                    class="btn btn-primary btn-sm program-button"
+                    type="button"
+                    data-testid="wishlist-move-to-program"
+                    disabled=move || blocked.get()
+                    on:click=move |_| open_confirm()
+                >
+                    {move || tr!("wishlist-move-to-program")}
+                </button>
+            }
+        >
+            <SplitButton
+                label=Signal::derive(move || tr!("wishlist-move-to-program").to_string())
+                disabled=blocked
+                actions=Signal::derive(move || {
+                    vec![SplitAction {
+                        id: "medley".to_string(),
+                        label: tr!("wishlist-add-to-medley").to_string(),
+                        description: Some(tr!("wishlist-create-medley-from-song").to_string()),
+                        test_id: "wishlist-create-medley-from-song".to_string(),
+                    }]
+                })
+                on_action=Callback::new({
+                    let navigate = navigate.clone();
+                    move |_| {
+                        if blocked.get_untracked() {
+                            return;
+                        }
+                        if let Some(href) = medley_href.get_value() {
+                            navigate(&href, Default::default());
+                        }
+                    }
+                })
+                on_primary=Callback::new(move |_| open_confirm())
+                primary_test_id="wishlist-move-to-program"
+                menu_test_id="wishlist-finish-more"
+                menu_label=Signal::derive(move || tr!("split-button-more").to_string())
+            />
+        </Show>
         <crate::components::confirm_dialog::ConfirmDeleteDialog
             open=confirming
             pending

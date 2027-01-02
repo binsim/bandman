@@ -1,5 +1,5 @@
 use super::discussion::{wishlist_delete_page_file, wishlist_page_files};
-use crate::components::icons::DeleteIconButton;
+use crate::components::icons::{DeleteIconButton, PlusIcon};
 use crate::models::WishlistStatus;
 use leptos::prelude::*;
 use leptos_fluent::tr;
@@ -46,8 +46,14 @@ pub(super) fn FilesPanel(
         <section class="detail-sidebar-section files-panel" data-testid="wishlist-files-panel">
             <header>
                 <h2>{move || tr!("wishlist-files-title")}</h2>
-                <label class="btn btn-ghost btn-sm" data-testid="wishlist-files-attach">
-                    {move || tr!("wishlist-discussion-attach")}
+                <label
+                    class="btn btn-ghost btn-sm files-attach"
+                    data-testid="wishlist-files-attach"
+                    aria-label=move || tr!("wishlist-discussion-attach")
+                    title=move || tr!("wishlist-discussion-attach")
+                >
+                    <span class="files-attach-icon" aria-hidden="true"><PlusIcon /></span>
+                    <span class="files-attach-label">{move || tr!("wishlist-discussion-attach")}</span>
                     <input
                         class="sr-only"
                         type="file"
@@ -63,7 +69,10 @@ pub(super) fn FilesPanel(
             <Suspense fallback=|| view! { <p class="muted">{move || tr!("wishlist-loading")}</p> }>
                 {move || match files.get() {
                     Some(Ok(files)) if files.is_empty() => view! {
-                        <p class="muted">{move || tr!("wishlist-files-empty")}</p>
+                        <p class="muted files-empty">
+                            <span class="files-empty-full">{move || tr!("wishlist-files-empty")}</span>
+                            <span class="files-empty-short">{move || tr!("wishlist-files-empty-short")}</span>
+                        </p>
                     }.into_any(),
                     Some(Ok(files)) => view! {
                         <ul class="files-list">

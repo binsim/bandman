@@ -1,6 +1,5 @@
 use super::chrome::{
-    CategoryPanel, LabelsPanel, MoveToProgramButton, SongCategoryField, SongLabelsField,
-    find_category,
+    CategoryPanel, LabelsPanel, SongCategoryField, SongLabelsField, find_category,
 };
 use super::description::DescriptionPanel;
 use super::discussion::DiscussionPanel;
@@ -10,7 +9,7 @@ use super::heading::IssueHeading;
 use super::page::{detail_back_label, detail_query, detail_return};
 use super::song_information::{SongInformationPanel, SongTitleEditor};
 use crate::components::{confirm_dialog::ConfirmDeleteDialog, inline_edit::focus_first_field};
-use crate::models::{Member, MemberRole, SongMetadataOptions, WishlistItem, WishlistStatus};
+use crate::models::{Member, MemberRole, SongMetadataOptions, WishlistItem};
 use crate::pages::plan::PlanOnlySongDelete;
 use crate::pages::wishlist::{
     api::{wishlist_create_with_metadata, wishlist_delete},
@@ -322,6 +321,7 @@ pub(super) fn ExistingSongDetail(
             in_program
             plan_only=plan_only
             on_plan=Signal::derive(move || item.get().on_plan || item.get().plan_only)
+            in_medley=item.get_untracked().medley_id.is_some()
             can_change=can_edit && item.get_untracked().medley_id.is_none() && !in_program
             item_id=Some(id)
             medley_id=None
@@ -329,6 +329,10 @@ pub(super) fn ExistingSongDetail(
             byline=Signal::derive(move || {
                 Some(tr!("wishlist-proposed-by", {"name" => item.get().proposed_by}).to_string())
             })
+            medley_href=item.get_untracked().medley_id.map(|medley_id| {
+                format!("/medley/{medley_id}{query}")
+            })
+            medley_name=item.get_untracked().medley_name.clone()
             editing
         >
             <SongTitleEditor item can_edit editing pending=edit_pending on_updated/>
@@ -361,23 +365,13 @@ pub(super) fn ExistingSongDetail(
                         can_edit && item.get().medley_id.is_none() && !item.get().plan_only
                     })
                     on_status
+                    finish_id=id
+                    finish_name=Signal::derive(move || item.get().title)
+                    create_medley_href=create_medley_href.clone()
+                    show_finish=Signal::derive(move || {
+                        item.get().medley_id.is_none() && !in_program && !item.get().plan_only
+                    })
                 />
-                <Show when=move || {
-                    item.get().medley_id.is_none()
-                        && !in_program
-                        && !item.get().plan_only
-                        && item.get().status != WishlistStatus::Rejected
-                }>
-                    <section class="create-medley-from-song">
-                        <a
-                            class="btn btn-ghost btn-sm"
-                            href=create_medley_href.clone()
-                            data-testid="wishlist-create-medley-from-song"
-                        >
-                            {move || tr!("wishlist-create-medley-from-song")}
-                        </a>
-                    </section>
-                </Show>
             </div>
             <aside class="detail-sidebar">
                 <Show when=move || !in_program>
@@ -394,7 +388,12 @@ pub(super) fn ExistingSongDetail(
                         <header>
                             <h2>{move || tr!("wishlist-reviews-title")}</h2>
                         </header>
-                        <FeedbackControl item items current_member=reviews_member.clone()/>
+                        <FeedbackControl
+                            item
+                            items
+                            current_member=reviews_member.clone()
+                            collapse_others=true
+                        />
                     </section>
                 </Show>
                 <SongLabelsField item selected_ids=label_ids pending=edit_pending on_updated/>
@@ -408,15 +407,6 @@ pub(super) fn ExistingSongDetail(
                     plan_only=plan_only
                     on_status
                 />
-                <Show when=move || {
-                    item.get().medley_id.is_none() && !in_program && !item.get().plan_only
-                }>
-                    <MoveToProgramButton
-                        name=Signal::derive(move || item.get().title)
-                        is_medley=false
-                        id
-                    />
-                </Show>
                 <Show when=move || can_edit>
                     <section class="detail-sidebar-section delete-panel">
                         <button

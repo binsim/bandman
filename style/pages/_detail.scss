@@ -295,6 +295,10 @@ button.detail-state {
     --detail-state-color: #0f766e;
   }
 
+  &.is-in-medley {
+    --detail-state-color: #8250df;
+  }
+
   &.is-compact {
     gap: 0;
     padding: 0;
@@ -870,6 +874,19 @@ button.detail-state {
   gap: var(--space-2);
 }
 
+.discussion-finish {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.discussion-finish-reason {
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  text-align: right;
+}
+
 .discussion-flow {
   display: grid;
   gap: var(--space-3);
@@ -1179,11 +1196,6 @@ button.detail-state {
   }
 }
 
-.program-panel + .delete-panel {
-  padding-top: 0;
-  border-top: 0;
-}
-
 body > main .detail-sidebar-section header {
   margin-bottom: 0;
   padding-bottom: 0;
@@ -1290,16 +1302,6 @@ body > main .detail-sidebar-section header {
 .detail-sidebar-section .metadata-fields {
   display: grid;
   gap: var(--space-3);
-}
-
-.create-medley-from-song {
-  display: grid;
-  gap: var(--space-3);
-
-  h2 {
-    margin: 0;
-    font-size: 1.125rem;
-  }
 }
 
 .song-picker {
@@ -1763,7 +1765,7 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
     gap: var(--space-2);
     padding-bottom: var(--space-3);
 
-    .detail-byline {
+    .detail-byline:not(.detail-medley-link) {
       display: none;
     }
 
@@ -1854,11 +1856,6 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
     align-items: center;
   }
 
-  .detail-sidebar-section[data-testid="wishlist-reviews-panel"] {
-    padding-bottom: var(--space-3);
-    border-bottom: 1px solid var(--color-border);
-  }
-
   .detail-main,
   .detail-sidebar {
     display: contents;
@@ -1872,15 +1869,18 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
     order: 5;
     margin-top: var(--space-3);
   }
-  .create-medley-from-song { order: 6; }
+  .discussion-finish { order: 5; }
   .files-panel { order: 7; }
   .discussion {
     order: 8;
     padding-top: var(--space-3);
     border-top: 1px solid var(--color-border);
   }
-  .program-panel { order: 9; }
-  .delete-panel { order: 10; }
+  .delete-panel {
+    order: 10;
+    margin-top: var(--space-4);
+    padding-top: var(--space-4);
+  }
 
   .song-picker .detail-comment-header {
     flex-wrap: wrap;
@@ -1898,10 +1898,188 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
     padding-inline: 0.7rem;
   }
   .medley-detail :is(.detail-timeline-row, .discussion-expanded-gap) { order: 4; }
+  .medley-detail .discussion-finish { order: 4; }
   .medley-detail .files-panel { order: 5; }
   .medley-detail .discussion { order: 6; }
-  .medley-detail .program-panel { order: 7; }
   .medley-detail .delete-panel { order: 8; }
+
+  .detail-layout .detail-sidebar-section:not(.delete-panel) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-auto-flow: dense;
+    align-items: center;
+    column-gap: var(--space-3);
+    row-gap: 0.35rem;
+    min-height: 2.5rem;
+    padding: 0.4rem 0;
+  }
+
+  .detail-layout .detail-sidebar-section:not(.delete-panel) > header {
+    display: contents;
+  }
+
+  .detail-layout .detail-sidebar-section > header h2 {
+    grid-column: 1;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  .song-category-panel > .option-picker,
+  .detail-sidebar-section[data-testid="wishlist-reviews-panel"] > .feedback-inline {
+    grid-column: 2 / -1;
+    min-width: 0;
+    justify-content: flex-end;
+    justify-items: end;
+  }
+
+  .song-labels-panel > .label-picker,
+  .files-panel > .files-list,
+  .files-panel > p {
+    grid-column: 2;
+    min-width: 0;
+    justify-content: flex-end;
+    justify-items: end;
+    text-align: right;
+  }
+
+  .song-information-panel > .song-information-details {
+    grid-column: 2;
+    min-width: 0;
+    justify-content: flex-end;
+  }
+
+  .song-information-panel:has(.music-detail) > .song-information-details {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .song-labels-panel > header .icon-button,
+  .song-information-panel > header .icon-button,
+  .files-panel > header .files-attach {
+    grid-column: 3;
+  }
+
+  .song-information-panel > .song-information-add,
+  .detail-sidebar-section > .form-error {
+    grid-column: 1 / -1;
+  }
+
+  .song-information-panel:has(.song-information-add) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .song-information-panel:has(.song-information-add) > header {
+    display: flex;
+    grid-column: 1 / -1;
+  }
+
+  .labels-none-full,
+  .files-empty-full,
+  .files-attach-label {
+    display: none;
+  }
+
+  .labels-none-short {
+    display: inline;
+  }
+
+  .label-picker-empty {
+    text-align: right;
+  }
+
+  .detail-layout .files-attach {
+    display: grid;
+    width: 2.25rem;
+    height: 2.25rem;
+    min-height: 2.25rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-text-muted);
+    place-items: center;
+  }
+
+  .files-attach-icon {
+    display: grid;
+    place-items: center;
+  }
+
+  .files-attach-icon svg {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+
+  .files-empty-short {
+    display: inline;
+    font-size: 0.8125rem;
+  }
+
+  .feedback-inline.is-collapsed .review-item:not(.is-own) {
+    display: none;
+  }
+
+  .feedback-inline .reviews-toggle {
+    display: inline;
+    justify-self: end;
+  }
+
+  .detail-sidebar-section[data-testid="wishlist-reviews-panel"] .review-list {
+    justify-items: end;
+  }
+
+  .detail-sidebar-section[data-testid="wishlist-reviews-panel"] .review-member {
+    display: none;
+  }
+
+  .detail-sidebar-section[data-testid="wishlist-reviews-panel"] .review-item,
+  .detail-sidebar-section[data-testid="wishlist-reviews-panel"] .review-item.is-own {
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+  }
+
+  .detail-sidebar-section[data-testid="wishlist-reviews-panel"] .review-item.is-own .option-picker {
+    margin-left: 0;
+  }
+
+  .song-information-panel .song-information-details {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .song-information-panel:has(.music-detail) .song-information-details {
+    justify-content: flex-start;
+  }
+
+  .song-information-panel .song-link-label {
+    display: inline;
+  }
+
+  .song-information-panel .music-detail {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .song-information-panel .btn-sm {
+    max-width: 100%;
+    min-height: 2rem;
+    padding: 0.2rem 0.55rem;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
+  .files-panel .files-list {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .files-panel .files-list li {
+    justify-content: flex-end;
+  }
+
+  .split-button-toggle {
+    min-width: 2rem;
+  }
 
   .medley-detail-song {
     grid-template-columns: minmax(0, 1fr);
@@ -1929,7 +2107,7 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   }
 
   .detail-sidebar-section {
-    padding: var(--space-2) 0;
+    padding: 0.35rem 0;
   }
 
   .detail-layout .song-category-panel,
@@ -1961,14 +2139,81 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
     flex-basis: 2.75rem;
   }
 
+  .detail-layout .detail-sidebar-section .icon-button,
+  .detail-layout .label-picker-trigger {
+    width: 2.25rem;
+    height: 2.25rem;
+    flex-basis: 2.25rem;
+  }
+
   .discussion .icon-button {
     width: 2rem;
     height: 2rem;
     flex-basis: 2rem;
   }
 
-  .option-picker-trigger {
-    min-height: 2.75rem;
+  .detail-layout .option-picker.is-quiet .option-picker-trigger {
+    min-height: 2rem;
+    padding: 0.2rem 0.65rem;
+  }
+
+  :is([data-testid="wishlist-song-detail"], [data-testid="wishlist-medley-detail"]) {
+    .detail-sidebar-section:not(.delete-panel) {
+      grid-template-columns: minmax(0, 1fr);
+      align-items: start;
+      gap: 0.4rem;
+      min-height: 0;
+      padding: 0.7rem 0;
+    }
+
+    .detail-sidebar-section:not(.delete-panel) > header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      min-height: 1.5rem;
+    }
+
+    .detail-sidebar-section > header h2 {
+      font-size: 0.8125rem;
+      font-weight: 600;
+      line-height: 1.25;
+    }
+
+    .song-category-panel > .option-picker,
+    .detail-sidebar-section[data-testid="wishlist-reviews-panel"] > .feedback-inline,
+    .song-labels-panel > .label-picker,
+    .song-information-panel > .song-information-details,
+    .song-information-panel:has(.music-detail) > .song-information-details,
+    .song-information-panel > .song-information-add,
+    .files-panel > .files-list,
+    .files-panel > p,
+    .detail-sidebar-section > .form-error {
+      grid-column: 1;
+      justify-content: flex-start;
+      justify-items: start;
+      text-align: left;
+    }
+
+    .label-picker-empty,
+    .song-information-panel .song-information-details,
+    .song-information-panel:has(.music-detail) .song-information-details,
+    .files-panel .files-list li,
+    .detail-sidebar-section[data-testid="wishlist-reviews-panel"] .review-item,
+    .detail-sidebar-section[data-testid="wishlist-reviews-panel"] .review-item.is-own {
+      justify-content: flex-start;
+      text-align: left;
+    }
+
+    .detail-sidebar-section[data-testid="wishlist-reviews-panel"] .review-list,
+    .feedback-inline .reviews-toggle {
+      justify-items: start;
+      justify-self: start;
+    }
+
+    .detail-sidebar-section[data-testid="wishlist-reviews-panel"] .review-member {
+      display: inline;
+    }
   }
 }
 
@@ -2311,6 +2556,29 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   cursor: pointer;
 }
 
+.labels-none-short,
+.files-empty-short,
+.files-attach-icon,
+.reviews-toggle {
+  display: none;
+}
+
+.files-attach-icon {
+  width: 1rem;
+  height: 1rem;
+}
+
+.reviews-toggle {
+  width: fit-content;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
 .label-picker-trigger {
   margin-left: auto;
 }
@@ -2395,7 +2663,6 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
   color: var(--color-text-muted);
 }
 
-.program-button,
 .delete-button {
   width: 100%;
   justify-content: center;
@@ -2414,12 +2681,32 @@ body:has(.medley-edit-list.is-pointer-dragging) * {
     border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   }
 
-  .option-picker.is-quiet .option-picker-trigger {
-    min-height: 2.75rem;
+  .detail-layout .option-picker.is-quiet .option-picker-trigger {
+    min-height: 2rem;
   }
 
   .song-create .title-edit,
   .medley-song-title-edit {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .labels-none-short,
+  .files-empty-short {
+    display: inline;
+  }
+
+  .files-attach-icon {
+    display: grid;
+    place-items: center;
+  }
+
+  .files-attach {
+    width: 2.25rem;
+    height: 2.25rem;
+    min-height: 2.25rem;
+  }
+
+  .feedback-inline .reviews-toggle {
+    display: inline;
   }
 }

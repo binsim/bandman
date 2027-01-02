@@ -60,6 +60,10 @@ pub enum ProgramError {
     AlreadyInProgram,
     #[error("Songs in a medley are moved together with their medley")]
     SongInMedley,
+    #[error("Rejected entries cannot be moved to the program")]
+    Rejected,
+    #[error("Resolve open threads before moving to the program")]
+    OpenThreads,
     #[error("Round name must be at most 60 characters and contain no control characters")]
     InvalidRoundName,
     #[error("The program changed in the meantime, please reload")]

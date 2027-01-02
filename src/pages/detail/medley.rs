@@ -1,6 +1,5 @@
 use super::chrome::{
-    CategoryPanel, LabelsPanel, MedleyCategoryField, MedleyLabelsField, MoveToProgramButton,
-    find_category,
+    CategoryPanel, LabelsPanel, MedleyCategoryField, MedleyLabelsField, find_category,
 };
 use super::description::RevisionHistory;
 use super::discussion::{DiscussionPanel, render_comment};
@@ -343,6 +342,8 @@ pub(super) fn ExistingMedleyDetail(
             item_id=None
             medley_id=Some(id)
             on_status=Some(on_status)
+            medley_href=None
+            medley_name=None
             byline=Signal::derive(move || {
                 created_by
                     .get()
@@ -486,6 +487,10 @@ pub(super) fn ExistingMedleyDetail(
                     plan_only=false
                     can_change=Signal::derive(move || can_edit)
                     on_status
+                    finish_id=id
+                    finish_name=Signal::derive(move || medley_name.get())
+                    finish_is_medley=true
+                    show_finish=Signal::derive(move || !in_program)
                 />
             </div>
             <aside class="detail-sidebar">
@@ -503,13 +508,6 @@ pub(super) fn ExistingMedleyDetail(
                     plan_only=false
                     on_status
                 />
-                <Show when=move || !in_program>
-                    <MoveToProgramButton
-                        name=Signal::derive(move || medley_name.get())
-                        is_medley=true
-                        id
-                    />
-                </Show>
                 <Show when=move || can_edit && !in_program>
                     <section class="detail-sidebar-section delete-panel">
                         <button

@@ -1,3 +1,4 @@
+use super::chrome::MoveToProgramButton;
 use super::description::RevisionHistory;
 #[cfg(feature = "hydrate")]
 use super::heading::OpenThreadCount;
@@ -31,7 +32,13 @@ pub(super) fn DiscussionPanel(
     plan_only: bool,
     can_change: Signal<bool>,
     on_status: Callback<WishlistStatus>,
+    #[prop(optional)] finish_id: Option<uuid::Uuid>,
+    #[prop(optional)] finish_name: Option<Signal<String>>,
+    #[prop(optional)] finish_is_medley: bool,
+    #[prop(optional)] create_medley_href: Option<String>,
+    #[prop(optional, into)] show_finish: Signal<bool>,
 ) -> impl IntoView {
+    let create_medley_href = StoredValue::new(create_medley_href);
     let reload = RwSignal::new(0u32);
     let primed = StoredValue::new(false);
     #[cfg(feature = "hydrate")]
@@ -79,6 +86,16 @@ pub(super) fn DiscussionPanel(
     let expanded_threads = RwSignal::new(HashSet::<uuid::Uuid>::new());
     let collapsed_threads = RwSignal::new(HashSet::<uuid::Uuid>::new());
     let expanded_gaps = RwSignal::new(HashSet::<uuid::Uuid>::new());
+    // Read last_thread, not the discussion Resource. A Resource read outside
+    // Transition can stall SSR of the song and medley pages.
+    let open_threads = Signal::derive(move || {
+        last_thread
+            .get()
+            .and_then(Result::ok)
+            .map(|value| open_thread_count(&value))
+            .unwrap_or(0)
+    });
+    let threads_loaded = Signal::derive(move || last_thread.get().is_some());
     view! {
         <section
             class="discussion"
@@ -124,8 +141,63 @@ pub(super) fn DiscussionPanel(
                     can_change
                     on_status
                 />
+                <Show when=move || {
+                    show_finish.get() && finish_id.is_some() && finish_name.is_some()
+                }>
+                    <FinishBar
+                        id=finish_id.unwrap_or_default()
+                        name=finish_name.unwrap_or_else(|| Signal::derive(String::new))
+                        is_medley=finish_is_medley
+                        medley_href=create_medley_href.get_value()
+                        status
+                        open_threads
+                        threads_loaded
+                    />
+                </Show>
             </div>
         </section>
+    }
+}
+
+#[component]
+fn FinishBar(
+    id: uuid::Uuid,
+    name: Signal<String>,
+    is_medley: bool,
+    medley_href: Option<String>,
+    status: Signal<WishlistStatus>,
+    open_threads: Signal<usize>,
+    threads_loaded: Signal<bool>,
+) -> impl IntoView {
+    let rejected = move || status.get() == WishlistStatus::Rejected;
+    let finish_blocked =
+        Signal::derive(move || !threads_loaded.get() || rejected() || open_threads.get() > 0);
+    let finish_reason = Signal::derive(move || {
+        if !threads_loaded.get() {
+            None
+        } else if rejected() {
+            Some(tr!("wishlist-finish-blocked-rejected").to_string())
+        } else if open_threads.get() > 0 {
+            Some(tr!("wishlist-finish-blocked-threads").to_string())
+        } else {
+            None
+        }
+    });
+    view! {
+        <div class="discussion-finish" data-testid="wishlist-finish-bar">
+            <Show when=move || finish_reason.get().is_some()>
+                <span class="discussion-finish-reason" data-testid="wishlist-finish-blocked">
+                    {move || finish_reason.get().unwrap_or_default()}
+                </span>
+            </Show>
+            <MoveToProgramButton
+                name
+                is_medley
+                id
+                disabled=finish_blocked
+                medley_href
+            />
+        </div>
     }
 }
 
@@ -328,7 +400,6 @@ impl TimelineEntry {
     }
 }
 
-#[cfg(feature = "hydrate")]
 fn open_thread_count(thread: &DiscussionThread) -> usize {
     thread
         .comments
@@ -504,8 +575,15 @@ pub(super) fn CommentForm(
                             }
                         >
                             {move || {
+                                let has_draft = !body.get().trim().is_empty();
                                 if rejected() {
-                                    tr!("wishlist-issue-reopen")
+                                    if has_draft {
+                                        tr!("wishlist-issue-comment-reopen")
+                                    } else {
+                                        tr!("wishlist-issue-reopen")
+                                    }
+                                } else if has_draft {
+                                    tr!("wishlist-issue-comment-close")
                                 } else {
                                     tr!("wishlist-issue-close")
                                 }

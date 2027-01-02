@@ -1,7 +1,7 @@
 use super::*;
 use crate::models::song_metadata::SongCategory;
 use crate::models::wishlist::WishlistError;
-use crate::models::{Member, WishlistCategory, WishlistItem, WishlistSongDetails};
+use crate::models::{Member, WishlistCategory, WishlistItem, WishlistSongDetails, WishlistStatus};
 
 async fn admin(pool: &PgPool) -> Member {
     Member::find_active_by_name(pool, "Admin")
@@ -65,6 +65,43 @@ async fn moving_a_song_takes_it_out_of_the_wishlist_and_clears_feedback(pool: Pg
     assert!(matches!(
         move_song(&pool, item.id).await,
         Err(ProgramError::AlreadyInProgram)
+    ));
+}
+
+#[sqlx::test(migrations = "./migrations")]
+async fn rejected_songs_and_open_threads_block_moving_to_program(pool: PgPool) {
+    let member = admin(&pool).await;
+    let rejected = song(&pool, "Rejected program song").await;
+    WishlistItem::set_song_status(
+        &pool,
+        rejected.id,
+        WishlistStatus::Rejected,
+        member.id,
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        move_song(&pool, rejected.id).await,
+        Err(ProgramError::Rejected)
+    ));
+
+    let open = song(&pool, "Threaded program song").await;
+    crate::models::discussion::create_comment(
+        &pool,
+        ProgramEntryRef::Song(open.id),
+        None,
+        member.id,
+        &member.name,
+        "Please check this",
+        &[],
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        move_song(&pool, open.id).await,
+        Err(ProgramError::OpenThreads)
     ));
 }
 
