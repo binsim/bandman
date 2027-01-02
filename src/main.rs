@@ -62,6 +62,7 @@ async fn main() {
             axum::http::HeaderValue::from_static("strict-origin-when-cross-origin"),
         ))
         .layer(axum::middleware::from_fn(security_headers))
+        .layer(tower_http::compression::CompressionLayer::new())
         .with_state(state);
 
     log!("listening on http://{}", &addr);

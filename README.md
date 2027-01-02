@@ -46,6 +46,21 @@ first start, while no admin has a password. After that, remove `ADMIN_PASSWORD` 
 Do not use the example password from `.env.example` in production, and do not set
 `COOKIE_SECURE=false` there.
 
+### Test on a phone
+
+Debug WASM from `cargo leptos watch` is too large for phones. Use a release build instead.
+`.cargo/config.toml` keeps local `--release` rebuilds fast. The server compresses WASM, JS,
+CSS, and HTML at runtime, so this local loop does not need `--precompress`.
+
+```bash
+cargo leptos watch --release
+```
+
+`.env.example` binds the server to all interfaces. Find the Mac LAN address with
+`ipconfig getifaddr en0`, then open `http://<lan-ip>:3000` on the phone. Keep
+`COOKIE_SECURE=false` for local HTTP. CI and production builds still use
+`cargo leptos build --release --precompress` and the smaller `wasm-release` profile.
+
 ### Publish with Docker Compose
 
 ```bash

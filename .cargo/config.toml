@@ -1,0 +1,9 @@
+# Local release rebuilds stay fast. CI overrides these values so production
+# keeps fat LTO, one codegen unit, and no incremental compilation.
+[profile.release]
+incremental = true
+
+[profile.wasm-release]
+incremental = true
+lto = "thin"
+codegen-units = 16
