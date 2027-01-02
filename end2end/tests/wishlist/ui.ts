@@ -34,21 +34,28 @@ export async function visibleColumnDropPoint(
   page: Page,
   column: Locator,
 ): Promise<{ x: number; y: number }> {
-  await column.scrollIntoViewIfNeeded();
+  // Stay inside the visible column and outside the 48px drag-scroll edges.
+  await column.evaluate((element) => {
+    element.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
   const box = await column.boundingBox();
   const topbar = await page.getByTestId("topbar").boundingBox();
   const viewport = page.viewportSize();
   if (!box || !topbar || !viewport) {
     throw new Error("Could not measure a visible category drop point");
   }
-  const minY = topbar.y + topbar.height + 16;
-  const maxY = viewport.height - 16;
+  const minY = Math.max(topbar.y + topbar.height + 16, 64);
+  const maxY = viewport.height - 64;
+  const visibleTop = Math.max(box.y, minY);
+  const visibleBottom = Math.min(box.y + box.height, maxY);
+  const visibleLeft = Math.max(box.x, 64);
+  const visibleRight = Math.min(box.x + box.width, viewport.width - 64);
+  if (visibleBottom - visibleTop < 16 || visibleRight - visibleLeft < 16) {
+    throw new Error("Category column is not visible enough to drop");
+  }
   return {
-    x: box.x + box.width / 2,
-    y: Math.min(
-      Math.max(box.y + 48, minY),
-      Math.min(box.y + box.height - 16, maxY),
-    ),
+    x: (visibleLeft + visibleRight) / 2,
+    y: (visibleTop + visibleBottom) / 2,
   };
 }
 
