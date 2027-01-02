@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_WASM_RELEASE_LTO: true
+  CARGO_PROFILE_WASM_RELEASE_CODEGEN_UNITS: 1
+  CARGO_PROFILE_WASM_RELEASE_INCREMENTAL: false
+  CARGO_PROFILE_RELEASE_INCREMENTAL: false
+
 jobs:
   publish:
     name: Build and publish
